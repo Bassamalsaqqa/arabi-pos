@@ -584,8 +584,20 @@ type CashReview = {
   key: string;
   commandId?: string;
   claim: string | null;
+  cash?: ReturnType<typeof uncertainCash>;
   removingClaim?: true;
 };
+
+// A blank or unusable edit can still represent cash in the drawer. Scanner
+// input stays private unless the till explicitly identified two cash choices.
+export function uncertainCash(draft: TicketDraft, claim: string | null) {
+  if (!draft.priorCashText && draft.unconfirmedCashText === undefined
+    && !(claim && !readMoney(draft.cashText))) return;
+  return {
+    previous: draft.priorCashText ? readMoney(draft.priorCashText) : null,
+    alternative: draft.cashChoice ? readMoney(draft.unconfirmedCashText!) : null,
+  };
+}
 
 // Older locks contain only the sale key. Never adopt a live claim for them.
 function readCashReview(lock: string): CashReview {
@@ -643,13 +655,20 @@ export function reviewedCash(scope: string) {
   if (review.removingClaim || (review.commandId !== undefined && review.commandId !== record.commandId)
     || cashReturnMarker(scope, record.commandId) !== review.claim) throw new CashReviewConflict();
   if (!record.cashSessionId || key !== acceptedSaleKey(scope, record)) throw new CashReviewConflict();
-  return { key, cashSessionId: record.cashSessionId, lock, record };
+  const cash = uncertainCash(record, review.claim);
+  if (review.cash !== undefined && JSON.stringify(review.cash) !== JSON.stringify(cash)) throw new CashReviewConflict();
+  return { key, cashSessionId: record.cashSessionId, lock, record, cash, needsCashBinding: !!cash && review.cash === undefined };
 }
 
-export function finishReviewedCash(scope: string, key: string, expected?: string) {
+export function finishReviewedCash(scope: string, key: string, expected?: string, cashChecked = false) {
   if (expected !== undefined && localStorage.getItem(reviewKey(scope)) !== expected) throw new CashReviewConflict();
   const review = reviewedCash(scope);
   if (!review || review.key !== key) return null;
+  // A lock records the entry before the request. Only a supervisor's confirmed
+  // response can start cleanup. A cashier can resume it after that point.
+  if (review.needsCashBinding || (review.cash && !cashChecked && localStorage.getItem(completionKey(scope)) !== key)) {
+    throw new CashReviewConflict();
+  }
   let lock = review.lock;
   // A confirmed old lock can now bind the known command and verified absence.
   // This also makes a crash after removing the ticket safe to resume.

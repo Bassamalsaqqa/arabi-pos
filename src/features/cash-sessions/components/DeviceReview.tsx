@@ -11,7 +11,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import { manualLabels } from "../movements";
-import { deviceTickets, watchDevice } from "@/services/deviceTickets";
+import { deviceTickets, watchDevice, type DeviceTicket } from "@/services/deviceTickets";
 import { CashReviewConflict, unresolvedCount } from "@/services/ticketStorage";
 
 export function DeviceReview({ storeId, onClose, onDone }: {
@@ -19,12 +19,14 @@ export function DeviceReview({ storeId, onClose, onDone }: {
   onClose: () => void;
   onDone: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const ar = locale === "ar";
   const money = useMoney();
   const network = useNetworkStatus();
   const [index, setIndex] = useState(0);
   const [reason, setReason] = useState("");
   const [verified, setVerified] = useState(false);
+  const [cashCheck, setCashCheck] = useState<{ ticket: DeviceTicket; outcome: "none" | "settled" }>();
   const check = useQuery({
     queryKey: ["device-review", storeId, index], retry: false, staleTime: 0, gcTime: 0,
     refetchOnWindowFocus: false, refetchOnReconnect: false,
@@ -43,29 +45,42 @@ export function DeviceReview({ storeId, onClose, onDone }: {
       return { ticket, match, tenders, count: list.length };
     },
   });
-  const review = check.data;
+  const review = check.isSuccess ? check.data : undefined;
   const status = useSyncExternalStore(watchDevice, () => {
     try { review?.ticket.ensureCurrent(); return "current"; }
     catch (error) { return error instanceof CashReviewConflict ? "conflict" : "stale"; }
   });
   const current = status === "current";
+  const cash = current && review?.match.status !== "active" ? review?.ticket.uncertainCash : undefined;
+  const outcome = cashCheck && cashCheck.ticket === review?.ticket ? cashCheck.outcome : undefined;
+  const outcomes = {
+    none: ar ? "ما استلمنا نقد لهالإدخال" : "No cash was taken for this entry",
+    settled: ar ? "استلمنا نقد وطابقناه وما بقي أي فرق" : "Cash was received and fully accounted for",
+  };
+  const references = [cash?.previous, cash?.alternative].filter((value): value is number => value != null);
+  const cashLabel = ar ? "نقد غير مؤكّد" : "Unconfirmed cash";
+  // Record the decision in the audit note. Only confirmed tenders belong in observed.
+  const referenceText = references.length ? " " + references.map(value => value.toFixed(2)).join(" / ") : "";
+  const audit = cash && outcome ? `${cashLabel}${referenceText} — ${outcomes[outcome]}\n` : "";
   const save = useMutation({
     mutationFn: async () => {
       if (!review || review.match.status === "active" || review.match.returnClaimId || review.match.cardReturnId) throw new Error("No review available");
       const { ticket, match, tenders } = review;
+      if (ticket.uncertainCash && !outcome) throw new CashReviewConflict();
       if (network.status === "offline") await network.retry();
-      ticket.beginReview();
+      ticket.beginReview(!!outcome);
       const id = match.resolutionId ?? (await api.cashSessions.resolveTicket({
-        ...ticket.identity, status: review.match.status, review: review.match.review, verified: true, reason: reason.trim(),
+        ...ticket.identity, status: review.match.status, review: review.match.review, verified: true, reason: audit + reason.trim(),
         ...(review.match.status === "voided_elsewhere" && { cashVerified: verified }),
         observed: tenders.map(p => ({ method: p.method, amount: p.tenderedAmount ?? p.amount })),
       })).resolutionId;
-      ticket.finish(id);
+      ticket.finish(id, !!outcome);
     },
     onSuccess: onDone,
     onError: cause => {
-      if (review?.ticket.identity.kind === "void" && cause instanceof ApiError && cause.fields?.status) {
+      if ((cash || review?.ticket.identity.kind === "void") && cause instanceof ApiError && cause.fields?.status) {
         setVerified(false);
+        setCashCheck(undefined);
         void check.refetch();
       }
     },
@@ -112,15 +127,35 @@ export function DeviceReview({ storeId, onClose, onDone }: {
             </div>)}
           </div>}
         </section>
+        {cash && <fieldset aria-labelledby="review-cash-label" className="surface-warning min-w-0 space-y-2 p-3" disabled={disabled}>
+          <div className="space-y-1 text-warning" role="status">
+            <p className="font-bold" id="review-cash-label">{cashLabel}</p>
+            {references.length > 0 && <p>
+              {ar ? "للمراجعة فقط" : "For reference only"}{" "}
+              {references.map((value, i) => <span key={i}>
+                {i > 0 && (ar ? " أو " : " or ")}<bdi className="num font-bold [overflow-wrap:anywhere]">{money(value)}</bdi>
+              </span>)}
+            </p>}
+            <p>{ar ? "طابق النقد مع الكاشير والدرج. لا تسلّم أو تستلم أي مبلغ على أساس هالإدخال."
+              : "Check the drawer with the cashier. Don’t give or take money based on this entry."}</p>
+          </div>
+          {(["none", "settled"] as const).map(value => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3">
+            <input type="radio" name="review-cash" className="size-5 shrink-0 accent-primary" checked={outcome === value}
+              onChange={() => setCashCheck({ ticket: review.ticket, outcome: value })} />
+            {outcomes[value]}
+          </label>)}
+        </fieldset>}
         {already ? <p role="status">{t("drawer.reviewSaved")}</p> : <>
           <label className="space-y-2 text-sm font-semibold">
             <span>{t("drawer.reviewNote")}</span>
-            <Textarea rows={2} value={reason} maxLength={500} disabled={disabled} onChange={event => setReason(event.target.value)} />
+            <Textarea rows={2} value={reason} maxLength={cash ? 400 : 500} disabled={disabled} onChange={event => setReason(event.target.value)} />
           </label>
           <label className="flex min-h-11 cursor-pointer items-start gap-3 leading-6">
             <Checkbox checked={verified} disabled={disabled} className="mt-1 size-5"
               onCheckedChange={value => setVerified(value === true)} />
-            {t(competing ? "tender.voidChecked" : movement ? "drawer.moveChecked" : receiptReversal ? "tender.noPayout" : payment ? "tender.corrected" : hold ? "drawer.reviewHold" : match.status === "posted" ? "drawer.reviewMatch" : "drawer.reviewRefund")}
+            {cash && match.status === "unposted"
+              ? (ar ? "تأكّدت إنّ البيع ما تسجّل، وما في نقد مستحق، وأي دفعة بطاقة انلغت" : "I verified no sale was recorded, no cash is owed and any card charge was reversed")
+              : t(competing ? "tender.voidChecked" : movement ? "drawer.moveChecked" : receiptReversal ? "tender.noPayout" : payment ? "tender.corrected" : hold ? "drawer.reviewHold" : match.status === "posted" ? "drawer.reviewMatch" : "drawer.reviewRefund")}
           </label>
         </>}
       </>}
@@ -128,9 +163,9 @@ export function DeviceReview({ storeId, onClose, onDone }: {
       <DialogFooter>
         <Button variant="outline" onClick={onClose} disabled={save.isPending}>{t("common.close")}</Button>
         {review && review.count > 1 && <Button variant="outline" disabled={disabled} onClick={() => {
-          setReason(""); setVerified(false); save.reset(); setIndex((index + 1) % review.count);
+          setReason(""); setVerified(false); setCashCheck(undefined); save.reset(); setIndex((index + 1) % review.count);
         }}>{t("drawer.reviewNext")}</Button>}
-        {match && !match.returnClaimId && !match.cardReturnId && <Button disabled={disabled || (!already && (!verified || !reason.trim()))} onClick={() => save.mutate()}>
+        {match && !match.returnClaimId && !match.cardReturnId && <Button disabled={disabled || (!!cash && !outcome) || (!already && (!verified || !reason.trim()))} onClick={() => save.mutate()}>
           {t(save.isPending ? "common.loading" : "drawer.reviewSave")}
         </Button>}
       </DialogFooter>

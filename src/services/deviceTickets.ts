@@ -3,7 +3,7 @@ import { branchTenders, finishTender, readTender, type TenderPart } from "./save
 import type { TicketIdentity } from "@/types";
 import {
   acceptedKey, acceptedSaleKey, assignmentKey, branchTickets, cashReturnKey, closeAcceptedTicket, completionKey, finishHold, holdKey, pendingCheckout, pendingHold,
-  CashReviewConflict, deviceStorageKeys, finishReviewedCash, isTicketJournal, pendingKey, readDraft, reviewedCash, reviewKey, ticketScope, terminalKey,
+  CashReviewConflict, deviceStorageKeys, finishReviewedCash, isTicketJournal, pendingKey, readDraft, reviewedCash, reviewKey, ticketScope, terminalKey, uncertainCash,
 } from "./ticketStorage";
 import { readMoney } from "@/utils/numbers";
 
@@ -32,6 +32,7 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
   const draft = readDraft(original[1]);
   const marker = draft && cashReturnKey(ticketScope(storeId, cashierId), draft.commandId);
   const claim = marker ? localStorage.getItem(marker) : null;
+  const cash = draft ? uncertainCash(draft, claim) : undefined;
   const hold = pendingHold(scope);
   const key = pending?.idempotencyKey ?? hold?.idempotencyKey ?? (draft && acceptedSaleKey(scope, draft));
   const sessionId = pending?.cashSessionId ?? draft?.cashSessionId;
@@ -47,12 +48,13 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
     if (draft && acceptedSaleKey(scope, draft) !== key) throw new Error("Device ticket changed");
     if (lock !== null && reviewedCash(scope)?.lock !== lock) throw new CashReviewConflict();
   };
-  const beginReview = () => {
+  const beginReview = (cashChecked = false) => {
     ensureCurrent();
+    if (cash && !cashChecked) throw new CashReviewConflict();
     if (localStorage.getItem(terminalKey(scope))) throw new Error("Payment in progress");
-    if (draft && !pending && lock === null) {
+    if (draft && !pending && (lock === null || (cash && reviewedCash(scope)?.needsCashBinding))) {
       // One write binds the lock to the reviewed edit and exact claim, including absence.
-      const snapshot = JSON.stringify({ key, commandId: draft.commandId, claim });
+      const snapshot = JSON.stringify({ key, commandId: draft.commandId, claim, cash });
       localStorage.setItem(reviewKey(scope), snapshot);
       lock = snapshot;
       window.dispatchEvent(new Event("pos:payment-access"));
@@ -61,6 +63,7 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
   };
   return {
     identity, ensureCurrent, beginReview,
+    ...(cash && { uncertainCash: cash }),
     tenders(): TenderPart[] {
       ensureCurrent();
       if (pending) return pending.payments;
@@ -68,14 +71,14 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
       const amount = readMoney(draft.cashText);
       return amount ? [...draft.payments, { method: "cash", amount }] : draft.payments;
     },
-    finish(resolutionId: string) {
+    finish(resolutionId: string, cashChecked = false) {
       if (!resolutionId) throw new Error("Review missing");
       ensureCurrent();
       // Make an old tab's matching draft ineligible before clearing only the reviewed records.
       if (hold) finishHold(scope, key);
       else if (draft && !pending) {
-        if (lock === null) beginReview();
-        if (!lock || !finishReviewedCash(scope, key, lock)) throw new CashReviewConflict();
+        if (lock === null || cash) beginReview(cashChecked);
+        if (!lock || !finishReviewedCash(scope, key, lock, cashChecked)) throw new CashReviewConflict();
       } else {
         localStorage.setItem(completionKey(scope), key);
         if (draft) closeAcceptedTicket(scope, draft);
