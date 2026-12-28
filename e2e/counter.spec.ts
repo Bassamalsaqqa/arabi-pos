@@ -93,6 +93,61 @@ for (const locale of ["ar", "en"] as const) {
     expect(errors).toEqual([]);
   });
 
+  test(`${locale} short Pay confirms F9 scans without moving focus or covering the keypad`, async ({ request, page }) => {
+    const { session } = await counter(request, 3);
+    await page.setViewportSize({ width: 568, height: 320 });
+    await visit(page, session.token, "/pos", locale);
+    const ar = locale === "ar";
+    const cash = page.locator("#cash-received");
+    const status = page.getByTestId("ticket-add");
+    const keypad = page.getByRole("button", { name: ar ? "فتح لوحة الأرقام" : "Open numeric keypad" });
+    await page.getByRole("button", { name: /^(Water 1|مياه 1) / }).click();
+    await page.getByTestId("show-pay").click();
+    await cash.focus();
+    for (const [item, quantity] of [[0, 1], [1, 2], [0, 2]]) {
+      const barcode = "00030" + item;
+      await page.keyboard.press("F9");
+      await page.keyboard.type(barcode);
+      await page.keyboard.press("Enter");
+      await expect(status).toContainText((ar ? "مياه " : "Water ") + item);
+      await expect(status).toContainText(barcode);
+      await expect(status).toHaveText(new RegExp(quantity + "$"));
+      await expect(status).toHaveAttribute("aria-live", "polite");
+      await expect(cash).toBeFocused();
+      await expect(cash).toHaveValue("");
+    }
+    await expect(page.locator(".till-amounts")).toContainText("12.00");
+    for (const [width, height, scale] of [[568, 320, 100], [360, 390, 100], [320, 568, 125], [360, 390, 125]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, scale);
+      await expect(status).toBeInViewport({ ratio: 1 });
+      // A visually hidden live region can still have a non-empty layout box.
+      expect(await status.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return [...el.children].every(child => {
+          const rect = child.getBoundingClientRect();
+          return rect.width > 0 && child.scrollWidth <= child.clientWidth + 1 &&
+            child.contains(document.elementFromPoint(rect.x + rect.width / 2, box.y + box.height / 2));
+        });
+      })).toBe(true);
+      await expectTenderInView(page);
+    }
+    await page.keyboard.press("Tab");
+    await expect(keypad).toBeFocused();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog");
+    for (const name of ["2", "0", ar ? "تم" : "Done"]) {
+      const key = dialog.getByRole("button", { name, exact: true });
+      await expect(key).toBeInViewport({ ratio: 1 });
+      await key.click();
+    }
+    await expect(cash).toHaveValue("20");
+    await expect(page.getByTestId("change-due")).toContainText("8.00");
+    await expectTenderInView(page);
+    await page.locator(".pos-action-primary").click();
+    await expect(page.locator("[data-receipt]")).toContainText("12.00");
+  });
+
   test(`${locale} short till keeps products usable and opens Pay before F8 can submit`, async ({ request, page }) => {
     const { session } = await counter(request);
     await page.setViewportSize({ width: 568, height: 320 });

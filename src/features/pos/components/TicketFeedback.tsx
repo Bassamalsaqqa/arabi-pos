@@ -1,4 +1,5 @@
 import { useI18n } from "@/i18n/I18nProvider";
+import { cn } from "@/lib/utils";
 import { catalogName } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
 import type { PosCart } from "../hooks/usePosCart";
@@ -31,9 +32,10 @@ export function TicketFeedback({ cart, paying }: { cart: PosCart; paying: boolea
       <span>{ar ? `لم يُضف · الحد ${MAX_TICKET_LINES} سطر` : `Not added · ${MAX_TICKET_LINES} row limit`}</span>
       <ItemName item={rejected} />
     </div>}
-    <div className={paying ? "sr-only" : "order-last shrink-0"}>
+    <div className="order-last shrink-0">
       <div role="status" aria-live="polite" aria-atomic="true" data-testid="ticket-add"
-        className="flex items-center justify-center gap-2 bg-primary-soft px-2 text-base font-semibold leading-7">
+        className={cn("flex items-center justify-center bg-primary-soft font-semibold",
+          paying ? "gap-1.5 px-1 text-sm leading-tight" : "gap-2 px-2 text-base leading-7")}>
         {addition?.quantity !== undefined && <>
           <span className="shrink-0">{ar ? "أُضيف" : "Added"}</span>
           <ItemName item={addition} />
