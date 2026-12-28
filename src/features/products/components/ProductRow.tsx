@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Archive, ArchiveRestore, Boxes, Copy, Ellipsis, History, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProductThumbnail } from "@/components/ProductThumbnail";
@@ -18,11 +19,12 @@ interface Props {
   product: Product;
   category?: Category;
   selected: boolean;
-  onSelect: () => void;
-  act: (action: ProductAction) => void;
+  onSelect: (id: string, add: boolean) => void;
+  openDialog: (dialog: { action: ProductAction; product: Product }) => void;
 }
 
-export function ProductRow({ product: p, category, selected, onSelect, act }: Props) {
+export const ProductRow = memo(function ProductRow({ product: p, category, selected, onSelect, openDialog }: Props) {
+  const act = (action: ProductAction) => openDialog({ action, product: p });
   const { t, locale, dir } = useI18n();
   const name = catalogName(p, locale);
   const label = stockLabel(name, p);
@@ -44,7 +46,7 @@ export function ProductRow({ product: p, category, selected, onSelect, act }: Pr
 
   return <li className="grid min-w-0 grid-cols-[44px_minmax(0,1fr)_auto_44px] items-center gap-y-1 py-2 pe-1 hover:bg-muted/40 has-[:checked]:bg-primary-soft sm:pe-3 lg:grid-cols-[44px_minmax(0,1.8fr)_minmax(9rem,1fr)_minmax(8rem,1fr)_44px] lg:gap-x-3">
     {p.active ? <label className="grid min-h-11 cursor-pointer place-items-center">
-      <input className="size-5 accent-primary" type="checkbox" aria-label={label} checked={selected} onChange={onSelect} />
+      <input className="size-5 accent-primary" type="checkbox" aria-label={label} checked={selected} onChange={event => onSelect(p.id, event.target.checked)} />
     </label> : <span />}
     <button className="col-span-2 flex min-h-12 min-w-0 items-center gap-3 rounded-lg text-start hover:text-primary focus-visible:ring-2 focus-visible:ring-ring lg:col-span-1"
       onClick={() => act("edit")}>
@@ -71,9 +73,11 @@ export function ProductRow({ product: p, category, selected, onSelect, act }: Pr
       </div>
       <div className="ms-auto min-w-0 max-w-full lg:col-start-4 lg:row-start-1 lg:ms-0 lg:justify-self-start">
         {p.active && p.trackStock ?
-          <Button variant="ghost" className="h-auto max-w-full gap-2 whitespace-normal px-2 text-base" onClick={() => act("adjust")}>
-            <span className="sr-only">{t("products.adjustStock")} {label} </span>
-            <Boxes aria-hidden className="text-muted-foreground" />{stock}
+          <Button variant="ghost" className="h-auto max-w-full flex-wrap justify-start gap-x-2 gap-y-1 whitespace-normal px-2 text-base" onClick={() => act("adjust")}>
+            <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">
+              <Boxes aria-hidden />{t("products.adjustStock")}<span className="sr-only"> {label}</span>
+            </span>
+            {stock}
           </Button> : stock}
       </div>
     </div>
@@ -89,7 +93,7 @@ export function ProductRow({ product: p, category, selected, onSelect, act }: Pr
       </DropdownMenuContent>
     </DropdownMenu>
   </li>;
-}
+});
 
 export function ConfirmProductAction({ action, product, onChanged, onClose }: {
   action: "archive" | "restore";

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, RefreshCw, ScanBarcode } from "lucide-react";
 import { toast } from "sonner";
@@ -36,7 +36,8 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
   const [refreshing, setRefreshing] = useState(false);
   const scanner = useRef<HTMLInputElement>(null);
   const edits = useCountDrafts(count, onSaved, refresh);
-  const { save, drafts, dirty, conflict } = edits;
+  const { save, drafts, dirty, conflict, clear } = edits;
+  const resetSave = save.reset;
   const editing = count.status === "counting";
   const reviewing = count.status === "review";
   const action = useMutation({
@@ -75,7 +76,9 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
   const errors = count.items.some(blocked);
   const changedCount = count.items.filter(row => row.variance).length;
 
-  const reveal = (id: string, recount: boolean) => {
+  const next = editing && count.items.length > 1 && !conflict && !edits.pending
+    ? edits.invalid ?? count.items.find(item => item.available && needsCount(item) && !drafts[item.id]) : undefined;
+  const reveal = useCallback((id: string, recount: boolean) => {
     setFilter("all");
     setSearch("");
     setFirst(id);
@@ -84,7 +87,12 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: "center" });
     });
-  };
+  }, []);
+  const recount = useCallback((id: string) => {
+    clear([id]);
+    resetSave();
+    reveal(id, false);
+  }, [clear, resetSave, reveal]);
   const scan = (raw: string) => {
     const key = code(raw);
     if (!key || busy || !editing) return;
@@ -123,13 +131,18 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
       <div className="flex items-center gap-1">{status}
         <Button size="icon" variant="ghost" disabled={busy} onClick={reload} aria-label={t("count.refresh")}><RefreshCw /></Button></div>
     </div>
-    <PageHeader title={count.name} divider={false} subtitle={t("count.progress", { done: count.items.length - missing, all: count.totalLines }) +
+    <PageHeader title={count.name} divider={false}
+      actions={next?.available && <Button variant="outline" disabled={busy} onClick={() => reveal(next.id, false)}>
+        {edits.invalid ? (locale === "ar" ? "راجع الكمية" : "Check quantity")
+          : (locale === "ar" ? "الصنف التالي للجرد" : "Next uncounted item")}
+      </Button>}
+      subtitle={t("count.progress", { done: count.items.length - missing, all: count.totalLines }) +
       " · " + t("count.onlyChanged") + " " + changedCount} />
     {count.notes && <p className="mb-3 text-muted-foreground [overflow-wrap:anywhere]">{count.notes}</p>}
     {(editing || count.items.length > 5) && <div className="mb-3 grid min-w-0 gap-2 sm:grid-cols-[1fr_12rem]">
       <div className="relative min-w-0">
         <ScanBarcode className="pointer-events-none absolute start-3 top-3 size-5 text-muted-foreground" />
-        <Input ref={scanner} className="ps-10" data-barcode="" disabled={busy} value={search} autoComplete="off"
+        <Input ref={scanner} className="ps-10 md:text-base" data-barcode="" disabled={busy} value={search} autoComplete="off"
           aria-label={t("count.scan")} placeholder={t("count.scan")} onChange={e => { setSearch(e.target.value); setLimit(40); }}
           onKeyDown={e => {
             if (editing && e.key === "Enter") {
@@ -148,11 +161,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     {editing && <p className="mb-3 text-sm text-muted-foreground">{t("count.scanHint")}</p>}
     <ul className="surface-panel divide-y">
       {rows.slice(0, limit).map(({ item }) => <CountRow key={item.id} row={item} draft={editing ? drafts[item.id] : undefined}
-        busy={busy} status={count.status} onChange={value => edits.update(item, value)} onRecount={() => {
-          edits.clear([item.id]);
-          save.reset();
-          reveal(item.id, false);
-        }} />)}
+        busy={busy} status={count.status} onChange={edits.update} onRecount={recount} />)}
       {!rows.length && <li className="p-6 text-center text-muted-foreground">{t("catalog.none")}</li>}
     </ul>
     {rows.length > limit && <Button className="mt-3 w-full" variant="outline" onClick={() => setLimit(n => n + 40)}>{t("figures.showMore")}</Button>}

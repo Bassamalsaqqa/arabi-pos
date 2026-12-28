@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useStore } from "@/app/StoreProvider";
 import { AmountInput } from "@/components/AmountInput";
 import { StatusPill } from "@/components/StatusPill";
@@ -13,9 +14,9 @@ export function CountStatus({ status }: { status: StockCountStatus }) {
   return <StatusPill tone={status === "approved" ? "success" : status === "review" ? "warning" : "neutral"}>{t(`count.${status}`)}</StatusPill>;
 }
 
-export function CountRow({ row, status, draft, onChange, onRecount, busy }: {
-  row: StockCountItem; status: StockCountStatus; draft?: Draft; onChange: (text: string) => void;
-  onRecount: () => void; busy: boolean;
+export const CountRow = memo(function CountRow({ row, status, draft, onChange, onRecount, busy }: {
+  row: StockCountItem; status: StockCountStatus; draft?: Draft; onChange: (row: StockCountItem, text: string) => void;
+  onRecount: (id: string) => void; busy: boolean;
 }) {
   const { t, locale } = useI18n();
   const { store } = useStore();
@@ -53,7 +54,7 @@ export function CountRow({ row, status, draft, onChange, onRecount, busy }: {
         {t("count.actual")} · {t(`products.unit.${row.unit}`)}<span className="sr-only"> {stockLabel(name, row)}</span>
       </label>
       <AmountInput id={"count-" + row.id} quantity disabled={busy || !row.available || changedLine || !!draft?.pending}
-        value={entered} placeholder="—" onValueChange={onChange} aria-invalid={!!draft && !validCount(entered, row)} />
+        value={entered} className="md:text-base" placeholder="—" onValueChange={text => onChange(row, text)} aria-invalid={!!draft && !validCount(entered, row)} />
       {draft && entered && !validCount(entered, row) && Number.isFinite(Number(entered)) && Number(entered) % 1 !== 0 && row.unit !== "kg" && row.unit !== "liter" &&
         <p className="mt-1 text-sm text-destructive">{t("catalog.whole")}</p>}
     </div> : <dl className="flex flex-wrap justify-between gap-2 text-sm tabular-nums text-muted-foreground [overflow-wrap:anywhere]">
@@ -64,7 +65,7 @@ export function CountRow({ row, status, draft, onChange, onRecount, busy }: {
     {editing && !row.available && <p className="text-sm text-destructive lg:col-span-full">{t("count.unavailable")}</p>}
     {editing && changedLine && <div className="flex flex-wrap items-center gap-3 lg:col-span-full">
       <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">{t(invalidScan(row, draft) ? "count.codeChanged" : "count.changed")}</p>
-      <Button id={"recount-" + row.id} variant="outline" disabled={busy} onClick={onRecount}>{t("count.recount")}</Button></div>}
+      <Button id={"recount-" + row.id} variant="outline" disabled={busy} onClick={() => onRecount(row.id)}>{t("count.recount")}</Button></div>}
     {status === "review" && blocked(row) && <p className="text-sm text-destructive lg:col-span-full">{t(row.available ? "count.recheck" : "count.unavailable")}</p>}
   </li>;
-}
+});

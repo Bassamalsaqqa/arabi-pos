@@ -66,13 +66,13 @@ export default function ReportsPage() {
               t("figures.updated", { at: formatDateTime(report.asOf, locale, zone) })}</p>
           </div>
         </div>
+        {report.current && <Balances current={report.current} />}
         {empty ? <EmptyState title={t("figures.empty")} action={<Button variant="outline" onClick={() => update({ period: preset === "month" ? "today" : "month" })}>
           {t(preset === "month" ? "common.today" : "dates.month")}
         </Button>} /> : <>
           <TradingStatement report={report} />
           <ReportBreakdowns key={from + to} report={report} />
         </>}
-        {report.current && <Balances current={report.current} />}
         <ExceptionInbox key={from + "/" + to} {...report.exceptions} zone={zone} />
       </>}
     </div>

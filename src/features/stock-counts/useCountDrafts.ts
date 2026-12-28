@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
@@ -23,7 +23,8 @@ export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => vo
   const pending = edited.filter(row => drafts[row.id].pending)
     .sort((a, b) => drafts[a.id].pending!.index - drafts[b.id].pending!.index);
   const fresh = edited.filter(row => !drafts[row.id].pending);
-  const ready = fresh.every(row => row.available && validCount(drafts[row.id].text, row) && !changed(row, drafts[row.id]));
+  const invalid = fresh.find(row => !row.available || !validCount(drafts[row.id].text, row) || changed(row, drafts[row.id]));
+  const ready = !invalid;
   const valid = pending.length ? pending.every(row => validCount(drafts[row.id].text, row)) : ready;
 
   const active = useRef(false);
@@ -35,23 +36,26 @@ export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => vo
     if (count.status !== "counting") persist(slot, {});
     return () => { active.current = false; };
   }, [count, slot]);
-  const inScope = () => active.current && sameSession() && latest.current.id === count.id && latest.current.status === count.status;
-  const current = () => inScope() && count.status === "counting";
-  const replace = (next: Drafts, required = false) => {
+  const inScope = useCallback(() => active.current && sameSession() && latest.current.id === count.id &&
+    latest.current.status === count.status, [sameSession, count.id, count.status]);
+  const current = useCallback(() => inScope() && count.status === "counting", [inScope, count.status]);
+  const replace = useCallback((next: Drafts, required = false) => {
     persist(slot, next, required);
     live.current = next;
     setDrafts(next);
-  };
-  const edit = (row: StockCountItem, change: (old: Drafts) => Drafts) => {
+  }, [slot]);
+  const edit = useCallback((row: StockCountItem, change: (old: Drafts) => Drafts) => {
     const draft = live.current[row.id];
     if (current() && !saving.current && !draft?.pending && !(draft && changed(row, draft))) replace(change(live.current));
-  };
-  const clear = (ids?: string[]) => {
+  }, [current, replace]);
+  const update = useCallback((row: StockCountItem, text: string) =>
+    edit(row, old => setCount(old, row, text)), [edit]);
+  const clear = useCallback((ids?: string[]) => {
     if (!current() || saving.current) return;
     const next = { ...live.current };
     for (const id of ids ?? Object.keys(next)) delete next[id];
     replace(next);
-  };
+  }, [current, replace]);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -136,7 +140,7 @@ export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => vo
   });
   return {
     drafts, valid, save, inScope, dirty: edited.length > 0, clear, conflict, pending: pending.length > 0, newer,
-    update: (row: StockCountItem, text: string) => edit(row, old => setCount(old, row, text)),
+    update, invalid,
     scan: (row: StockCountItem, key: string, manual = false) => edit(row, old =>
       manual ? setCount(old, row, old[row.id]?.text ?? "", key) : scanUnit(old, row, key)),
   };

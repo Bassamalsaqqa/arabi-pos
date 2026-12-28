@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Package, Plus, Search, X } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
 import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
@@ -21,13 +22,16 @@ import { ConfirmProductAction, ProductRow, type ProductAction } from "./componen
 import { AdjustStockDialog, HistoryDialog } from "./components/StockDialogs";
 
 const pageSize = 50;
+const maxSelection = 500;
 type Dialog = { action: "add" } | { action: ProductAction; product: Product };
 
 export default function ProductsPage() {
   const { t, locale } = useI18n();
   const { selectedStore } = useAuth();
   const qc = useQueryClient();
-  const [itemId, focusItem] = useRecordParam("product");
+  const [itemId] = useRecordParam("product");
+  const [params, setParams] = useSearchParams();
+  const input = useRef<HTMLInputElement>(null);
   const [low, setLow] = useRecordParam("lowStock");
   const limited = low === "sellable" || low === "1";
   const [search, setSearch] = useState("");
@@ -55,20 +59,44 @@ export default function ProductsPage() {
   const selected = filtered.filter(p => p.active && selection.has(p.id));
   const visible = shown.filter(p => p.active);
   const all = !!visible.length && visible.every(p => selection.has(p.id));
-  const toggle = (items: Product[], add: boolean) => {
+  const full = selection.size >= maxSelection;
+  const toggleOne = useCallback((id: string, add: boolean) => {
+    if (add && full) return toast.warning(t("catalog.max"));
+    setSelection(current => {
+      if (add && current.size >= maxSelection) return current;
+      const next = new Set(current);
+      if (add) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, [full, t]);
+  const togglePage = () => {
     const next = new Set(selection);
-    for (const p of items) {
-      if (add) next.add(p.id);
-      else next.delete(p.id);
+    for (const p of visible) {
+      if (all) next.delete(p.id);
+      else next.add(p.id);
     }
-    if (next.size > 500) return toast.warning(t("catalog.max"));
+    if (next.size > maxSelection) return toast.warning(t("catalog.max"));
     setSelection(next);
   };
   const reset = () => { setLimit(pageSize); setSelection(new Set()); };
-  const openDialog = (next: Dialog) => {
+  const clearFilters = () => {
+    reset();
+    setCategory("");
+    setStatus("active");
+    setSearch("");
+    if (itemId || limited) {
+      const next = new URLSearchParams(params);
+      next.delete("lowStock");
+      next.delete("product");
+      setParams(next, { replace: true, preventScrollReset: true });
+    }
+    input.current?.focus();
+  };
+  const openDialog = useCallback((next: Dialog) => {
     toast.dismiss("catalog-saved");
     setDialog(next);
-  };
+  }, []);
   const onClose = () => {
     if (adding) setAdding();
     setDialog(undefined);
@@ -87,9 +115,10 @@ export default function ProductsPage() {
     <div className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-[minmax(12rem,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
       <div className="relative col-span-2 min-w-0 md:col-span-1">
         <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 size-4 text-muted-foreground" />
-        <Input className="ps-9 [&:not(:placeholder-shown)]:pe-9" data-barcode="" autoComplete="off" aria-label={t("catalog.search")} placeholder={t("catalog.searchHint")}
+        <Input ref={input} className="ps-9 [&:not(:placeholder-shown)]:pe-12 md:text-base" data-barcode="" autoComplete="off" aria-label={t("catalog.search")} placeholder={t("catalog.searchHint")}
           value={search} onChange={event => { reset(); setSearch(event.target.value); }} />
-        {search && <Button variant="ghost" size="icon" className="absolute end-0 top-0" aria-label={t("pos.keypad.clear")} onClick={() => { reset(); setSearch(""); }}><X /></Button>}
+        {search && <Button variant="ghost" size="icon" className="absolute end-0 top-0"
+          aria-label={locale === "ar" ? "مسح البحث" : "Clear search"} onClick={() => { reset(); setSearch(""); input.current?.focus(); }}><X /></Button>}
       </div>
       <NativeSelect value={category} aria-label={t("common.category")} onChange={event => { reset(); setCategory(event.target.value); }}>
         <option value="">{t("pos.allCategories")}</option>
@@ -108,7 +137,8 @@ export default function ProductsPage() {
         <option value="all">{t("common.all")}</option>
       </NativeSelect>
     </div>
-    {itemId && <Button className="mt-2" variant="outline" onClick={() => focusItem()}><X />{t("history.clear")}</Button>}
+    {(itemId || limited || (loaded && !shown.length && (search || category || status !== "active"))) &&
+      <Button className="mt-2" variant="outline" onClick={clearFilters}><X />{t("history.clear")}</Button>}
     {(products.isPending || products.isError) && <QueryState query={products} />}
     {categories.isError && <QueryState query={categories} />}
     {loaded && <>
@@ -117,7 +147,7 @@ export default function ProductsPage() {
           {!!visible.length && <label className="grid size-11 cursor-pointer place-items-center">
             <input className="size-5 accent-primary" type="checkbox" aria-label={t("catalog.selectPage")} checked={all}
               ref={element => { if (element) element.indeterminate = !all && visible.some(p => selection.has(p.id)); }}
-              onChange={() => toggle(visible, !all)} />
+              onChange={togglePage} />
           </label>}
           <span aria-live="polite">{selected.length ? t("products.selected") : t("products.title")} · {selected.length || filtered.length}</span>
           {!!selected.length && <Button variant="ghost" size="sm" onClick={() => setSelection(new Set())}><X />{t("catalog.deselect")}</Button>}
@@ -126,7 +156,7 @@ export default function ProductsPage() {
       </div>
       {shown.length ? <ul className="surface-panel min-w-0 divide-y">
         {shown.map(p => <ProductRow key={p.id} product={p} category={byId.get(p.categoryId)} selected={selection.has(p.id)}
-          onSelect={() => toggle([p], !selection.has(p.id))} act={action => openDialog({ action, product: p })} />)}
+          onSelect={toggleOne} openDialog={openDialog} />)}
       </ul> : <EmptyState title={t(products.data!.length ? "catalog.none" : "catalog.first")} icon={<Package />} />}
       {filtered.length > limit && <Button className="mt-4 w-full" variant="outline" onClick={() => setLimit(limit + pageSize)}>
         {t("figures.showMore")} <bdi>{shown.length} / {filtered.length}</bdi></Button>}
