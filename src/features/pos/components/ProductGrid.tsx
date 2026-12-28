@@ -12,12 +12,15 @@ import { BarcodeScanDialog } from "./BarcodeScanDialog";
 import { scopedPreferenceKey } from "@/services/preferences";
 import { catalogImage, catalogName, stockLabel } from "@/utils/catalog";
 
+// Clearing for a scan returns a way to restore its code until the next edit.
+export type ClearProductSearch = () => (unmatchedCode: string) => void;
+
 interface ProductGridProps {
   catalogReady: boolean;
   products: Product[];
   categoryId?: string | null;
   searchIndex: ReadonlyMap<string, string>;
-  setSearchRef: RefObject<(value: string) => void>;
+  clearSearchRef: RefObject<ClearProductSearch>;
   unavailable?: boolean;
   onProductClick: (product: Product) => void;
   /** Called when the cashier presses Enter or submits the manual barcode dialog. */
@@ -123,11 +126,22 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
   );
 });
 
-export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products: catalog, categoryId, searchIndex, setSearchRef, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
+export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products: catalog, categoryId, searchIndex, clearSearchRef, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   // Only scans and shortcuts need to replace the query from outside the grid.
-  const [search, setSearch] = useState("");
-  useImperativeHandle(setSearchRef, () => setSearch, []);
+  const [search, setValue] = useState("");
+  const revision = useRef(0);
+  const setSearch = useCallback((value: string) => {
+    revision.current++;
+    setValue(value);
+  }, []);
+  useImperativeHandle(clearSearchRef, () => () => {
+    setSearch("");
+    const clearedAt = revision.current;
+    return code => {
+      if (revision.current === clearedAt) setSearch(code);
+    };
+  }, [setSearch]);
   const products = useMemo(() => {
     const term = searchKey(search);
     if (term) return catalog.filter(p => searchIndex.get(p.id)?.includes(term));

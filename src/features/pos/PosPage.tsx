@@ -27,7 +27,7 @@ import { HeldCartsDialog } from "./components/HeldCartsDialog";
 import { ModifierDialog } from "./components/ModifierDialog";
 import { OpenSessionDialog } from "./components/OpenSessionDialog";
 import { PosTopBarActions } from "./components/PosTopBarActions";
-import { ProductGrid } from "./components/ProductGrid";
+import { ProductGrid, type ClearProductSearch } from "./components/ProductGrid";
 import { ReceiptDialog } from "./components/ReceiptDialog";
 import { RecoveryDialog } from "./components/RecoveryDialog";
 import { usePosCart } from "./hooks/usePosCart";
@@ -87,7 +87,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const ready = !!session && registers.isSuccess && !needsRegister && !!store && !shift.isError;
   const heldCount = useQuery({ queryKey: ["held-orders", "count"], queryFn: api.heldOrders.count, staleTime: 0 });
   const [activeCategoryId, setCategory] = useState<string | null>(null);
-  const setSearch = useRef<(value: string) => void>(null);
+  const clearSearch = useRef<ClearProductSearch>(null);
   const [editing, setEditing] = useState<TicketChange>();
   const [barcodeChoice, setBarcodeChoice] = useState<{ code: string; items: Product[] }>();
   const acceptBarcode = useRef<(item?: Product) => void>();
@@ -249,6 +249,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   }, [scanSession, closeOptions]);
   const active = useRef(true);
   const choose = useRef(onProductClick);
+  const committedCatalog = useRef(catalog);
   useLayoutEffect(() => {
     active.current = true;
     return () => { active.current = false; options.current?.resolve(); acceptBarcode.current?.(); };
@@ -268,8 +269,9 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       warn("pos.scan.notReady");
       return false;
     };
-    const matches = catalog.codes.get(code.toLowerCase());
-    setSearch.current?.("");
+    const key = code.toLowerCase();
+    const matches = catalog.codes.get(key);
+    const restoreSearch = clearSearch.current?.();
     // Commit each plain scan before the next barcode checks combined stock.
     // With no lookup or choice pending there is no wait to lock the till for.
     const addScan = (item: Product, chosen: boolean) => needsOptions(item)
@@ -283,20 +285,38 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     const pending = (scanQueue.current ?? Promise.resolve()).then(async () => {
       if (options.current) await options.current.done;
       if (!stillCurrent()) return;
-      const candidates = matches ?? (await api.products.matches(code)).filter(p => p.active && p.storeId === storeId);
-      if (!stillCurrent()) return;
-      if (!candidates.length) {
-        setSearch.current?.(code);
+      // A previous scan can hold the queue across a catalogue refresh. A
+      // removed local code must not fall back to its old product.
+      let candidates = committedCatalog.current.codes.get(key);
+      if (!candidates && !matches) {
+        const remote = (await api.products.matches(code)).filter(p => p.active && p.storeId === storeId);
+        if (!stillCurrent()) return;
+        candidates = committedCatalog.current.codes.get(key) ?? remote;
+        if (remote.length) void productQuery.refetch();
+      }
+      if (!candidates?.length) {
+        restoreSearch?.(code);
         toast.error(t("pos.scan.notFound"));
         return;
       }
-      if (!matches) void productQuery.refetch();
-      const item = candidates.length === 1 ? candidates[0] : await new Promise<Product | undefined>(resolve => {
+      const offeredCatalog = committedCatalog.current;
+      const chosen = candidates.length > 1;
+      const item = !chosen ? candidates[0] : await new Promise<Product | undefined>(resolve => {
         acceptBarcode.current = resolve;
         setBarcodeChoice({ code, items: candidates });
       });
       if (options.current) await options.current.done;
-      if (item && stillCurrent()) await addScan(item, candidates.length > 1);
+      if (!item || !stillCurrent()) return;
+      // A choice can also outlive a refresh. Keep the selected identity and
+      // use its current stock, or reject a removed or newly ambiguous match.
+      const latest = committedCatalog.current === offeredCatalog ? candidates : committedCatalog.current.codes.get(key);
+      const current = latest?.find(p => p.id === item.id);
+      if (!current || (!chosen && latest?.length !== 1)) {
+        restoreSearch?.(code);
+        warn("pos.scan.notReady");
+        return;
+      }
+      await addScan(current, chosen);
     }).catch(() => { if (stillCurrent()) toast.error(t("common.loadError")); })
       .finally(() => {
         if (scanQueue.current === pending) scanQueue.current = undefined;
@@ -307,6 +327,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const scan = useRef(handleScanCode);
   // Keep grid callbacks stable while clicks and queued scans use the latest committed ticket and locks.
   useLayoutEffect(() => {
+    committedCatalog.current = catalog;
     choose.current = onProductClick;
     scan.current = handleScanCode;
   });
@@ -342,7 +363,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     input.focus({ preventScroll: true });
   };
   usePosShortcuts({
-    focusSearch: focusSearchFromShortcut, openHeldOrders: openHeld, clearSearch: () => setSearch.current?.(""),
+    focusSearch: focusSearchFromShortcut, openHeldOrders: openHeld, clearSearch: () => clearSearch.current?.(),
     openPaymentFromSearch: separatePayment && activePane === "products" ? openPayment : undefined,
     completeSale: () => {
       if (payButton.current?.offsetWidth && activePane !== "pay") openPayment();
@@ -456,7 +477,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         <div className={ready ? "contents" : "hidden"}>
           <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
           <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={products}
-            searchIndex={catalog.search} setSearchRef={setSearch} onProductClick={chooseProduct}
+            searchIndex={catalog.search} clearSearchRef={clearSearch} onProductClick={chooseProduct}
             onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
         </div>
         <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} cashReturn={cashReturn} productsById={catalog.byId}

@@ -1344,6 +1344,13 @@ it("keeps unchanged ticket rows idle through incremental search, a scan and cash
   expect.soft(work()).toMatchObject({ rows: 0, reviews: 0 });
 });
 
+function delayScanLookup() {
+  let finish!: (matches: Product[]) => void;
+  const lookup = new Promise<Product[]>(resolve => { finish = resolve; });
+  vi.mocked(api.products.matches).mockReturnValueOnce(lookup);
+  return finish;
+}
+
 it("keeps a local scan behind an unresolved lookup and checks combined stock before adding more", async () => {
   const item = { ...products[0], stockQty: 3 };
   const discount = { type: "percentage", value: 50, reasonCode: "damaged" } as const;
@@ -1352,8 +1359,7 @@ it("keeps a local scan behind an unresolved lookup and checks combined stock bef
     lines: [{ ...pricing.addProductLine([], item)[0], discount }] });
   const other = products[1];
   vi.spyOn(api.products, "list").mockResolvedValueOnce([item]).mockResolvedValue([item, other]);
-  let finish!: (products: Product[]) => void;
-  vi.mocked(api.products.matches).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const finish = delayScanLookup();
   const { container, client } = openTill("en");
   const search = screen.getByLabelText(dictionaries.en["pos.searchPlaceholder"]);
   const scan = (product: Product) => window.dispatchEvent(new CustomEvent(scanEvent, { detail: product.barcode }));
@@ -1383,4 +1389,70 @@ it("keeps a local scan behind an unresolved lookup and checks combined stock bef
   fireEvent.click(within(ticket).getAllByLabelText(/^Decrease quantity/)[2]);
   expect(loadDraft(scope)?.lines.map(line => line.quantity)).toEqual([1, 1, 1]);
   expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeEnabled();
+});
+
+it.each(["untouched", "typing", "cleared", "another scan"])(
+  "restores a delayed unmatched barcode only while the search is untouched (%s)", async action => {
+    vi.spyOn(api.products, "list").mockResolvedValue([products[0]]);
+    const finish = delayScanLookup();
+    const { container } = openTill("ar");
+    await waitFor(() => expect(container.querySelector(".till-grid button")).toBeEnabled());
+    const search = screen.getByLabelText(dictionaries.ar["pos.searchPlaceholder"]);
+    search.focus();
+    fireEvent.change(search, { target: { value: "٠٠٧" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await waitFor(() => expect(api.products.matches).toHaveBeenCalledWith("007"));
+    expect(search).toHaveValue("");
+    if (action === "typing" || action === "cleared") fireEvent.change(search, { target: { value: "١٠" } });
+    if (action === "cleared") fireEvent.change(search, { target: { value: "" } });
+    if (action === "another scan") fireEvent(window, new CustomEvent(scanEvent, { detail: "1000" }));
+    vi.mocked(toast.error).mockClear();
+    await act(async () => { finish([]); });
+    expect(toast.error).toHaveBeenCalledWith(dictionaries.ar["pos.scan.notFound"]);
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue(action === "untouched" ? "007" : action === "typing" ? "١٠" : "");
+    expect(loadDraft(scope)?.lines[0].scannedCodes).toEqual(action === "another scan" ? ["1000"] : undefined);
+  },
+);
+
+it("uses the committed stock when a queued scan follows a slow lookup", async () => {
+  const item = { ...products[0], stockQty: 2 };
+  saveDraft(scope, { commandId: "one", cashSessionId: "shift", paymentMethod: "cash",
+    payments: [], cashText: "", cashReceived: 0, changeDue: 0, lines: pricing.addProductLine([], item) });
+  vi.spyOn(api.products, "list").mockResolvedValue([item]);
+  const finish = delayScanLookup();
+  const { container, client } = openTill("en");
+  const cash = screen.getByLabelText(dictionaries.en["pos.cashTender"]);
+  await waitFor(() => expect(cash).toBeEnabled());
+  const original = loadDraft(scope);
+  fireEvent(window, new CustomEvent(scanEvent, { detail: "007" }));
+  await waitFor(() => expect(api.products.matches).toHaveBeenCalledWith("007"));
+  fireEvent(window, new CustomEvent(scanEvent, { detail: item.barcode }));
+  client.setQueryData(["products", "pos", "shop"], [{ ...item, stockQty: 1 }]);
+  await waitFor(() => expect(container.querySelector(".till-grid")).toHaveTextContent("Low stock · 1"));
+  expect(cash).toBeDisabled();
+  vi.mocked(toast.error).mockClear();
+  await act(async () => { finish([]); });
+  expect(loadDraft(scope)).toEqual(original);
+  expect(toast.error).toHaveBeenCalledWith(dictionaries.en["pos.stock.out"]);
+  expect(api.products.matches).toHaveBeenCalledTimes(1);
+  expect(cash).toBeEnabled();
+});
+
+it("rechecks the chosen barcode match if stock runs out with the choice open", async () => {
+  const first = products[0];
+  const second = { ...products[1], sku: first.barcode };
+  vi.spyOn(api.products, "list").mockResolvedValue([first, second]);
+  const { container, client } = openTill("en");
+  const grid = container.querySelector<HTMLElement>(".till-grid")!;
+  await waitFor(() => expect(grid.querySelector("button")).toBeEnabled());
+  fireEvent(window, new CustomEvent(scanEvent, { detail: first.barcode }));
+  const dialog = within(await screen.findByRole("dialog"));
+  client.setQueryData(["products", "pos", "shop"], [first, { ...second, stockQty: 0 }]);
+  await waitFor(() => expect(within(grid).getByText(second.name).closest("button")).toBeDisabled());
+  vi.mocked(toast.error).mockClear();
+  fireEvent.click(dialog.getByText(second.name));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(dictionaries.en["pos.stock.out"]));
+  expect(loadDraft(scope)).toBeNull();
+  expect(api.products.matches).not.toHaveBeenCalled();
 });
