@@ -3,7 +3,7 @@ import type { Customer, DiscountInput, OrderItemModifier, PaymentMethod, Product
 import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { canTakeTender, checkClosedTerminal } from "@/services/tenderLock";
-import { acceptedKey, completed, completionKey, draftKey, loadDraft, needsTenderJournal, pendingCheckout, pendingHold, pendingKey, saveDraft, type TicketDraft } from "@/services/ticketStorage";
+import { acceptedCommand, acceptedKey, completed, completionKey, draftKey, loadDraft, needsTenderJournal, pendingCheckout, pendingHold, pendingKey, saveDraft, type TicketDraft } from "@/services/ticketStorage";
 import { useTicketCustomer } from "./useTicketCustomer";
 import {
   accountIssue, accountLimits, addProductLine, cashChangeDue, cashRemaining, cents, paymentTotal, canCompleteCart,
@@ -97,8 +97,10 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
         setDraft(emptyTicket());
         setStale(false);
         setPrevious(undefined);
-      } else if (event.key === acceptedKey(scope) && paidVersion.current) {
-        setStale(true);
+      } else if (event.key === acceptedKey(scope)) {
+        try {
+          if (paidVersion.current || acceptedCommand(scope) === draft.commandId) setStale(true);
+        } catch { setStorageFailed(true); }
       }
     };
     window.addEventListener("storage", changed);
@@ -114,8 +116,16 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     } catch { setStorageFailed(true); }
   }, [scope, draft, payments.length, restoreFailed, stale]);
 
+  // The storage event may still be queued when a duplicate tries to edit or clear.
+  const peerRecordedPayment = () => {
+    try {
+      if (paidVersion.current || acceptedCommand(scope) !== draft.commandId) return false;
+      setStale(true);
+    } catch { setStorageFailed(true); }
+    return true;
+  };
   const canEdit = () => {
-    if (restoreFailed) return false;
+    if (restoreFailed || peerRecordedPayment()) return false;
     try {
       return draft.pendingRemoval === undefined && !stale && !completed(scope, draft.commandId) && !pendingCheckout(scope) && !pendingHold(scope) && (!paidVersion.current || canTakeTender(scope, draft.commandId));
     } catch {
@@ -137,6 +147,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     });
   };
   const reset = () => {
+    if (peerRecordedPayment()) return;
     if (restoreFailed) {
       // Clear is also available for unpaid tickets. Only a matching completion
       // that left no unresolved draft can release the failed restore.

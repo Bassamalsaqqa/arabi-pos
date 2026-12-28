@@ -147,12 +147,24 @@ export function readDraft(raw: string | null): TicketDraft | null {
 
 export function loadDraft(scope: string) {
   const own = readDraft(sessionStorage.getItem(draftKey(scope)));
+  const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
   if (own) {
-    if (!completed(scope, own.commandId)) return own;
+    // A duplicated tab keeps its unpaid copy even after the terminal checkpoints
+    // a payment under the same command. Only a different basket stays tab-local.
+    if (own.commandId !== accepted?.commandId && !completed(scope, own.commandId)) return own;
     sessionStorage.removeItem(draftKey(scope));
   }
-  const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
   return accepted && !completed(scope, accepted.commandId) ? accepted : null;
+}
+
+// A terminal checkpoint keeps the command ID. An edit may append to the
+// recorded payments, but only a confirmed reversal can remove a specific part.
+function retainsPayments(accepted: TicketDraft, draft: TicketDraft, previousAccepted?: string) {
+  const recorded = accepted.payments;
+  if (hashKey(draft.payments.slice(0, recorded.length)) === hashKey(recorded)) return true;
+  return accepted.pendingRemoval !== undefined && previousAccepted === accepted.commandId
+    && draft.previousCommandId === accepted.commandId && draft.pendingRemoval === undefined
+    && hashKey(draft.payments) === hashKey(recorded.filter((_, index) => index !== accepted.pendingRemoval));
 }
 
 export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: string) {
@@ -167,9 +179,12 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
     throw new Error("Another tab is updating this ticket");
   }
   if (draft.lines.length && previousAccepted && previousAccepted !== accepted?.commandId) throw new Error("Payment changed in another tab");
+  if (owns && accepted.payments.length && (!draft.lines.length || !retainsPayments(accepted, draft, previousAccepted))) {
+    throw new Error("Payment changed in another tab");
+  }
   if (!draft.lines.length) {
+    // Checkout and review remove their own journals after confirming the outcome.
     sessionStorage.removeItem(draftKey(scope));
-    if (previousAccepted && accepted?.commandId === previousAccepted) localStorage.removeItem(acceptedKey(scope));
     return;
   }
   if (completed(scope, draft.commandId) || (draft.previousCommandId && completed(scope, draft.previousCommandId))) throw new Error("Checkout already completed");

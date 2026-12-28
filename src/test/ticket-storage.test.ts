@@ -152,6 +152,18 @@ describe("register checkout journal", () => {
     expect(unsettledTicket(scope)).toBe(true);
   });
 
+  it.each(["restore", "replace", "clear"])("rejects a stale %s of a same-command card checkpoint", change => {
+    const unpaid = { ...draft, cashText: "", cashReceived: 0, changeDue: 0 };
+    const card = { method: "card" as const, amount: 0.5, terminalConfirmed: true, terminalReference: "confirmed" };
+    saveDraft(scope, { ...unpaid, payments: [card] });
+    const recorded = localStorage.getItem(acceptedKey(scope));
+    const stale = change === "clear" ? { ...unpaid, lines: [] }
+      : change === "replace" ? { ...unpaid, payments: [{ ...card, terminalReference: "different" }] } : unpaid;
+    expect(() => saveDraft(scope, stale, draft.commandId)).toThrow();
+    expect(localStorage.getItem(acceptedKey(scope))).toBe(recorded);
+    expect(unsettledTicket(scope)).toBe(true);
+  });
+
   it("does not let a stale tab demote an unresolved return by naming its previous command", () => {
     const saved = JSON.stringify({ ...draft, cashText: "" });
     const key = cashReturnKey(ticketScope("store", "cashier"), draft.commandId);
