@@ -64,8 +64,9 @@
   border-radius: 16px;
   box-shadow: var(--shadow-xs);
 }
-/* Take warning space from the scrollable rows, keeping the cash field and actions in place. */
-.till-ticket:has(> [data-scan-feedback]:not(:empty)) {
+/* Let ticket rows shrink for a warning or a wrapping cash return action. */
+.till-ticket:has(> [data-scan-feedback]:not(:empty)),
+.till-ticket:has(.till-return-cash) {
   grid-template-rows: auto minmax(44px, 1fr) auto auto;
 }
 /* Stay inside the scrollport when its fractional width rounds down in WebKit. */

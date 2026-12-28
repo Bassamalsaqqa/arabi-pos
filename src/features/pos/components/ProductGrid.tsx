@@ -264,15 +264,17 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
     <section className="till-products flex flex-col min-w-0 min-h-0 gap-2">
       <div className="till-search flex flex-wrap items-center gap-2">
         <div className="relative min-w-0 flex-1 basis-60">
-          <Input data-barcode="" ref={searchInputRef} value={search} onChange={e => setSearch(e.target.value)}
-            onKeyDown={event => {
-              if (event.key !== "Enter" || event.repeat || event.nativeEvent.isComposing || !onScanCode) return;
-              const code = event.currentTarget.value.trim();
-              event.preventDefault();
-              if (code) onScanCode(code);
-            }}
-            autoComplete="off" spellCheck={false} placeholder={t("pos.searchHint")} aria-label={t("pos.searchPlaceholder")}
-            aria-keyshortcuts="F2" className="h-12 rounded-xl bg-card px-12 text-base" />
+          <label className="form-control block h-12 cursor-text rounded-xl px-12 py-0 focus-within:outline focus-within:outline-2 focus-within:outline-ring focus-within:-outline-offset-1">
+            <Input data-barcode="" ref={searchInputRef} value={search} onChange={e => setSearch(e.target.value)}
+              onKeyDown={event => {
+                if (event.key !== "Enter" || event.repeat || event.nativeEvent.isComposing || !onScanCode) return;
+                const code = event.currentTarget.value.trim();
+                event.preventDefault();
+                if (code) onScanCode(code);
+              }}
+              autoComplete="off" spellCheck={false} placeholder={t("pos.searchHint")} aria-label={t("pos.searchPlaceholder")}
+              aria-keyshortcuts="F2" className="h-full border-0 px-0 text-base focus-visible:outline-none" />
+          </label>
           {search ? <Button type="button" variant="ghost" size="icon" className="absolute start-0.5 top-0.5 size-11"
             aria-label={locale === "ar" ? "مسح البحث" : "Clear search"}
             onClick={() => { setSearch(""); searchInputRef?.current?.focus(); }}><X /></Button>

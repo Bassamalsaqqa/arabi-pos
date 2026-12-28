@@ -268,7 +268,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
             <NumericKeypad disabled={!takeCash} value={cart.cashText} onChange={setCash} triggerClassName="size-11" />
           </div>
           {cashAction === "return" &&
-            <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
+            <Button variant="outline" className="till-return-cash h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
           {unsavedCash !== undefined ? <>
             <p role="alert" className="text-destructive">{t("pos.keepCashOpen")}</p>
             <Button variant="outline" className="min-h-11" disabled={!cashReturn.canRetry}
