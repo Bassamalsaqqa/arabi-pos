@@ -15,6 +15,12 @@ Recruit two owners and three counter staff, including someone aged 65+ with litt
 
 Record the first attempt and each retest separately. Log completion, help, seconds, taps, errors and money or stock differences. Keep suggestions separate. Require zero money or stock errors and all five completing sale and return unaided after fixes.
 
+### Short phone checkout
+
+Repeat the ₪3 sale at 360×390 with 125% text and 568×320 in landscape. Use the operator's normal reading distance and give no hints. Ask what is due and how much change to give. Watch which control they choose first, whether they can read both amounts, and where repeated wording or extra taps slow them down. Record any missed touch or hidden action. Count taps to the receipt separately from time spent waiting for it.
+
+On a fresh ticket, ask them to correct a mistaken ₪10 entry before taking payment. After they clear the field, check that they can distinguish the ₪3 due from the previous ₪10. Cancel the confirmation and verify the ticket is intact. Correct the entry, then check for one sale, one stock deduction and the right drawer total. Record any point where they think cash should be handed back twice.
+
 ## Devices · P means pending in both languages
 
 | Surface | Desktop Chrome/Edge | Target tablet | Phone |
