@@ -14,6 +14,8 @@ const messages: Record<string, [string, string]> = {
   category_ambiguous: ["أكثر من فئة بهذا الاسم. ميّز اسم الفئة.", "More than one category has this name. Rename one first."],
   price_invalid: ["أدخل سعر البيع مثل 1.05.", "Enter a price like 1.05."],
   cost_invalid: ["أدخل تكلفة موجبة أو صفراً بمنزلتين عشريتين.", "Use a nonnegative cost with up to two decimals."],
+  cost_basis_invalid: ["أدخل تكلفة الوحدة فقط، أو اتركها فارغة وأدخل إجمالي التكلفة وكمية الشراء. تأكّد من الكمية واستخدم منزلتين عشريتين للمبلغ كحد أقصى.", "Enter unit cost alone, or leave it blank and enter a positive total cost and purchase quantity. Check the unit and use up to two decimals for money."],
+  cost_basis_conflict: ["تكلفة الشراء تختلف عن المسجّلة. اترك إجمالي التكلفة وكمية الشراء فارغين للحفاظ على التكلفة الحالية.", "Purchase cost differs from this product. Clear total cost and purchase quantity to keep the current cost."],
   lowStockThreshold_invalid: ["تحقق من حد التنبيه ووحدة القياس.", "Check the low stock threshold against the unit."],
   openingQty_invalid: ["تحقق من الكمية ووحدة القياس.", "Check the opening quantity against the unit."],
   opening_existing: ["استخدم الجرد لتصحيح مخزون منتج موجود.", "Use a stock count to correct existing stock."],
@@ -61,6 +63,9 @@ export function PreviewRows({ preview, categories }: { preview: CatalogImportPre
           </p>
           <div className="flex flex-wrap gap-x-5 gap-y-1 tabular-nums">
             {(["price", "cost"] as const).map(key => {
+              if (key === "cost" && data.costBasis && !previous) {
+                return <span key={key}>{ar ? "التكلفة" : "Cost"} · <PurchaseCost product={data} /></span>;
+              }
               if (data[key] == null) return null;
               if (key === "cost" && previous?.costBasis) {
                 return <Fragment key={key}>

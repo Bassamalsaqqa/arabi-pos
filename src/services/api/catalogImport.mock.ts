@@ -2,6 +2,8 @@ import { editProduct } from "./costs.mock";
 import { ApiError } from "@/services/http";
 import type { Product, ProductType, ProductUnit } from "@/types";
 import { fitsUnit, readMoney, readQuantity, toWesternDigits } from "@/utils/numbers";
+import { minor, qtyUnits } from "@/utils/purchases";
+import { prorate } from "@/features/pos/utils/refundPreview";
 import type { CatalogImportPreview, CatalogImportRow, ImportPolicy } from "./products";
 import { categories, products } from "./mockData";
 import { getCurrentStoreId, uid } from "./_utils";
@@ -75,6 +77,19 @@ export function previewCatalog(rows: CatalogImportRow[], policy: ImportPolicy): 
       const value = quantity ? readQuantity(text) : readMoney(text);
       if (value == null || (quantity && !fitsUnit(value, data.unit ?? previous?.unit))) errors.push(field + "_invalid");
       else data[field] = value;
+    }
+    if (String(raw.costAmount ?? "").trim() || String(raw.costQuantity ?? "").trim()) {
+      const amount = readMoney(String(raw.costAmount ?? ""));
+      const quantity = readQuantity(String(raw.costQuantity ?? ""));
+      const cents = amount && quantity ? prorate(minor(amount), 1000, qtyUnits(quantity)) : null;
+      if (String(raw.cost ?? "").trim() || !amount || !quantity || !fitsUnit(quantity, data.unit ?? previous?.unit)
+        || cents == null || cents >= 1e12) errors.push("cost_basis_invalid");
+      else if (previous && (previous.costBasis?.amount !== amount || previous.costBasis.quantity !== quantity)) {
+        errors.push("cost_basis_conflict");
+      } else {
+        data.cost = cents / 100;
+        if ((minor(amount) * 1000) % qtyUnits(quantity)) data.costBasis = { amount, quantity };
+      }
     }
     if (previous && data.openingQty != null) errors.push("opening_existing");
     if (data.openingQty && (!data.trackStock || data.active === false)) errors.push("opening_tracking");

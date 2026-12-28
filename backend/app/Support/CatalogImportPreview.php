@@ -8,7 +8,7 @@ use App\Models\Store;
 final class CatalogImportPreview
 {
     private const FIELDS = ['name', 'nameAr', 'category', 'price', 'cost', 'sku', 'barcode', 'active', 'soldOut', 'trackStock',
-        'lowStockThreshold', 'unit', 'productType', 'openingQty'];
+        'lowStockThreshold', 'unit', 'productType', 'openingQty', 'costAmount', 'costQuantity'];
 
     public function inspect(Store $store, array $rows, string $policy): array
     {
@@ -57,14 +57,14 @@ final class CatalogImportPreview
             }
             $data['categoryId'] = reset($category) ?: null;
 
-            foreach (['price', 'cost', 'lowStockThreshold', 'openingQty'] as $field) {
+            foreach (['price', 'cost', 'lowStockThreshold', 'openingQty', 'costAmount', 'costQuantity'] as $field) {
                 if ($field !== 'price' && ! isset($values[$field])) {
                     continue;
                 }
                 $number = str_replace(['٫', '،'], '.', ProductCode::digits($values[$field] ?? ''));
-                $amount = $field === 'price' || $field === 'cost';
+                $amount = in_array($field, ['price', 'cost', 'costAmount'], true);
                 if (! preg_match($amount ? '/^\d{1,10}(?:\.\d{1,2})?$/D' : '/^\d{1,9}(?:\.\d{1,3})?$/D', $number)) {
-                    $errors[] = $field.'_invalid';
+                    $errors[] = in_array($field, ['costAmount', 'costQuantity'], true) ? 'cost_basis_invalid' : $field.'_invalid';
                 } else {
                     $data[$field] = (float) $number;
                 }
@@ -134,6 +134,22 @@ final class CatalogImportPreview
                 }
             }
             $unit = $data['unit'] ?? $product?->unit ?? 'piece';
+            if (isset($values['costAmount']) || isset($values['costQuantity'])) {
+                $amountCents = Money::cents($data['costAmount'] ?? 0);
+                $quantityUnits = StockQuantity::units($data['costQuantity'] ?? 0);
+                unset($data['costAmount'], $data['costQuantity']);
+                if (isset($values['cost']) || ! $amountCents || ! $quantityUnits || ! StockQuantity::fits($unit, $quantityUnits)
+                    || Money::prorate($amountCents, 1000, $quantityUnits) > Money::MAX_CENTS) {
+                    $errors[] = 'cost_basis_invalid';
+                } elseif ($product && ! CostBasis::snapshot($product)->matchesPreview(compact('amountCents', 'quantityUnits'))) {
+                    $errors[] = 'cost_basis_conflict';
+                } else {
+                    $data['cost'] = Money::decimal(Money::prorate($amountCents, 1000, $quantityUnits));
+                    if (($amountCents * 1000) % $quantityUnits !== 0) {
+                        $data['costBasis'] = ['amount' => Money::decimal($amountCents), 'quantity' => $quantityUnits / 1000];
+                    }
+                }
+            }
             if ($product && ($unit !== $product->unit || ($data['trackStock'] ?? $product->track_stock) !== $product->track_stock || ! ($data['active'] ?? true))) {
                 $errors[] = 'edit_tracking_separately';
             }

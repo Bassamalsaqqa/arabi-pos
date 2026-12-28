@@ -8,6 +8,7 @@ export const catalogColumns = {
   active: ["نشط", "Active"], soldOut: ["نفد", "Sold out"], trackStock: ["تتبع المخزون", "Track stock"],
   openingQty: ["الكمية الافتتاحية", "Opening quantity"], lowStockThreshold: ["حد التنبيه", "Low stock threshold"],
   unit: ["الوحدة", "Unit"], productType: ["نوع المنتج", "Product type"],
+  costAmount: ["إجمالي التكلفة", "Total cost"], costQuantity: ["كمية الشراء", "Purchase quantity"],
 } as const;
 export type CatalogField = keyof typeof catalogColumns;
 export const fields = Object.keys(catalogColumns) as CatalogField[];
@@ -25,7 +26,12 @@ export function productsToCsv(products: Product[], categories: Category[]): stri
   const names = new Map(categories.map(c => [c.id, c.name]));
   const headers = fields.filter(field => field !== "openingQty");
   const lines = products.map(product => {
-    const values = { ...product, category: names.get(product.categoryId), price: product.price.toFixed(2), cost: product.cost?.toFixed(2) };
+    // A reader that ignores the new columns must never see a rounded estimate as a unit cost.
+    const basis = product.costBasis;
+    const values = {
+      ...product, category: names.get(product.categoryId), price: product.price.toFixed(2),
+      cost: basis ? "" : product.cost?.toFixed(2), costAmount: basis?.amount.toFixed(2), costQuantity: basis?.quantity,
+    };
     return headers.map(field => escapeCell(values[field], field === "barcode" || field === "sku")).join(",");
   });
   return "\uFEFF" + [headers.join(","), ...lines].join("\r\n");
@@ -33,7 +39,7 @@ export function productsToCsv(products: Product[], categories: Category[]): stri
 
 export function catalogExample(category: string): string {
   const headings = fields.map(field => catalogColumns[field].join(" / "));
-  const sample = ["Water", "مياه", category, "3.00", "1.05", "W-01", "'00001234", "yes", "no", "yes", "12", "3", "piece", "retail_item"];
+  const sample = ["Water", "مياه", category, "3.00", "1.05", "W-01", "'00001234", "yes", "no", "yes", "12", "3", "piece", "retail_item", "", ""];
   return "\uFEFF" + headings.join(",") + "\r\n" + sample.map((value, i) => i === 6 ? value : escapeCell(value)).join(",");
 }
 
@@ -109,7 +115,7 @@ export function mapCatalogRows(sheet: CatalogSheet, mapping: Mapping = sheet.map
       const value = values[i];
       if (field === "barcode" || field === "sku") {
         row[field] = toWesternDigits(value.replace(/^'(?=.)/, "").replace(/^="(\d+)"$/, "$1"));
-      } else if (["price", "cost", "openingQty", "lowStockThreshold"].includes(field)) {
+      } else if (["price", "cost", "costAmount", "costQuantity", "openingQty", "lowStockThreshold"].includes(field)) {
         row[field] = moneyText(value);
       } else {
         row[field] = value.replace(/^'(?=[=+\-@'])/, "");

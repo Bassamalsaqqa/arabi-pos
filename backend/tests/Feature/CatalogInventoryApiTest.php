@@ -449,6 +449,85 @@ class CatalogInventoryApiTest extends TestCase
         $this->assertDatabaseHas('stock_movements', ['reference_type' => 'catalog_import', 'reference_id' => $batch->id, 'delta' => 0.125, 'unit_cost_snapshot' => 4]);
     }
 
+    public function test_import_creates_exact_costs_in_an_empty_branch_and_sales_use_them(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $url = '/api/v1/products/import';
+        $rows = [
+            ['name' => 'Tea', 'price' => '0.01', 'cost' => '', 'costAmount' => '4.00', 'costQuantity' => '1000'],
+            ['name' => 'Coffee', 'price' => '1.20', 'costAmount' => '٩٩٦٫٠٠', 'costQuantity' => '١٠٠٠'],
+            ['name' => 'Free', 'price' => '0.01', 'cost' => '0.00'],
+            ['name' => 'Unknown', 'price' => '1', 'cost' => ''],
+        ];
+        $rows = array_map(fn ($row) => $row + ['category' => 'Food', 'trackStock' => true, 'openingQty' => '1000'], $rows);
+        $this->withToken($token)->withHeader('Idempotency-Key', 'import');
+        $previewId = $this->postJson("$url/preview", compact('rows'))->assertOk()->assertJsonPath('data.summary.create', 4)
+            ->assertJsonPath('data.rows.0.data.costBasis', ['amount' => 4, 'quantity' => 1000])->json('data.previewId');
+        $edited = $rows;
+        $edited[0]['costAmount'] = '3.99';
+        $this->postJson("$url/apply", ['rows' => $edited, 'previewId' => $previewId])->assertUnprocessable();
+        $this->assertSame(0, $store->products()->count());
+        $saved = $this->postJson("$url/apply", compact('rows', 'previewId'))->assertOk()
+            ->assertJsonPath('data.products.1.costBasis.amount', 996)->assertJsonPath('data.products.2.cost', 0)
+            ->assertJsonMissingPath('data.products.2.costBasis')->assertJsonPath('data.products.3.cost', null)->json('data.products');
+        $this->postJson("$url/apply", compact('rows', 'previewId'))->assertOk();
+        $this->assertDatabaseCount('stock_movements', 4);
+        $session = $this->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])
+            ->assertCreated()->json('data.id');
+        foreach ([[400, 10, 6], [99600, 1200, 204], [null, 10, 10]] as $i => [$cents, $sale, $margin]) {
+            $id = $saved[$i]['id'];
+            $basis = ['cost_basis_cents' => $cents, 'cost_basis_units' => $cents ? 1_000_000 : null];
+            $this->assertDatabaseHas('products', ['id' => $id] + $basis);
+            $this->assertDatabaseHas('stock_movements', ['product_id' => $id, 'reference_type' => 'catalog_import'] + $basis);
+            $this->withHeader('Idempotency-Key', "sale-$i")->postJson('/api/v1/orders', [
+                'cashSessionId' => $session, 'items' => [['productId' => $id, 'quantity' => 1000]],
+                'payments' => [['method' => 'cash', 'amount' => $sale, 'tenderedAmount' => $sale]],
+            ])->assertCreated();
+            $this->assertDatabaseHas('order_items', ['product_id' => $id] + $basis);
+            $report = $this->getJson('/api/v1/reports/range')->assertOk()->json('data.products');
+            $this->assertSame($margin, collect($report)->firstWhere('id', $id)['margin']);
+        }
+    }
+
+    public function test_import_checks_cost_pairs_and_never_overwrites_a_newer_basis(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $url = '/api/v1/products/import';
+        $row = ['sku' => 'A', 'name' => 'Tea', 'category' => 'Food', 'price' => '1', 'costAmount' => '4.00', 'costQuantity' => '1000'];
+        $this->withToken($token)->withHeader('Idempotency-Key', 'import');
+        $invalid = [['cost' => '0.00'], ['costAmount' => '4.001'], ['costQuantity' => '0'], ['costAmount' => ''],
+            ['costQuantity' => ''], ['costQuantity' => '1.5'], ['costQuantity' => '1.0001'],
+            ['unit' => 'kg', 'costAmount' => '9999999999.99', 'costQuantity' => '0.001']];
+        $rows = array_map(fn ($patch, $i) => ['sku' => "bad-$i"] + $patch + $row, $invalid, array_keys($invalid));
+        $previewId = $this->postJson("$url/preview", compact('rows'))->assertOk()
+            ->assertJsonPath('data.summary.invalid', count($rows))->json('data.previewId');
+        $this->postJson("$url/apply", compact('rows', 'previewId'))->assertUnprocessable();
+        $this->assertDatabaseCount('products', 0);
+
+        $rows = [$row];
+        $previewId = $this->postJson("$url/preview", compact('rows'))->assertOk()->json('data.previewId');
+        $this->postJson("$url/apply", compact('rows', 'previewId'))->assertOk();
+        $edit = ['policy' => 'update', 'rows' => [['name' => 'Green tea'] + $row]];
+        $this->withHeader('Idempotency-Key', 'edit');
+        $previewId = $this->postJson("$url/preview", $edit)->assertOk()->assertJsonPath('data.summary.update', 1)->json('data.previewId');
+        $store->products()->update(['cost_basis_cents' => 399]);
+        $this->postJson("$url/apply", $edit + compact('previewId'))->assertUnprocessable()->assertJsonValidationErrors('previewId', 'error.fields');
+        $this->postJson("$url/preview", $edit)->assertOk()->assertJsonPath('data.rows.0.errors', ['cost_basis_conflict']);
+        $this->assertDatabaseHas('products', ['name' => 'Tea', 'cost' => 0, 'cost_basis_cents' => 399]);
+    }
+
+    public function test_cashier_cannot_preview_or_apply_a_cost_pair(): void
+    {
+        [, , $token] = $this->merchant('cashier');
+        $input = ['rows' => [['name' => 'Tea', 'category' => 'Food', 'price' => '1', 'costAmount' => '4', 'costQuantity' => '1000']]];
+        $this->withToken($token)->withHeader('Idempotency-Key', 'import');
+        $this->postJson('/api/v1/products/import/preview', $input)->assertForbidden();
+        $this->postJson('/api/v1/products/import/apply', $input + ['previewId' => str_repeat('a', 64)])->assertForbidden();
+        $this->assertDatabaseCount('products', 0);
+    }
+
     private function productPayload(string $categoryId, string $sku = 'SKU-1', string $barcode = '111'): array
     {
         return [

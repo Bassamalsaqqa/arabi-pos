@@ -48,6 +48,8 @@ The local Laravel browser checks in Arabic and English cover two shipments that 
 
 Repeat that race with a CSV cost of 2.00. The first preview should show 1.00 for 3 units. After rejection, confirm the file, column mapping and update choice survive. Preview again and verify 3.01 for 9 units alongside 2.00 before applying. Local Chromium passed against Laravel with disposable SQLite in Arabic at 320 CSS pixels and English at 1440.
 
+For a catalog copy, use a fresh export. Fractional costs leave `cost` blank and use `costAmount` and `costQuantity` together. Older files still import, but a rounded zero in an old file cannot identify a paid purchase. Check those rows against the original invoice before creating products. On a matching code, clear both purchase fields to keep the branch’s current cost. Disposable MySQL verified margins of ₪6 and ₪204 on sales of ₪10 and ₪1,200 after importing ₪4 and ₪996 per 1,000 units.
+
 ### Human and hardware checks still pending
 
 Use a disposable shop and test payments. Run the [Arabic and English tasks](UI_BILINGUAL_ACCEPTANCE.md) with two owners and three counter staff, including someone aged 65+ with little technical experience. Test the platform operator separately. All five must complete a sale and return unaided after fixes, with zero money or stock errors. Complete the device checks on the actual Windows till, scanner, printers, drawer, payment terminal, tablet and phones, plus the [owner and recovery checks](PRODUCTION_CHECKLIST.md#before-client-data) before a supervised pilot.

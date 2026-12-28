@@ -3,6 +3,7 @@ import { beforeEach, afterEach, describe, expect, it } from "vitest";
 import { productsApi } from "@/services/api/products";
 import { categories, products, stockMovements } from "@/services/api/mockData";
 import { ordersApi } from "@/services/api/orders";
+import { parseCatalogCsv, productsToCsv } from "@/features/products/utils/catalogCsv";
 
 beforeEach(signInCatalogManager);
 
@@ -17,6 +18,30 @@ afterEach(() => {
 });
 
 describe("demo catalog", () => {
+  it("round-trips paid, free and unknown costs without exporting a rounded unit cost", async () => {
+    const item = { ...data, id: "source", storeId: "source", cost: 0, barcode: undefined };
+    const paid = { ...item, costBasis: { amount: 4, quantity: 1000 } };
+    expect(productsToCsv([paid], [category])).not.toBe(productsToCsv([item], [category]));
+    const csv = productsToCsv([paid, { ...item, sku: "B", cost: 1, costBasis: { amount: 996, quantity: 1000 } },
+      { ...item, sku: "C" }, { ...item, sku: "D", cost: undefined }], [category]);
+    const rows = parseCatalogCsv(csv);
+    expect(rows.map(row => [row.cost, row.costAmount, row.costQuantity])).toEqual([
+      ["", "4.00", "1000"], ["", "996.00", "1000"], ["0.00", "", ""], ["", "", ""],
+    ]);
+    const preview = await productsApi.previewImport(rows, "create");
+    expect(preview.summary.create).toBe(4);
+    const result = await productsApi.applyImport(rows, "create", preview.previewId!);
+    expect(result.products.map(p => [p.cost, p.costBasis])).toEqual([
+      [0, paid.costBasis], [1, { amount: 996, quantity: 1000 }], [0, undefined], [undefined, undefined],
+    ]);
+    const edit = [{ ...rows[0], price: "2.00" }];
+    const review = await productsApi.previewImport(edit, "update");
+    expect((await productsApi.applyImport(edit, "update", review.previewId!)).products[0].costBasis).toEqual(paid.costBasis);
+    for (const patch of [{ costAmount: "3.99" }, { cost: "0" }, { costAmount: "4.001" }, { costQuantity: "" }]) {
+      expect((await productsApi.previewImport([{ ...rows[0], ...patch }], "update")).summary.invalid).toBe(1);
+    }
+  });
+
   it("requires deliberate updates and protects unmentioned fields and later edits", async () => {
     const p = await productsApi.create(data);
     const rows = [{ sku: data.sku, price: "١٫٠٥", name: data.name, category: category.name }];

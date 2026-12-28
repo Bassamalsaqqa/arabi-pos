@@ -7,7 +7,9 @@ use App\Models\BusinessAuditLog;
 use App\Models\Store;
 use App\Support\CatalogImportPreview;
 use App\Support\CatalogPayload;
+use App\Support\Money;
 use App\Support\Posting;
+use App\Support\StockQuantity;
 use App\Support\StockService;
 use App\Support\TicketInput;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -61,13 +63,19 @@ final class CatalogImportController extends Controller
                 foreach ($preview['rows'] as $row) {
                     $data = $row['data'];
                     $opening = $data['openingQty'] ?? 0;
-                    unset($data['openingQty']);
+                    $basis = $data['costBasis'] ?? null;
+                    unset($data['openingQty'], $data['costBasis']);
                     $attributes = CatalogPayload::attributes($data);
                     if ($row['productId']) {
                         $product = $existing->get($row['productId']);
                         $product->update($attributes);
                     } else {
-                        $product = $store->products()->create($attributes);
+                        $product = $store->products()->make($attributes);
+                        if ($basis) {
+                            $product->cost_basis_cents = Money::cents($basis['amount']);
+                            $product->cost_basis_units = StockQuantity::units($basis['quantity']);
+                        }
+                        $product->save();
                         if ($opening > 0) {
                             abort_unless($request->user()->tokenCan('inventory.adjust'), 403);
                             $this->stock->adjust($product, $opening, 'correction', null, $request->user(), 'catalog_import', $batchId);

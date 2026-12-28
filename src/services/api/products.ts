@@ -28,6 +28,8 @@ export interface CatalogImportRow {
   category?: string;
   price?: string | number;
   cost?: string | number;
+  costAmount?: string | number;
+  costQuantity?: string | number;
   sku?: string;
   barcode?: string;
   active?: string | boolean;

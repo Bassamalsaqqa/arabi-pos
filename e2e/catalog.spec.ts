@@ -74,6 +74,36 @@ for (const locale of ["ar", "en"] as const) {
     expect(saved).not.toHaveProperty("costBasis");
   });
 
+  test(`a CSV export carries the exact purchase cost into an empty shop · ${locale}`, async ({ page, request }) => {
+    const ar = locale === "ar";
+    const { open } = await prepareShipment(page, request, locale);
+    await page.setViewportSize({ width: ar ? 320 : 1440, height: 740 });
+    await open("/products");
+    await page.locator("main [data-barcode]").fill("062001");
+    await expect(page.getByRole("button", { name: /^Rice 1kg|^أرز/ })).toHaveCount(0);
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: ar ? "تصدير CSV" : "Export CSV" }).click();
+    const file = await (await download).path();
+
+    const { headers, session } = await shop(request, "blank");
+    const category = await request.post(base + "/categories", {
+      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { name: "Olives" },
+    });
+    expect(category.ok()).toBeTruthy();
+    await visit(page, session.token, "/products", locale);
+    await page.getByRole("button", { name: ar ? "استيراد CSV" : "Import CSV" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("input[type=file]").setInputFiles(file);
+    await dialog.getByRole("button", { name: ar ? "معاينة" : "Preview", exact: true }).press("Enter");
+    await expect(dialog.getByRole("listitem")).toContainText(/1\.00.*\/ 3/);
+    await expect(dialog).not.toContainText("0.33");
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+    await dialog.getByRole("button", { name: ar ? "تنفيذ الاستيراد" : "Apply import" }).click();
+    await expect(dialog).toBeHidden();
+    const imported = await request.get(base + "/products", { headers });
+    expect((await imported.json()).data).toMatchObject([{ barcode: "062001", cost: 0.33, costBasis: { amount: 1, quantity: 3 }, stockQty: 0 }]);
+  });
+
   test(`a stale CSV preview requires review of the newer shipment without losing the mapping · ${locale}`, async ({ page, request }) => {
     const ar = locale === "ar";
     const { open, lookup, receiveRest } = await prepareShipment(page, request, locale);
