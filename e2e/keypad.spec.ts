@@ -85,15 +85,27 @@ test.describe("touch tender", () => {
         page.on("request", req => {
           if (req.method() === "POST" && req.url().endsWith("/api/v1/orders")) submissions++;
         });
+        // Capture the first frame on the device, even when the test runner is slow to observe dismissal.
+        const probe = await dialog.evaluateHandle(keypad => {
+          const hitsCheckout = () => {
+            const sale = document.querySelector(".pos-action-primary")!;
+            const box = sale.getBoundingClientRect();
+            return sale.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          };
+          const firstFrame = new Promise<boolean>(resolve => {
+            const sample = () => {
+              if (keypad.isConnected) requestAnimationFrame(sample);
+              else resolve(hitsCheckout());
+            };
+            requestAnimationFrame(sample);
+          });
+          return { firstFrame, hitsCheckout };
+        });
         await tap(page, key(ar ? "تم" : "Done"));
         await expect(dialog).toBeHidden();
-        // Check immediately. A closed overlay can still intercept the next touch while fading.
-        const reachable = await page.evaluate(() => {
-          const sale = document.querySelector(".pos-action-primary")!;
-          const box = sale.getBoundingClientRect();
-          return sale.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-        });
-        expect(reachable).toBe(true);
+        expect(await probe.evaluate(p => p.hitsCheckout())).toBe(true);
+        expect(await probe.evaluate(p => p.firstFrame)).toBe(true);
+        await probe.dispose();
         await expect(page.locator("#cash-received")).toHaveValue("10.00");
         const change = page.getByTestId("change-due");
         await expect(change).toContainText("7.00");
