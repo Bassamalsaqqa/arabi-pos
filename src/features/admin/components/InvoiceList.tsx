@@ -14,6 +14,7 @@ import { needsInvoiceReview, subscriptionPaused } from "@/utils/billing";
 import { balanceLabels, inBalance, type BalanceView } from "@/utils/companyBalance";
 import { subscriptionQuery } from "../queries";
 import { usePlatform } from "../usePlatform";
+import { ResultSummary } from "./Fields";
 import { CompanyBalance } from "./CompanyBalance";
 
 const states = {
@@ -49,7 +50,7 @@ export function InvoiceAction({ tenantId, children }: { tenantId: string; childr
   if (!subscriptionPaused(terms.data)) return children;
   return <p role="status" className="w-full text-sm">
     {text("pausedBilling")}{" "}
-    <Link className="font-medium text-primary underline" to={`/admin/tenants?tenant=${tenantId}&tab=subscription`}>
+    <Link className="inline-flex min-h-11 items-center font-medium text-primary underline" to={`/admin/tenants?tenant=${tenantId}&tab=subscription`}>
       {text("manageTerms")}
     </Link>
   </p>;
@@ -95,7 +96,7 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
     </div> : <PageHeader title={text("invoices")} actions={create} divider={false} />}
     {tenant && list.isSuccess && list.isFetchedAfterMount && <CompanyBalance tenantId={tenant.id} rows={list.data}
       select={key => { setSearch(""); select(key); }} />}
-    <div className="mb-4 grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(12rem,1fr)]">
+    <div className="mb-4 grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(12rem,1fr)]">
       <Input className="placeholder:text-sm" aria-label={text("findBill")} placeholder={tenant ? text("invoiceNo") : text("findBillHint")}
         type="search" value={search} onChange={e => { setSearch(e.target.value); setLimit(40); }} />
       <NativeSelect aria-label={text("invoiceState")} value={view} onChange={e => select(e.target.value)}>
@@ -103,14 +104,17 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
         {Object.entries(views).map(([key, label]) => <option value={key} key={key}>{text(label)}</option>)}
       </NativeSelect>
     </div>
-    {!list.isSuccess || !results || (tenant && !list.isFetchedAfterMount) ? <QueryState query={list} /> : <section className="rounded-xl border bg-card">
-      <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
+    {!list.isSuccess || !results || (tenant && !list.isFetchedAfterMount) ? <QueryState query={list} /> : <section className="surface-panel">
+      <ResultSummary clear={!results.length && (search || view !== "all") ? () => {
+        setSearch("");
+        select("all");
+      } : undefined}>
         {results.length ? text("invoices") + " · " + results.length : text(list.data.length ? "none" : "noBills")}
-      </p>
+      </ResultSummary>
       <ul className="divide-y">
         {results.slice(0, limit).map(row => <li key={row.id} className="first:border-t">
           <Link to={"/admin/invoices?invoice=" + row.id + origin}
-            className="grid min-w-0 grid-cols-2 items-center gap-3 p-4 hover:bg-muted/60 md:grid-cols-[1.4fr_1fr_1fr_1fr_auto]">
+            className="grid min-w-0 grid-cols-2 items-center gap-x-4 gap-y-2 p-4 sm:px-6 hover:bg-muted/60 md:grid-cols-[1.4fr_1fr_1fr_1fr_auto]">
             <div>
               <strong className="block font-semibold"><bdi>{tenant ? row.invoiceNumber : name(shops.get(row.tenantId))}</bdi></strong>
               <span className="text-sm text-muted-foreground"><bdi>{tenant ? day(row.issueDate) : row.invoiceNumber}</bdi></span>

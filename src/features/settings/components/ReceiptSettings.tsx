@@ -31,8 +31,8 @@ export function ReceiptSettings({ settings, patch }: Editor) {
     subtotal: 3, discount: 0, total: 3,
     payments: [{ id: "cash", method: "cash", amount: 3, tenderedAmount: 5, changeAmount: 2 }],
   };
-  return <div className="grid items-start gap-5 lg:grid-cols-[1fr_minmax(330px,0.8fr)]">
-    <div className="min-w-0 space-y-5">
+  return <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(330px,0.8fr)]">
+    <div className="min-w-0 space-y-4 sm:space-y-6">
       <SettingsSection title={t("settings.print")}>
         <SettingToggle checked={receipt.enabled} label={t("settings.displayReceipt")}
           onChange={enabled => patch("receipt", { enabled, autoPrint: enabled && receipt.autoPrint })} />
@@ -51,7 +51,7 @@ export function ReceiptSettings({ settings, patch }: Editor) {
           onChange={event => patch("receipt", { footerNote: event.target.value })} />}</Field>
       </SettingsSection>
     </div>
-    <section aria-label={t("settings.sample")} className="min-w-0 space-y-3 rounded-xl border bg-muted p-3 lg:sticky lg:top-3">
+    <section aria-label={t("settings.sample")} className="min-w-0 space-y-4 rounded-2xl bg-muted p-4 lg:sticky lg:top-4">
       <h2 className="text-center text-sm font-semibold">{t("settings.sample")} · <bdi>{receipt.paperWidth}</bdi></h2>
       <Receipt order={sample} preview={receipt} />
     </section>

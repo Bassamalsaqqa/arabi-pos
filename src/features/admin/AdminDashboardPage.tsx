@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { ChevronRight, Plus, RotateCcw, Search } from "lucide-react";
+import { ChevronRight, Plus, Search } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { useRecordParam } from "@/hooks/useRecordParam";
 import { AdminShell } from "./AdminShell";
 import { Company } from "./components/Company";
 import { Setup } from "./components/CompanySetup";
+import { ResultSummary } from "./components/Fields";
 import { companiesQuery, plansQuery } from "./queries";
 import { usePlatform } from "./usePlatform";
 
@@ -31,13 +32,11 @@ function CompanyList() {
   const [status, setStatus] = useState("");
   const [plan, setPlan] = useState("");
   const [limit, setLimit] = useState(40);
-  const resultCount = useRef<HTMLDivElement>(null);
   const clearFilters = () => {
     setSearch("");
     setPlan("");
     setStatus("");
     setLimit(40);
-    resultCount.current?.focus();
   };
   const rows = useMemo(() => {
     const match = searchKey(search);
@@ -50,7 +49,7 @@ function CompanyList() {
   if (companies.isSuccess && companies.data.length === 0) return <>
     <PageHeader title={text("shops")} divider={false} />
     {plans.isError && <QueryState query={plans} />}
-    <section data-testid="company-results" className="max-w-xl space-y-4 rounded-xl border bg-card p-5">
+    <section data-testid="company-results" className="max-w-xl space-y-4 surface-panel p-4 sm:p-6">
       <div className="space-y-1" role="status">
         <h2 className="text-lg font-semibold">{text("noCompanies")}</h2>
         <p className="text-sm text-muted-foreground">{text("firstCompanyHint")}</p>
@@ -60,8 +59,8 @@ function CompanyList() {
   </>;
   return <>
     <PageHeader title={text("shops")} divider={false} actions={addCompany} />
-    <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-      <div className="relative col-span-2 md:col-auto">
+    <div className="platform-filters">
+      <div className="relative">
         <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 hidden size-4 text-muted-foreground sm:block" />
         <Input type="search" aria-label={text("searchShop")} placeholder={text("searchShopHint")} autoComplete="off"
           className="placeholder:text-sm sm:ps-9" value={search} onChange={e => { setLimit(40); setSearch(e.target.value); }} />
@@ -75,19 +74,14 @@ function CompanyList() {
         {(["active", "trial", "suspended"] as const).map(key => <option key={key} value={key}>{text(key)}</option>)}
       </NativeSelect>
     </div>
-    {!companies.isSuccess ? <QueryState query={companies} /> : <div className="rounded-xl border bg-card" data-testid="company-results">
+    {!companies.isSuccess ? <QueryState query={companies} /> : <div className="surface-panel" data-testid="company-results">
       {plans.isError && <QueryState query={plans} />}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <div ref={resultCount} tabIndex={-1} role="status" className="text-sm font-medium text-muted-foreground">
-          {rows.length ? text("shops") + " · " + rows.length : text("none")}
-        </div>
-        {!rows.length && <Button type="button" variant="outline" className="whitespace-normal" onClick={clearFilters}>
-          <RotateCcw aria-hidden />{text("clearFilters")}
-        </Button>}
-      </div>
+      <ResultSummary clear={!rows.length ? clearFilters : undefined}>
+        {rows.length ? text("shops") + " · " + rows.length : text("none")}
+      </ResultSummary>
       <ul className="divide-y">
         {rows.slice(0, limit).map(c => <li className="first:border-t" key={c.id}>
-          <Link to={"?tenant=" + c.id} className="grid grid-cols-[minmax(0,1fr)_fit-content(38%)_auto] items-center gap-x-2 gap-y-1 p-4 hover:bg-muted/60 sm:gap-x-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)_auto]">
+          <Link to={"?tenant=" + c.id} className="grid grid-cols-[minmax(0,1fr)_fit-content(38%)_auto] items-center gap-x-2 gap-y-1 p-4 sm:px-6 hover:bg-muted/60 sm:gap-x-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)_auto]">
             <div className="min-w-0">
               <bdi className="font-semibold">{name(c)}</bdi>
               <div className="text-sm text-muted-foreground"><bdi dir="ltr">{c.companyCode}</bdi></div>

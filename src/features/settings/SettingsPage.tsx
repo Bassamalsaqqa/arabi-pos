@@ -144,16 +144,16 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
     });
   };
   const editor = { settings, patch };
-  return <div className="min-w-0 space-y-5">
-    <nav aria-label={t("settings.title")} className="flex flex-wrap gap-x-3 gap-y-1 border-b sm:gap-x-6">
+  return <div className="min-w-0 space-y-4 sm:space-y-6">
+    <nav aria-label={t("settings.title")} className="flex flex-wrap gap-2">
       {sections.map(([key, label, Icon]) => <button key={key} type="button" aria-pressed={active === key}
         onClick={() => setParams({ section: key }, { replace: true })}
-        className="flex min-h-11 items-center justify-center gap-2 border-b-2 border-transparent px-1 text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:font-bold aria-pressed:text-foreground">
+        className="flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-primary-soft aria-pressed:font-semibold aria-pressed:text-primary sm:text-base">
         <Icon aria-hidden className="hidden size-4 sm:inline" />{t(label)}
         {key === "menu" && menuDirty && <span aria-hidden className="size-2 rounded-full bg-primary" />}
       </button>)}
     </nav>
-    <fieldset ref={form} disabled={busy} className="min-w-0 [&_:focus]:scroll-mb-32">
+    <fieldset ref={form} disabled={busy} className="min-w-0 empty:hidden [&_:focus]:scroll-mb-40">
       {active === "store" && <ShopSettings {...editor} currencyLocked={base.currencyLocked} timezoneLocked={base.timezoneLocked}
         questionsAvailable={base.questionsAvailable} invalidLogo={problem === "settings.logoError"} />}
       {active === "payments" && <PaymentSettings {...editor} paymentLocks={base.paymentLocks}
@@ -162,13 +162,13 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
       {active === "staff" && <StaffSettings />}
     </fieldset>
     {(active === "menu" || menuDirty) && <div hidden={active !== "menu"}>
-      {dirty && <p className="mb-3 text-sm text-muted-foreground">{t("menu.separate")}</p>}
+      {dirty && <p className="mb-4 text-sm text-muted-foreground">{t("menu.separate")}</p>}
       <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
         <OnlineMenuSettings onDirty={setMenuDirty} />
       </Suspense>
     </div>}
     {active !== "menu" && (dirty || active !== "staff") &&
-      <div className="sticky bottom-0 z-10 space-y-2 border-t bg-background pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] [@media(max-height:30rem)]:static">
+      <div className="sticky bottom-0 z-10 space-y-2 bg-background pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] [@media(max-height:30rem)]:static">
         {(problem || error) && <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-destructive" role="alert">
           <span id="settings-problem">{t((problem ?? error)!)}</span>
           {correction && correction !== active && <Button variant="outline" className="max-w-full whitespace-normal text-foreground"

@@ -43,20 +43,20 @@ export default function SelectStorePage() {
   if (!tenant) return null;
 
   return <AccessLayout>
-    <h1 className="break-words text-2xl font-bold">{catalogName(tenant, locale)}</h1>
-    <h2 className="mb-3 mt-1 text-muted-foreground">{t("branch.choose")}</h2>
-    {error && <p role="alert" className="mb-3 font-medium text-destructive">{error}</p>}
-    {!stores.length ? <div className="grid gap-3">
+    <h1 className="break-words text-2xl font-bold"><bdi>{catalogName(tenant, locale)}</bdi></h1>
+    <h2 className="mb-4 mt-1 text-muted-foreground">{t("branch.choose")}</h2>
+    {error && <p role="alert" className="mb-4 font-medium text-destructive">{error}</p>}
+    {!stores.length ? <div className="grid gap-4">
       <p role="alert">{t("login.noBranch")}</p>
       <Button variant="outline" onClick={() => void refreshSession().catch(() => undefined)}>{t("common.retry")}</Button>
-    </div> : <div className="divide-y border-y">
+    </div> : <div className="divide-y">
       {stores.map(branch => {
         const active = branch.id === selectedStore?.id;
-        return <button key={branch.id} type="button" className="flex min-h-16 w-full items-center gap-3 py-3 text-start hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        return <button key={branch.id} type="button" className="flex min-h-16 w-full items-center gap-4 py-4 text-start hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => pick(branch.id)} disabled={!!pending} aria-current={active ? "true" : undefined}>
           <span className="min-w-0 flex-1 break-words">
-            <span className="block text-lg font-semibold">{catalogName(branch, locale)}</span>
-            {branch.address && <span className="block text-sm text-muted-foreground">{branch.address}</span>}
+            <span className="block text-lg font-semibold"><bdi>{catalogName(branch, locale)}</bdi></span>
+            {branch.address && <span className="block text-sm text-muted-foreground"><bdi>{branch.address}</bdi></span>}
           </span>
           {pending === branch.id ? <span role="status">{t("common.loading")}</span>
             : active ? <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">
@@ -65,6 +65,6 @@ export default function SelectStorePage() {
         </button>;
       })}
     </div>}
-    <Button className="mt-4" variant="ghost" disabled={!!pending} onClick={() => void logout()}><LogOut />{t("nav.logout")}</Button>
+    <Button className="mt-4" variant="ghost" disabled={!!pending} onClick={() => void logout()}><LogOut className="rtl:rotate-180" />{t("nav.logout")}</Button>
   </AccessLayout>;
 }

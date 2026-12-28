@@ -54,7 +54,7 @@ export function StaffSwitchDialog({ onClose }: { onClose: () => void }) {
       {members.isPending || members.isError ? <QueryState query={members} /> : !staff.length ?
         <p className="text-sm">{t("team.noSwitch")}</p> :
         <form className="grid min-w-0 gap-4" onSubmit={e => { e.preventDefault(); void submit(); }}>
-          <label className="grid min-w-0 gap-1 text-sm">{t("team.next")}
+          <label className="grid min-w-0 gap-2 font-medium">{t("team.next")}
             <NativeSelect id="staff-choice" disabled={submitting} value={userId} onChange={event => {
               setUserId(event.target.value); setPin(""); setError("");
             }}>
@@ -62,13 +62,13 @@ export function StaffSwitchDialog({ onClose }: { onClose: () => void }) {
               {staff.map(item => <option key={item.id} value={item.id}>{item.name} · {item.username}</option>)}
             </NativeSelect>
           </label>
-          {userId && <label className="grid min-w-0 gap-1 text-sm">{t("staff.pin")}
-            <Input autoFocus id="staff-pin" value={pin} aria-invalid={invalidPin} disabled={submitting}
+          {userId && <label className="grid min-w-0 gap-2 font-medium">{t("staff.pin")}
+            <Input autoFocus id="staff-pin" value={pin} aria-invalid={invalidPin} aria-describedby={invalidPin || error ? "staff-error" : undefined} disabled={submitting}
               onChange={e => { setPin(toWesternDigits(e.target.value)); setError(""); }}
-              inputMode="numeric" autoComplete="off" type="password" className="h-14 text-center text-2xl" dir="ltr" />
+              inputMode="numeric" autoComplete="off" type="password" className="h-14 text-center text-2xl md:text-2xl" dir="ltr" />
           </label>}
-          {(invalidPin || error) && <p role="alert" className="text-sm text-destructive">{invalidPin ? t("staff.pinLength") : error}</p>}
-          <Button className="h-12" disabled={!ready || submitting} type="submit">{t(submitting ? "common.loading" : "staff.continue")}</Button>
+          {(invalidPin || error) && <p id="staff-error" role="alert" className="text-sm text-destructive">{invalidPin ? t("staff.pinLength") : error}</p>}
+          <Button className="min-h-12 whitespace-normal" disabled={!ready || submitting} type="submit">{t(submitting ? "common.loading" : "staff.continue")}</Button>
         </form>}
     </DialogContent>
   </Dialog>;

@@ -64,7 +64,7 @@ export function InvoiceEntry({ row, tenant, operation, linkBank, close, reload }
     : !!receipt || !!(validDate && method && reference.trim() && !hiddenCharacters);
   const reasonReady = operation === "pay" || !!reason.trim();
   const ready = !save.isPending && !stale && reasonReady && (!transfer || (confirmed && validPayment));
-  return <form data-testid="entry-form" className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5"
+  return <form data-testid="entry-form" className="min-w-0 space-y-4 surface-panel p-4 sm:p-6"
     onSubmit={event => { event.preventDefault(); if (ready) save.mutate(); }}>
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
       <h2 tabIndex={-1} ref={heading} className="text-lg font-semibold outline-none">{text(title)}</h2>

@@ -62,6 +62,7 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
   const ownAccount = settlement && !recovery && user?.role === "owner" && !approvers.some(p => p.id === user.id);
   const password = ownAccount && (!approvers.length || owner);
   const id = password ? user.id : approvers.length === 1 ? approvers[0].id : approvers.find(person => person.id === selected)?.id;
+  const invalidPin = !password && !!pin && !/^[0-9]{1,6}$/.test(pin);
   const valid = (password ? !!pin : /^[0-9]{4,6}$/.test(pin)) && (!settlement || (!!reason.trim() && checked));
   const submit = async () => {
     if (!id || !valid || pending || (!recovery && !staff.isSuccess)) return;
@@ -113,12 +114,12 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
     return <RequestOwnerReview key={props.operation.idempotencyKey} {...props} />;
   }
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <DialogContent className="max-h-[94dvh] overflow-y-auto sm:max-w-sm">
+    <DialogContent className="sm:max-w-md [overflow-wrap:anywhere]">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2"><ShieldCheck className="size-5" />{t("approval.title")}</DialogTitle>
-        <DialogDescription className="max-h-[34dvh] overflow-y-auto whitespace-pre-line break-words text-base font-semibold text-foreground">{summary}</DialogDescription>
+        <DialogDescription tabIndex={0} className="max-h-[34dvh] overflow-y-auto whitespace-pre-line text-base font-semibold text-foreground">{summary}</DialogDescription>
       </DialogHeader>
-      {!recovery && !staff.isSuccess ? <QueryState query={staff} /> : !approvers.length && !password ? <div className="grid gap-3">
+      {!recovery && !staff.isSuccess ? <QueryState query={staff} /> : !approvers.length && !password ? <div className="grid gap-4">
         <p role="status">{t("approval.none")}</p>
         <Button variant="outline" onClick={() => void staff.refetch()}>{t("common.retry")}</Button>
       </div> : <>
@@ -126,9 +127,9 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
           : <div className="space-y-2">
             <Label htmlFor="manager-choice">{t("approval.manager")}</Label>
             <Select value={selected} disabled={pending} onValueChange={value => { select(value); setPin(""); setError(""); if (recovery) setChecked(false); }}>
-              <SelectTrigger id="manager-choice"><SelectValue placeholder={t("approval.selectManager")} /></SelectTrigger>
+              <SelectTrigger id="manager-choice" className="h-auto min-h-11 text-base [&>span]:line-clamp-none"><SelectValue placeholder={t("approval.selectManager")} /></SelectTrigger>
               <SelectContent>
-                {approvers.map(item => <SelectItem key={item.id} value={item.id}><bdi>{item.name}</bdi> · <bdi>{item.username}</bdi></SelectItem>)}
+                {approvers.map(item => <SelectItem key={item.id} value={item.id} className="min-h-11 text-base"><bdi>{item.name}</bdi> · <bdi>{item.username}</bdi></SelectItem>)}
               </SelectContent>
             </Select>
           </div>}
@@ -137,19 +138,20 @@ export function ManagerApprovalDialog(props: ApprovalProps) {
         {settlement && <>
           <div className="space-y-2">
             <Label htmlFor="settlement-reason">{t("access.reason")}</Label>
-            <Input id="settlement-reason" maxLength={500} value={reason} disabled={pending} onChange={event => setReason(event.target.value)} />
+            <Input id="settlement-reason" dir="auto" required maxLength={500} value={reason} disabled={pending} onChange={event => setReason(event.target.value)} />
           </div>
-          <Label className="flex cursor-pointer items-start gap-3 leading-relaxed">
-            <Checkbox checked={checked} onCheckedChange={value => setChecked(value === true)} disabled={pending} className="mt-0.5 size-5" />
+          <Label className="flex min-h-11 cursor-pointer items-center gap-3 text-base leading-relaxed">
+            <Checkbox checked={checked} onCheckedChange={value => setChecked(value === true)} disabled={pending} className="size-5 shrink-0" />
             {t(confirmation)}
           </Label>
         </>}
         <div className="space-y-2">
           <Label htmlFor="approval-pin">{t(password ? "access.ownerPassword" : "staff.pin")}</Label>
           <Input id="approval-pin" value={pin} disabled={pending || !id} type="password" inputMode={password ? "text" : "numeric"} autoComplete="off"
-            className="h-14 text-center text-2xl" dir="ltr" aria-invalid={!!error || (!password && !!pin && !/^[0-9]{1,6}$/.test(pin))}
+            className="h-14 text-center text-2xl md:text-2xl" dir="ltr" aria-invalid={!!error || invalidPin}
+            aria-describedby={error || invalidPin ? "approval-error" : undefined}
             onChange={event => { setPin(password ? event.target.value : toWesternDigits(event.target.value)); setError(""); }} />
-          {(error || (!password && !!pin && !/^[0-9]{1,6}$/.test(pin))) && <p role="alert" className="text-sm text-destructive">{error || t("staff.pinLength")}</p>}
+          {(error || invalidPin) && <p id="approval-error" role="alert" className="text-sm text-destructive">{error || t("staff.pinLength")}</p>}
         </div>
         <Button size="lg" className="h-auto min-h-11 whitespace-normal" data-testid={settlement ? "approve-verified" : undefined}
           disabled={!id || !valid || pending} onClick={submit}>{t(pending ? "common.loading" : settlement ? "access.record" : "approval.authorize")}</Button>

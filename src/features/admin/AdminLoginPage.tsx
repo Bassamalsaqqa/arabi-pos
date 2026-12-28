@@ -39,14 +39,14 @@ export default function AdminLoginPage() {
     }
   };
   return <div className="platform flex min-h-dvh flex-col">
-    <header className="flex min-h-16 flex-wrap items-center justify-between border-b bg-card px-3 sm:px-8">
+    <header className="flex min-h-16 flex-wrap items-center justify-between bg-card px-4 sm:px-6 lg:px-8">
       <Button asChild variant="ghost" size="sm">
         <Link to="/login"><ChevronLeft className="rtl:rotate-180" />{text("back")}</Link>
       </Button>
       <div className="flex items-center"><LangSwitch /><SunMoonSwitch /></div>
     </header>
-    <main className="grid flex-1 place-items-center p-4 sm:p-8">
-      <section className="w-full max-w-md space-y-7 rounded-2xl border bg-card p-5 sm:p-9">
+    <main className="grid flex-1 place-items-center p-4 sm:p-6 lg:p-8">
+      <section className="surface-panel w-full min-w-0 max-w-md space-y-6 p-4 sm:p-8">
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-primary">
             <ShieldCheck aria-hidden className="size-5" /> {t("app.name")} · {text("console")}
@@ -54,16 +54,16 @@ export default function AdminLoginPage() {
           <h1 className="text-2xl font-bold leading-snug">{text("signIn")}</h1>
           <p className="text-sm text-muted-foreground">{t("admin.login.subtitle")}</p>
         </div>
-        <form onSubmit={submit} className="space-y-5">
+        <form onSubmit={submit} aria-busy={loading} onChange={() => setError(undefined)} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="email" className="text-base">{text("email")}</Label>
-            <Input className="md:text-base" id="email" name="email" type="email" dir="ltr" required autoFocus autoComplete="username" maxLength={190} />
+            <Input className="h-12 md:text-base" disabled={loading} autoCapitalize="none" spellCheck={false} id="email" name="email" type="email" dir="ltr" required autoFocus autoComplete="username" maxLength={190} />
           </div>
-          <LoginPassword visible={visible} toggle={() => show(v => !v)} disabled={loading} />
+          <LoginPassword className="h-12" visible={visible} toggle={() => show(v => !v)} disabled={loading} />
           {error && <p role="alert" className="text-sm font-medium text-destructive">
             {error === "connection" ? text("connection") : t(error === "wait" ? "login.attempts" : "admin.login.invalid")}
           </p>}
-          <Button className="w-full" type="submit" size="lg" disabled={loading}>{t(loading ? "common.loading" : "login.submit")}</Button>
+          <Button className="w-full text-base font-semibold" type="submit" size="lg" disabled={loading}>{t(loading ? "common.loading" : "login.submit")}</Button>
         </form>
       </section>
     </main>

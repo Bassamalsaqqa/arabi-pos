@@ -25,8 +25,8 @@ export function ColorControl({
   };
 
   return (
-    <div className="min-w-0 space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
+    <div className="grid min-w-0 content-start gap-1.5">
+      <Label htmlFor={id} className="text-base leading-snug">{label}</Label>
       <div className="flex items-center gap-2">
         <input
           id={id}
@@ -44,7 +44,7 @@ export function ColorControl({
           maxLength={7}
           spellCheck={false}
           aria-label={`${label} hex`}
-          className="min-h-11 min-w-0 font-mono text-sm uppercase"
+          className="min-h-11 min-w-0 font-mono text-base uppercase"
         />
       </div>
     </div>

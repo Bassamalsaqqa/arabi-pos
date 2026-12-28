@@ -6,13 +6,13 @@ import counter from "@/assets/login-hero.jpg";
 
 export function AccessLayout({ children, photo = false }: { children: ReactNode; photo?: boolean }) {
   const { t } = useI18n();
-  return <main className="grid min-h-dvh place-items-center bg-card sm:bg-background sm:p-6">
+  return <main className="grid min-h-dvh place-items-center bg-card sm:bg-background sm:p-6 lg:p-8">
     <div className={"grid w-full min-w-0 overflow-hidden bg-card sm:rounded-2xl sm:shadow-[var(--shadow-md)] " +
       (photo ? "max-w-lg lg:max-w-[62rem] lg:grid-cols-[1.1fr_1fr]" : "max-w-lg")}>
-      <div className="min-w-0 px-5 py-3 sm:px-10 sm:py-8">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-1 sm:mb-8">
+      <div className="min-w-0 p-4 sm:p-6 lg:p-8 [overflow-wrap:anywhere]">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 sm:mb-6">
           <div className="flex items-center gap-2 text-xl font-bold"><img src="/app-icon.svg" width="36" height="36" alt="" />{t("app.name")}</div>
-          <div className="flex"><LangSwitch /><SunMoonSwitch /></div>
+          <div className="ms-auto flex"><LangSwitch className="max-sm:[&_svg]:hidden" /><SunMoonSwitch /></div>
         </div>
         {children}
       </div>

@@ -48,25 +48,23 @@ export default function UsersPage() {
         <span role="status" className="ms-2 text-primary">{lastSaved && t("team.saved")}</span></>}
       actions={section !== "roles" && <Button onClick={() => { setLastSaved(undefined); if (section === "devices") setDevice("new"); else setMember("new"); }}>
         <Plus />{t(section === "people" ? "users.add" : "staff.addRegister")}</Button>} />
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b">
-      <div className="flex min-w-0 flex-wrap gap-x-4 sm:gap-x-6">
-        {sections.map(key => <button type="button" key={key} aria-pressed={section === key}
-          className="min-h-11 border-b-2 border-transparent text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:font-semibold aria-pressed:text-primary sm:text-base"
-          onClick={() => { setSection(key); setLastSaved(undefined); }}>
-          {t(key === "devices" ? "staff.registers" : `team.${key}`)}
-        </button>)}
-      </div>
-    </div>
+    <nav aria-label={t("users.title")} className="mb-4 flex flex-wrap gap-2 sm:mb-6">
+      {sections.map(key => <button type="button" key={key} aria-pressed={section === key}
+        className="min-h-11 rounded-lg px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-primary-soft aria-pressed:font-semibold aria-pressed:text-primary sm:text-base"
+        onClick={() => { setSection(key); setLastSaved(undefined); }}>
+        {t(key === "devices" ? "staff.registers" : `team.${key}`)}
+      </button>)}
+    </nav>
     {current.isPending || current.isError ? <QueryState query={current} /> : <>
       {section === "people" && <section aria-label={t("team.people")}>
-        {(search || (people.data?.length ?? 0) > 6) && <div className="relative mb-3 max-w-md">
-          <Search className="absolute start-3 top-3 size-5 text-muted-foreground" />
-          <Input type="search" className="ps-10" aria-label={t("team.search")} placeholder={t("team.search")}
+        {(search || (people.data?.length ?? 0) > 6) && <div className="relative mb-4 max-w-md">
+          <Search className="pointer-events-none absolute start-3 top-3 hidden size-5 text-muted-foreground sm:block" />
+          <Input type="search" className="placeholder:text-sm sm:ps-10" aria-label={t("team.search")} placeholder={t("team.search")}
             value={search} onChange={e => setSearch(e.target.value)} />
         </div>}
         <ul className="surface-panel divide-y">
           {filtered.map(person => <li key={person.id}>
-            <button type="button" className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-3 text-start hover:bg-muted/60 sm:grid-cols-[minmax(0,2fr)_minmax(6rem,1fr)_minmax(8rem,1fr)_auto] sm:p-4"
+            <button type="button" className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 p-4 text-start hover:bg-muted/60 sm:grid-cols-[minmax(0,2fr)_minmax(6rem,1fr)_minmax(8rem,1fr)_auto] sm:px-6"
               onClick={() => { setLastSaved(undefined); setMember(person); }}>
               <span className="sr-only">{t("users.edit")}</span>
               <span className="min-w-0 space-y-0.5 [overflow-wrap:anywhere]">
@@ -76,29 +74,33 @@ export default function UsersPage() {
                 </span>
                 <span className="block text-sm text-muted-foreground"><bdi>{person.username}</bdi></span>
               </span>
-              <span className="col-start-1 flex items-center gap-2 text-sm sm:col-start-auto">{t(`users.role.${person.role}`)}
+              <span className="col-start-1 flex flex-wrap items-center gap-2 text-sm sm:col-start-auto">{t(`users.role.${person.role}`)}
                 <span className="text-muted-foreground sm:hidden">· {t(person.pinConfigured ? "team.hasPin" : "team.noPin")}</span>
               </span>
               <span className="hidden text-sm text-muted-foreground sm:block">{t(person.pinConfigured ? "team.hasPin" : "team.noPin")}</span>
-              <span aria-hidden className="col-start-2 row-start-1 flex items-center gap-2 text-sm font-medium text-primary sm:col-start-auto sm:row-start-auto">
-                <Pencil className="size-4" /><span className="hidden sm:inline">{t("common.edit")}</span>
-              </span>
+              <EditAction />
             </button>
           </li>)}
-          {!filtered.length && <li className="p-5 text-center text-muted-foreground">{t("team.none")}</li>}
+          {!filtered.length && <li className="p-4 text-center text-muted-foreground sm:p-6"><span role="status">{t("team.none")}</span></li>}
         </ul>
       </section>}
       {section === "devices" && <ul className="surface-panel divide-y">
-        {devices.data?.map(item => <li key={item.id} className="flex min-w-0 flex-wrap items-center gap-2 p-3 sm:gap-4 sm:ps-4">
-          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            <span className="block font-semibold"><bdi>{item.name}</bdi></span><bdi className="text-sm text-muted-foreground">{item.code}</bdi>
-          </div>
-          {register?.id === item.id && <StatusPill tone="primary">{t("team.here")}</StatusPill>}
-          <StatusPill tone={item.active ? "success" : "neutral"}>{t(item.active ? "common.active" : "common.inactive")}</StatusPill>
-          <Button size="icon" variant="ghost" onClick={() => { setLastSaved(undefined); setDevice(item); }}
-            aria-label={[t("staff.editRegister"), item.name, item.code].join(" ")}><Pencil /></Button>
+        {devices.data?.map(item => <li key={item.id}>
+          <button type="button" className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 p-4 text-start hover:bg-muted/60 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:px-6"
+            onClick={() => { setLastSaved(undefined); setDevice(item); }}>
+            <span className="sr-only">{t("staff.editRegister")}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <span className="block font-semibold"><bdi>{item.name}</bdi></span>
+              <bdi className="text-sm text-muted-foreground">{item.code}</bdi>
+            </span>
+            <span className="col-start-1 flex flex-wrap gap-2 sm:col-start-auto">
+              {register?.id === item.id && <StatusPill tone="primary">{t("team.here")}</StatusPill>}
+              <StatusPill tone={item.active ? "success" : "neutral"}>{t(item.active ? "common.active" : "common.inactive")}</StatusPill>
+            </span>
+            <EditAction />
+          </button>
         </li>)}
-        {!devices.data?.length && <li className="p-5 text-sm text-muted-foreground">{t("team.devicesEmpty")}</li>}
+        {!devices.data?.length && <li className="p-4 text-sm text-muted-foreground sm:p-6">{t("team.devicesEmpty")}</li>}
       </ul>}
       {section === "roles" && roles.data && <Permissions roles={roles.data} />}
     </>}
@@ -107,18 +109,25 @@ export default function UsersPage() {
   </PageContainer>;
 }
 
+function EditAction() {
+  const { t } = useI18n();
+  return <span aria-hidden className="col-start-2 row-start-1 flex items-center gap-2 text-sm font-medium text-primary sm:col-start-auto sm:row-start-auto">
+    <Pencil className="size-4" /><span className="hidden sm:inline">{t("common.edit")}</span>
+  </span>;
+}
+
 function Permissions({ roles }: { roles: RoleCapabilities }) {
   const { t } = useI18n();
   return <div className="surface-panel overflow-hidden">
-    <table className="w-full table-fixed text-sm">
+    <table className="w-full table-fixed text-sm sm:text-base">
       <caption className="sr-only">{t("team.roles")}</caption>
       <thead className="bg-muted/50"><tr>
-        <th className="w-[37%] px-2 py-3 text-start sm:px-4" scope="col">{t("team.roles")}</th>
-        {ROLES.map(role => <th scope="col" key={role} className="py-3 text-xs font-semibold [overflow-wrap:anywhere] sm:text-sm">{t(`users.role.${role}`)}</th>)}
+        <th className="w-[37%] px-2 py-3 text-start [overflow-wrap:anywhere] sm:px-6" scope="col">{t("team.roles")}</th>
+        {ROLES.map(role => <th scope="col" key={role} className="py-3 font-semibold [overflow-wrap:anywhere]">{t(`users.role.${role}`)}</th>)}
       </tr></thead>
       <tbody className="divide-y">{Object.entries(CAPABILITY_LABELS).map(([ability, label]) =>
         <tr key={ability}>
-          <th scope="row" className="p-2.5 text-start font-medium [overflow-wrap:anywhere] sm:px-4">{t(label)}</th>
+          <th scope="row" className="px-2 py-3 text-start font-medium [overflow-wrap:anywhere] sm:px-6">{t(label)}</th>
           {ROLES.map(role => <td key={role} className="text-center">
             {roles[role].includes(ability) ? <><Check aria-hidden className="inline size-5 text-primary" /><span className="sr-only">{t("common.active")}</span></>
               : <><span aria-hidden className="text-muted-foreground">—</span><span className="sr-only">{t("team.noPermission")}</span></>}

@@ -94,14 +94,14 @@ function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
     if (selected) setChoice({ code: selected.code, paid: planRate(selected, interval) !== 0 });
   };
   const trialLabel = text("trial") + " · " + policy.trialDurationDays + " " + text("days");
-  return <form className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(19rem,1fr)]"
+  return <form className="platform-split"
     onChange={() => { if (save.isError && !stale && !interrupted) save.reset(); }}
     onSubmit={event => {
       event.preventDefault();
       if (valid && !save.isPending) save.mutate();
     }}>
-    <fieldset className="min-w-0 divide-y rounded-xl border bg-card" disabled={save.isPending || interrupted}>
-      <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
+    <fieldset className="min-w-0 divide-y surface-panel" disabled={save.isPending || interrupted}>
+      <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-6">
         <Field id="companyName" label={text("shopName")} autoComplete="organization" required maxLength={160} {...bind("name")} />
         <Field id="ownerName" required label={t("admin.ownerName")} maxLength={120} {...bind("ownerName")} />
         <Field id="ownerEmail" required label={t("admin.ownerEmail")} type="email" dir="ltr" maxLength={190} {...bind("ownerEmail")}
@@ -109,7 +109,7 @@ function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
           hint={form.ownerEmail && !emailValid ? text("checkEmail") : undefined} />
         <Password minimum={policy.minimumPasswordLength} value={ownerPassword} update={setOwnerPassword} />
       </div>
-      <details ref={login} data-testid="setup-login" className="group px-4 sm:px-5">
+      <details ref={login} data-testid="setup-login" className="group px-4 sm:px-6">
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm">
           <span className="grid min-w-0 gap-1">
             <strong>{text("ownerLogin")}</strong>
@@ -128,11 +128,11 @@ function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
             {...bind("ownerUsername")} aria-invalid={!form.ownerUsername.trim()} />
         </div>
       </details>
-      <details ref={options} data-testid="setup-options" className="group px-4 sm:px-5">
+      <details ref={options} data-testid="setup-options" className="group px-4 sm:px-6">
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold">
           {text("setupOptions")}<ChevronDown className="size-4 transition-transform group-open:rotate-180" />
         </summary>
-        <div className="grid gap-4 pb-5 sm:grid-cols-2">
+        <div className="grid gap-4 pb-4 sm:pb-6 sm:grid-cols-2">
           <Choice id="startAs" label={text("startAs")} value={trial ? "trial" : "active"} onChange={e => setTrial(e.target.value === "trial")}>
             <option value="trial">{trialLabel}</option>
             <option value="active">{text("active")}</option>
@@ -150,12 +150,12 @@ function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
         </div>
       </details>
     </fieldset>
-    <section data-testid="setup-summary" className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5 xl:sticky xl:top-5">
+    <section data-testid="setup-summary" className="min-w-0 space-y-4 surface-panel p-4 sm:p-6 xl:sticky xl:top-6">
       <div>
         <h2 className="text-lg font-semibold">{text("shopReview")}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{text("defaults")}</p>
       </div>
-      <dl className="border-y py-2">
+      <dl>
         <Pair label={text("shopName")}>{name(form)}</Pair>
         <Pair label={t("login.companyCode")}>{companyCode}</Pair>
         {branch.name.trim() && <Pair label={text("branchName")}>{branch.name.trim()}</Pair>}
@@ -204,12 +204,12 @@ function Handoff({ result: { tenant, owner } }: { result: CompanySetup }) {
   useEffect(() => { heading.current?.focus(); }, []);
   return <div className="mx-auto max-w-lg space-y-4">
     <Back />
-    <section className="space-y-5 rounded-xl border bg-card p-5 sm:p-7">
+    <section className="space-y-6 surface-panel p-4 sm:p-6">
       <div className="flex items-center gap-3">
         <CheckCircle2 aria-hidden className="size-7 shrink-0 text-primary" />
         <h1 ref={heading} tabIndex={-1} className="text-xl font-bold outline-none">{text("ready")}</h1>
       </div>
-      <dl className="border-y py-2">
+      <dl>
         <Pair label={text("shopName")}>{name(tenant)}</Pair>
         <Pair label={t("login.companyCode")}>{tenant.companyCode}</Pair>
         <Pair label={t("login.username")}>{owner.username}</Pair>

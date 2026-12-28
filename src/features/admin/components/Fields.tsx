@@ -1,6 +1,6 @@
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,9 +12,23 @@ import { failedField, usePlatform } from "../usePlatform";
 
 export function Back({ to = "/admin/tenants", children }: { to?: string; children?: ReactNode }) {
   const { text } = usePlatform();
-  return <Link to={to} className="mb-2 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-primary hover:underline">
+  return <Link to={to} className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline">
     <ArrowLeft className="size-4 rtl:rotate-180" />{children ?? text("shops")}
   </Link>;
+}
+
+export function ResultSummary({ children, clear }: { children: ReactNode; clear?: () => void }) {
+  const { text } = usePlatform();
+  const count = useRef<HTMLSpanElement>(null);
+  return <div role="status" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+    <span ref={count} tabIndex={-1} className="text-sm font-medium text-muted-foreground">{children}</span>
+    {clear && <Button type="button" variant="outline" onClick={() => {
+      clear();
+      count.current?.focus();
+    }}>
+      <RotateCcw aria-hidden />{text("clearFilters")}
+    </Button>}
+  </div>;
 }
 
 export function Field({ id, label, hint, className, ...input }: ComponentProps<typeof Input> & {
@@ -44,7 +58,7 @@ export function Password({ value, update, minimum }: { value: string; update: (v
       <Input id="ownerPassword" value={value} required autoComplete="new-password"
         type={visible ? "text" : "password"} className="pe-12" minLength={minimum} maxLength={255}
         aria-describedby="password-hint" onChange={e => update(e.target.value)} />
-      <Button type="button" variant="ghost" size="icon" aria-pressed={visible} className="absolute end-0 top-0"
+      <Button type="button" variant="ghost" size="icon" aria-pressed={visible} className="absolute end-0 top-1/2 -translate-y-1/2" aria-controls="ownerPassword"
         aria-label={t(visible ? "login.hide" : "login.show")} onClick={() => setVisible(!visible)}>
         {visible ? <EyeOff /> : <Eye />}
       </Button>

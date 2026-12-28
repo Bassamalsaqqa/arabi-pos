@@ -36,8 +36,8 @@ export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: Pl
   const confirmed = currentTerms(tenant, sub, plan);
   const menu = plan?.active && plan.capabilities.onlineMenu;
   const billable = invoiceAllowed(tenant, sub, plan);
-  return <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(18rem,1fr)]">
-    <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+  return <div className="platform-split">
+    <section className="min-w-0 space-y-4 surface-panel p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">{text("subscription")}</h2>
         {sub && <span className={sub.access.mode === "restricted" ? "font-semibold text-destructive" : "font-semibold text-primary"}>
@@ -49,7 +49,7 @@ export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: Pl
       {sub && confirmed && !subscriptionPaused(sub) && !sub.billableFrom && !!sub.rate && ["active", "past_due"].includes(sub.status) &&
         <p className="text-sm font-medium">{text("renewBeforeBilling")}</p>}
       {sub && <>
-        <dl className="divide-y">
+        <dl>
           <Pair label={text("termsStatus")}>{text(sub.status === "suspended" ? "paused" : sub.status)}</Pair>
           <Pair label={text("plan")}>{name(plan)} {plan && !plan.active && text("planRetired")}</Pair>
           <Pair label={text("rate")}>{confirmed && sub.billingInterval ? amount(sub.rate) + " · " + text(sub.billingInterval) : text("unconfirmedPrice")}</Pair>
@@ -63,7 +63,7 @@ export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: Pl
           <p className="text-sm font-medium">{text(sub.access.reason)}</p>}
       </>}
       {tenant.status === "suspended" ?
-        <Link className="block text-sm font-medium text-primary underline" to={`?tenant=${tenant.id}&tab=access`}>{text("lockedTerms")}</Link> :
+        <Link className="flex min-h-11 items-center text-sm font-medium text-primary underline" to={`?tenant=${tenant.id}&tab=access`}>{text("lockedTerms")}</Link> :
         <div data-testid="subscription-actions" className="flex flex-wrap gap-2 border-t pt-4">
           {choices(sub).map((action, index) => {
             const Icon = icons[action];

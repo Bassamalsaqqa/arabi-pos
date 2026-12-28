@@ -19,7 +19,7 @@ export default function AdminSettingsPage() {
   const policy = useQuery(policyQuery);
   const [revision, setRevision] = useState(0);
   return <AdminShell>
-    <PageHeader title={text("policy")} subtitle={text("policyDetails")} />
+    <PageHeader divider={false} title={text("policy")} subtitle={text("policyDetails")} />
     {(!policy.data || policy.isError) && <QueryState query={policy} />}
     {policy.data && <PolicyForm key={revision} policy={policy.data} reload={async () => {
       if ((await policy.refetch()).isSuccess) setRevision(n => n + 1);
@@ -59,23 +59,23 @@ function PolicyForm({ policy, reload }: { policy: PlatformPolicy; reload: () => 
     ["password-minimum", "passwordMin", "passwordHint", min, (value: string) => edit(value, trial), 6, 64],
     ["trial-days", "trialDays", "trialHint", trial, (value: string) => edit(min, value), 1, 90],
   ] as const;
-  return <form className="max-w-2xl divide-y rounded-xl border bg-card" onSubmit={e => {
+  return <form className="max-w-2xl divide-y surface-panel" onSubmit={e => {
     e.preventDefault();
     if (changed && valid && !save.isPending && !stale) save.mutate();
   }}>
     {fields.map(([id, label, hint, value, setter, low, high]) => (
-      <div key={id} className="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-3 p-4 sm:p-5">
+      <div key={id} className="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-4 p-4 sm:p-6">
         <div>
           <Label htmlFor={id} className="text-base">{text(label)}</Label>
           <p id={id + "-hint"} className="text-sm text-muted-foreground">{text(hint)}</p>
         </div>
         <Input id={id} value={value} dir="ltr" inputMode="numeric" required maxLength={3} autoComplete="off"
-          aria-invalid={!/^\d+$/.test(value) || +value < low || +value > high} aria-describedby={id + "-hint"}
+          aria-invalid={!/^\d{1,2}$/.test(value) || +value < low || +value > high} aria-describedby={id + "-hint"}
           className="num text-center font-semibold aria-[invalid=true]:border-destructive" disabled={save.isPending}
           onChange={e => setter(toWesternDigits(e.target.value))} />
       </div>
     ))}
-    <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-6">
       <Button type="submit" data-testid="save-policy" disabled={!changed || !valid || save.isPending || stale}>
         {t(save.isPending ? "common.loading" : "common.save")}
       </Button>

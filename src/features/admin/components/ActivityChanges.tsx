@@ -48,7 +48,7 @@ export function ActivityChanges({ row }: { row: PlatformAuditLog }) {
     return code;
   };
   return <details className="text-sm">
-    <summary className="w-fit cursor-pointer py-2.5 font-medium text-primary">{text("details")}</summary>
+    <summary className="min-h-11 w-fit cursor-pointer py-2.5 font-medium text-primary">{text("details")}</summary>
     {!!changed.length && <table className="w-full table-fixed text-start text-sm">
       <thead>
         <tr className="bg-muted/60 text-muted-foreground">

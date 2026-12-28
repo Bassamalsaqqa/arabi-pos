@@ -9,9 +9,9 @@ import { cn } from "@/lib/utils";
 export function LoginPassword({ visible, toggle, className, ...input }: Pick<ComponentProps<typeof Input>,
   "value" | "onChange" | "autoFocus" | "disabled" | "className"> & { visible: boolean; toggle: () => void }) {
   const { t, dir } = useI18n();
-  return <div className="grid gap-1.5">
+  return <div className="grid min-w-0 gap-1.5">
     <Label htmlFor="password" className="text-base">{t("login.password")}</Label>
-    <div className="relative">
+    <div className="relative min-w-0">
       <Input id="password" name="password" required dir="ltr" maxLength={255} type={visible ? "text" : "password"}
         autoComplete="current-password" {...input}
         className={cn("md:text-base", dir === "rtl" ? "ps-12" : "pe-12", className)} />

@@ -37,12 +37,12 @@ export default function AdminPlansPage() {
   const affected = (plan: PlanDefinition) => companies.data?.filter(c => c.plan === plan.code);
   return <AdminShell>
     {access?.draft && !editing && <Back to="/admin/tenants?new=1">{text("returnToSetup")}</Back>}
-    <PageHeader title={t("admin.nav.plans")} subtitle={text("advisory")} />
+    <PageHeader divider={false} title={t("admin.nav.plans")} subtitle={text("advisory")} />
     {!canEdit && <p role="alert" className="mb-4 font-medium">{text("plansReadOnly")}</p>}
     {saved && <p role="status" className="mb-4 text-sm font-medium text-primary">{text("planSaved")}</p>}
     {(!plans.data || plans.isError) && <QueryState query={plans} />}
     {(!companies.data || companies.isError) && <QueryState query={companies} />}
-    {!editing && plans.isSuccess && !plans.data.length && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-5">
+    {!editing && plans.isSuccess && !plans.data.length && <div className="flex flex-wrap items-center justify-between gap-3 surface-panel p-4 sm:p-6">
       <p role="status" className="font-medium">{text("emptyPlans")}</p>
       <Button variant="outline" disabled={plans.isFetching} onClick={() => void plans.refetch()}>
         <RefreshCw aria-hidden />{text("refresh")}
@@ -51,8 +51,8 @@ export default function AdminPlansPage() {
     {editing && companies.data ? <PlanEditor plan={editing} affected={affected(editing) ?? []} onDenied={access.deny} close={success => {
       setEdit(undefined);
       setSaved(success);
-    }} /> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {plans.data?.map(plan => <section key={plan.id} className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
+    }} /> : <div className="grid gap-4 sm:gap-6 md:grid-cols-2 xl:grid-cols-3">
+      {plans.data?.map(plan => <section key={plan.id} className="flex min-w-0 flex-col gap-4 surface-panel p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold"><bdi>{name(plan)}</bdi></h2>
           <span className={plan.active ? "text-sm font-medium text-primary" : "text-sm font-medium text-destructive"}>
@@ -66,7 +66,7 @@ export default function AdminPlansPage() {
           </dl>
           <PlanCompanies plan={plan} count={companies.isSuccess && plans.isSuccess ? affected(plan)?.length : undefined} />
         </div>
-        <dl className="flex-1 border-t pt-3">
+        <dl className="flex-1">
           <Pair label={text("branches")}>{plan.maxBranches}</Pair>
           <Pair label={text("activeUsers")}>{plan.maxUsers}</Pair>
           <Pair label={t("products.title")}>{plan.maxProducts === null ? text("noLimit") : plan.maxProducts}</Pair>

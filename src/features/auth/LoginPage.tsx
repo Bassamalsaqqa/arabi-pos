@@ -68,14 +68,14 @@ export default function LoginPage() {
     <h1 className="mb-4 text-2xl font-bold sm:mb-6">{t("login.title")}</h1>
     {mock && <p className="mb-2 text-muted-foreground">{t("login.mock")}</p>}
     <form onSubmit={submit} aria-busy={pending} onChange={() => setError(undefined)}>
-      <fieldset className="space-y-3 sm:space-y-4" disabled={pending}>
-        <div className="grid gap-1.5">
+      <fieldset className="min-w-0 space-y-4" disabled={pending}>
+        <div className="grid min-w-0 gap-1.5">
           <Label htmlFor="companyCode" className="text-base">{t("login.companyCode")}</Label>
           <Input id="companyCode" name="companyCode" required dir="ltr" maxLength={80}
             autoComplete="organization" autoCapitalize="none" spellCheck={false} autoFocus={!setup && !remembered}
             value={companyCode} onChange={event => setCompanyCode(event.target.value)} className="h-12 md:text-base" />
         </div>
-        <div className="grid gap-1.5">
+        <div className="grid min-w-0 gap-1.5">
           <Label htmlFor="username" className="text-base">{t("login.username")}</Label>
           <Input id="username" name="username" required dir="auto" maxLength={80}
             autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!defaultOwner && !!(setup ?? remembered)}
@@ -84,11 +84,11 @@ export default function LoginPage() {
         <LoginPassword visible={visible} toggle={() => show(v => !v)} className="h-12"
           autoFocus={defaultOwner} value={password} onChange={event => setPassword(event.target.value)} />
       </fieldset>
-      <Label className="my-1 flex min-h-11 cursor-pointer items-center gap-2.5">
-        <Checkbox className="size-5" checked={remember} onCheckedChange={v => setRemember(v === true)} disabled={pending} />
+      <Label className="my-2 flex min-h-11 cursor-pointer items-center gap-3 text-base leading-snug">
+        <Checkbox className="size-5 shrink-0" checked={remember} onCheckedChange={v => setRemember(v === true)} disabled={pending} />
         {t("login.rememberCompany")}
       </Label>
-      {error && <p role="alert" className="mb-3 font-medium text-destructive">{t(error)}</p>}
+      {error && <p role="alert" className="mb-4 font-medium text-destructive">{t(error)}</p>}
       <Button type="submit" size="lg" className="w-full text-base font-semibold"
         disabled={pending || loading || !companyCode.trim() || !username.trim() || !password}>
         {t(pending ? "common.loading" : "login.submit")}
@@ -96,10 +96,10 @@ export default function LoginPage() {
     </form>
     <div className="mt-2 flex flex-wrap items-start justify-between gap-x-2 text-sm sm:mt-4">
       <details className="open:w-full">
-        <summary className="cursor-pointer py-3 font-medium text-primary">{t("login.needHelp")}</summary>
+        <summary className="min-h-11 cursor-pointer py-3 font-medium text-primary">{t("login.needHelp")}</summary>
         <p className="mb-2 leading-relaxed text-muted-foreground">{t("login.help")}</p>
       </details>
-      <Link to="/admin/login" className="py-3 text-muted-foreground hover:underline">{t("login.adminLink")}</Link>
+      <Link to="/admin/login" className="min-h-11 py-3 text-muted-foreground hover:underline">{t("login.adminLink")}</Link>
     </div>
   </AccessLayout>;
 }

@@ -22,8 +22,8 @@ export function ShopSettings({ settings, patch, currencyLocked, timezoneLocked, 
   const { locale, t } = useI18n();
   const { profile, localization, currency } = settings;
   const zoneOptions = Array.from(new Set([...zones, localization.timezone])).map(zone => [zone, zone] as const);
-  return <div className="space-y-5">
-    <div className="grid gap-5 xl:grid-cols-[1.25fr_1fr]">
+  return <div className="space-y-4 sm:space-y-6">
+    <div className="grid gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
       <SettingsSection title={t("settings.identified")}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("settings.storeName")}>{id => <Input id={id} dir="auto" maxLength={160} value={profile.storeName}
@@ -57,9 +57,9 @@ export function ShopSettings({ settings, patch, currencyLocked, timezoneLocked, 
       </SettingsSection>
     </div>
     <Appearance settings={settings} patch={patch} invalidLogo={invalidLogo} />
-    <details className="surface-panel p-4 sm:p-6">
-      <summary className="cursor-pointer font-semibold">{t("settings.parameters")}</summary>
-      <p className="mt-2 text-sm text-muted-foreground">{t("settings.preferencesHint")}</p>
+    <details className="surface-panel min-w-0 px-4 open:pb-4 sm:px-6 sm:open:pb-6">
+      <summary className="cursor-pointer py-4 text-lg font-semibold">{t("settings.parameters")}</summary>
+      <p className="text-sm text-muted-foreground">{t("settings.preferencesHint")}</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label={t("settings.businessType")}>{id => <Input id={id} dir="auto" maxLength={80} value={profile.businessType ?? ""}
           onChange={event => patch("profile", { businessType: event.target.value })} />}</Field>
@@ -107,21 +107,21 @@ function Appearance({ settings, patch, invalidLogo }: Editor & { invalidLogo: bo
     ["sidebarActiveBackground", "خلفية العنصر النشط", "Active item background"],
     ["sidebarActiveForeground", "نص العنصر النشط", "Active item text"],
   ] as const;
-  return <div className="grid items-start gap-5 xl:grid-cols-[1.25fr_1fr]">
+  return <div className="grid items-start gap-4 sm:gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
     <SettingsSection title={t("settings.themeHeading")} description={t("settings.previewHint")}>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2">
         {THEME_PRESETS.map(({ id, theme, labelAr, labelEn }) => {
           const active = theme.primary === appearance.primary && theme.sidebarBackground === appearance.sidebarBackground &&
             theme.accent === appearance.accent && theme.sidebarActiveBackground === appearance.sidebarActiveBackground;
           return <button key={id} type="button" aria-pressed={active} onClick={() => patch("appearance", theme)}
-            className="flex min-h-12 items-center gap-2 rounded-lg border px-2 py-2 text-start text-sm font-medium hover:bg-muted aria-pressed:border-primary">
+            className="flex min-h-12 items-center gap-2 rounded-lg bg-muted/60 px-3 py-2 text-start text-sm font-medium hover:bg-muted aria-pressed:bg-primary-soft aria-pressed:ring-2 aria-pressed:ring-primary">
             <span className="size-5 shrink-0 rounded-full" style={{ backgroundColor: `hsl(${theme.primary})` }} />
             {locale === "ar" ? labelAr : labelEn}
             {active && <Check className="ms-auto size-4 shrink-0" />}
           </button>;
         })}
       </div>
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <div className="mt-6 grid gap-4 sm:grid-cols-2">
         {colors.map(([key, ar, en]) => <ColorControl key={key} label={locale === "ar" ? ar : en} value={appearance[key]}
           onChange={hex => patch("appearance", hexToThemePatch(hex, key))} />)}
       </div>
@@ -129,7 +129,7 @@ function Appearance({ settings, patch, invalidLogo }: Editor & { invalidLogo: bo
       <Button variant="outline" className="mt-4" onClick={() => patch("appearance", DEFAULT_THEME)}>{t("settings.themeReset")}</Button>
     </SettingsSection>
     <SettingsSection title={t("settings.sidebarPreview")}>
-      <div className="mb-4 space-y-3 rounded-lg bg-sidebar p-3 text-sidebar-foreground">
+      <div className="mb-4 space-y-4 rounded-lg bg-sidebar p-4 text-sidebar-foreground">
         <div className="flex items-center gap-3">
           <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
             {sidebar.logoUrl?.startsWith("https://")

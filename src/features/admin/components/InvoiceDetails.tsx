@@ -21,9 +21,9 @@ const events = {
 
 function History({ rows }: { rows: InvoiceEvent[] }) {
   const { text, time, day, amount } = usePlatform();
-  return <section data-testid="bill-history" className="min-w-0 rounded-xl border bg-card px-4 sm:px-5">
+  return <section data-testid="bill-history" className="min-w-0 surface-panel px-4 sm:px-6">
     <h2 className="py-4 text-base font-semibold">{text("invoiceChanges")}</h2>
-    {!rows.length && <p className="pb-5 text-sm text-muted-foreground">{text("noEvents")}</p>}
+    {!rows.length && <p className="pb-4 sm:pb-6 text-sm text-muted-foreground">{text("noEvents")}</p>}
     <ol className="text-sm">
       {rows.slice().reverse().map(event => {
         const method = event.method;
@@ -87,12 +87,12 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
       <InvoiceStatus row={row} />
     </span>} divider={false} />
     {error && <QueryState query={{ isError: true, refetch: reload }} />}
-    <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(18rem,1fr)]">
+    <div className="platform-split">
       {entry ? <InvoiceEntry {...entry} close={close} reload={async () => { if ((await reload()).isSuccess) close(); }} /> :
-        <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+        <section className="min-w-0 space-y-4 surface-panel p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              {tenant ? <Link className="font-semibold text-primary hover:underline" to={company}><bdi>{name(tenant)}</bdi></Link>
+              {tenant ? <Link className="inline-flex min-h-11 items-center font-semibold text-primary hover:underline" to={company}><bdi>{name(tenant)}</bdi></Link>
                 : <span>{text("missingShop")}</span>}
               <div className="text-sm text-muted-foreground"><bdi dir="ltr">{tenant?.companyCode}</bdi></div>
             </div>
@@ -101,7 +101,7 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
           {needsReview && <p className="text-sm font-medium text-destructive">
             {text(row.collectionReview ? "legacyCollection" : row.conflict ? "periodOverlap" : "invoiceIncomplete")}
           </p>}
-          {tenant && (open || canReverse || row.status === "draft") && <div className="space-y-2 border-y py-4">
+          {tenant && (open || canReverse || row.status === "draft") && <div className="space-y-2">
             <div className="flex flex-wrap gap-2">
               {canLinkBank && <Button data-testid="bill-link-bank" disabled={refreshing || error}
                 onClick={() => start("pay", true)}>{text("linkBank")}</Button>}
@@ -121,7 +121,7 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
             </div>
             {open && !needsReview && <p className="text-sm text-muted-foreground">{text("fullPayment")}</p>}
           </div>}
-          <dl className="divide-y">
+          <dl>
             <Pair label={text("billDate")}>{time(row.issuedAt)}</Pair>
             <Pair label={text("dueDate")}>{day(row.dueDate)}</Pair>
             {row.paidAt && <Pair label={text("paymentDate")}>{day(row.paidAt)}</Pair>}
@@ -133,7 +133,7 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
             {row.overrideReason && <Pair label={text("overrideReason")}>{row.overrideReason}</Pair>}
             {row.note && <Pair label={text("internalNote")}>{row.note}</Pair>}
           </dl>
-          <div className="flex flex-wrap gap-4 text-sm font-medium text-primary underline underline-offset-4">
+          <div className="flex flex-wrap gap-x-4 text-sm font-medium text-primary underline underline-offset-4 empty:hidden [&>a]:inline-flex [&>a]:min-h-11 [&>a]:items-center">
             {row.replacesInvoiceId && <Link to={linkedInvoice(row.replacesInvoiceId)}>{text("viewOriginal")}</Link>}
             {row.replacedById && <Link to={linkedInvoice(row.replacedById)}>{text("viewReplacement")}</Link>}
           </div>

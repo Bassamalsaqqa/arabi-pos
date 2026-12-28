@@ -56,8 +56,8 @@ function Attention({ rows }: { rows: FollowUp[] }) {
     setLimit(initialLimit);
   }
 
-  return <section aria-labelledby="follow-up" data-testid="follow-up" className="rounded-xl border bg-card">
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5 lg:py-1">
+  return <section aria-labelledby="follow-up" data-testid="follow-up" className="surface-panel">
+    <header className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
       <h2 id="follow-up" className="text-lg font-semibold">
         {text("follow")} <bdi dir="ltr" aria-live="polite" className="num ms-2 text-sm text-muted-foreground">
           {term ? `${matches.length} / ${rows.length}` : rows.length}
@@ -74,14 +74,14 @@ function Attention({ rows }: { rows: FollowUp[] }) {
       </div>}
       <Link className="hidden min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline lg:inline-flex" to="/admin/tenants">{text("shops")}</Link>
     </header>
-    {matches.length === 0 ? <p className="p-5 text-sm text-muted-foreground">{text(term ? "none" : "noAlerts")}</p> : <ul className="divide-y">
+    {matches.length === 0 ? <p className="px-4 pb-4 sm:px-6 text-sm text-muted-foreground">{text(term ? "none" : "noAlerts")}</p> : <ul className="divide-y">
       {matches.slice(0, limit).map(row => {
         const invoice = !!row.oldestDue || row.reasons.includes("invoice_review");
         const tab = invoice ? "invoices" : row.reasons.includes("account_locked") ? "access" : "subscription";
         const date = row.oldestDue || row.deadline;
         return <li key={row.tenantId}>
           <Link to={`/admin/tenants?tenant=${row.tenantId}&tab=${tab}`}
-            className="grid grid-cols-[minmax(0,1fr)_fit-content(45%)] items-center gap-x-3 gap-y-1.5 px-4 py-3 hover:bg-muted/70 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(8rem,1.25fr)_auto] sm:px-5">
+            className="grid grid-cols-[minmax(0,1fr)_fit-content(45%)] items-center gap-x-4 gap-y-1.5 px-4 py-3 hover:bg-muted/70 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(8rem,1.25fr)_auto] sm:px-6">
             <span className="grid min-w-0 gap-0.5">
               <bdi className="font-semibold">{name(row)}</bdi>
               <span className="text-sm text-muted-foreground"><bdi dir="ltr">{row.companyCode}</bdi></span>
@@ -114,7 +114,7 @@ function Totals({ data }: { data: PlatformOverview }) {
     ["overdue", "overdueHint", "/admin/invoices?status=overdue"],
     ["monthlyEstimate", "estimateHint", "/admin/subscriptions?view=estimated"],
   ] as const;
-  return <section className="space-y-3" data-testid="billing-totals" aria-labelledby="month-totals">
+  return <section className="space-y-4" data-testid="billing-totals" aria-labelledby="month-totals">
     <div className="flex flex-wrap items-baseline justify-between gap-1">
       <h2 id="month-totals" className="text-lg font-semibold">{text("billing")}</h2>
       <span className="text-sm text-muted-foreground"><bdi>{day(data.periodStart)}</bdi> – <bdi>{day(data.asOf)}</bdi></span>
@@ -124,9 +124,9 @@ function Totals({ data }: { data: PlatformOverview }) {
       <div className="space-y-1">
         <strong>{text("incomplete")}</strong>
         <div className="flex flex-wrap gap-x-4">
-          {data.unconfirmedSubscriptions > 0 && <Link to="/admin/subscriptions?view=review" className="underline underline-offset-4">{text("unconfirmed")} · {data.unconfirmedSubscriptions}</Link>}
-          {data.invoiceConflicts > 0 && <Link to="/admin/invoices?view=review" className="underline underline-offset-4">{text("conflicts")} · {data.invoiceConflicts}</Link>}
-          {data.unknownInvoices > 0 && <Link to="/admin/invoices?view=review" className="underline underline-offset-4">{text("unknown")} · {data.unknownInvoices}</Link>}
+          {data.unconfirmedSubscriptions > 0 && <Link to="/admin/subscriptions?view=review" className="inline-flex min-h-11 items-center underline underline-offset-4">{text("unconfirmed")} · {data.unconfirmedSubscriptions}</Link>}
+          {data.invoiceConflicts > 0 && <Link to="/admin/invoices?view=review" className="inline-flex min-h-11 items-center underline underline-offset-4">{text("conflicts")} · {data.invoiceConflicts}</Link>}
+          {data.unknownInvoices > 0 && <Link to="/admin/invoices?view=review" className="inline-flex min-h-11 items-center underline underline-offset-4">{text("unknown")} · {data.unknownInvoices}</Link>}
         </div>
       </div>
     </div>}
