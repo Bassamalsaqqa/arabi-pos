@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { canTakeTender } from "@/services/tenderLock";
 import { deviceTickets } from "@/services/deviceTickets";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import {
@@ -453,7 +454,7 @@ describe("register checkout journal", () => {
     expect(() => ticket.finish("confirmed")).toThrow();
     expect(() => deviceTickets("store")).toThrow();
     expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
-    expect(localStorage.getItem(reviewKey(scope))).toBe(ticket.identity.key);
+    expect(JSON.parse(localStorage.getItem(reviewKey(scope))!)).toEqual({ key: ticket.identity.key, commandId: draft.commandId, claim: null });
     localStorage.setItem("pos.v2.device", device);
     deviceTickets("store")[0].finish("confirmed");
     expect(unsettledTicket(scope)).toBe(false);
@@ -473,12 +474,134 @@ describe("register checkout journal", () => {
     expect(unresolvedCount("store")).toBe(0);
   });
 
+  const markerKey = cashReturnKey(ticketScope("store", "cashier"), draft.commandId);
+  const claim = (id: string) => JSON.stringify([deviceId(), draft.cashText, id]);
+
+  it.each(["replaced", "appeared", "removed", "unchanged", "absent"])(
+    "binds the cashier and reopened supervisor to the exact claim at review (%s)", change => {
+      saveDraft(scope, draft);
+      if (change !== "absent" && change !== "appeared") localStorage.setItem(markerKey, claim("first"));
+      const [ticket] = deviceTickets("store");
+      ticket.beginReview();
+      const key = ticket.identity.key;
+      if (change === "replaced" || change === "appeared") localStorage.setItem(markerKey, claim("second"));
+      if (change === "removed") localStorage.removeItem(markerKey);
+      sessionStorage.clear();
+      if (change === "unchanged" || change === "absent") {
+        expect(reviewedCash(scope)?.key).toBe(key);
+        expect(clearReviewedCash(scope, key)).toBe(true);
+        expect(localStorage.getItem(markerKey)).toBeNull();
+        expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
+        expect(unresolvedCount("store")).toBe(0);
+        return;
+      }
+      const before = { ...localStorage };
+      expect(() => ticket.finish("confirmed")).toThrow();
+      expect(() => clearReviewedCash(scope, key)).toThrow();
+      expect(() => deviceTickets("store")).toThrow();
+      expect(() => finishCheckout(scope, key, true)).toThrow();
+      expect(unresolvedCount("store")).toBe(1);
+      expect(unsettledTicket(scope)).toBe(true);
+      expect({ ...localStorage }).toEqual(before);
+    },
+  );
+
+  it.each(["legacy", "current"])("keeps a return under review unavailable to checkout, edits and assignment (%s)", format => {
+    const from = ticketScope("store", "cashier");
+    saveDraft(from, draft);
+    localStorage.setItem(markerKey, claim("first"));
+    const [ticket] = deviceTickets("store");
+    if (format === "legacy") localStorage.setItem(reviewKey(from), ticket.identity.key);
+    else ticket.beginReview();
+    const before = { ...localStorage };
+    expect(canTakeTender(from, draft.commandId)).toBe(false);
+    expect(() => prepareAssignment("store", "cashier", "one", draft.commandId)).toThrow();
+    expect(() => startCheckout(from, input)).toThrow();
+    expect(() => saveDraft(from, { ...draft, cashText: "", commandId: "edit", previousCommandId: draft.commandId }, draft.commandId)).toThrow();
+    expect(() => finishCheckout(from, ticket.identity.key, true)).toThrow();
+    expect(unsettledTicket(from)).toBe(true);
+    expect(unresolvedCount("store")).toBe(1);
+    expect({ ...localStorage }).toEqual(before);
+  });
+
+  it.each([false, true])("blocks an ambiguous legacy review even after interrupted completion (%s)", completed => {
+    saveDraft(scope, draft);
+    const key = deviceTickets("store")[0].identity.key;
+    localStorage.setItem(reviewKey(scope), key);
+    localStorage.setItem(markerKey, claim("unverified"));
+    if (completed) {
+      localStorage.setItem(completionKey(scope), key);
+      localStorage.removeItem(acceptedKey(scope));
+    }
+    const before = { ...localStorage };
+    expect(() => reviewedCash(scope)).toThrow();
+    expect(() => clearReviewedCash(scope, key)).toThrow();
+    expect(() => deviceTickets("store")).toThrow();
+    expect(unresolvedCount("store")).toBe(1);
+    expect({ ...localStorage }).toEqual(before);
+  });
+
+  it("recovers a legacy review without a linked return and does not touch an independent marker", () => {
+    saveDraft(scope, draft);
+    const key = deviceTickets("store")[0].identity.key;
+    localStorage.setItem(reviewKey(scope), key);
+    const other = cashReturnKey(ticketScope("store", "someone-else"), draft.commandId);
+    localStorage.setItem(other, "independent");
+    expect(reviewedCash(scope)?.key).toBe(key);
+    expect(deviceTickets("store")[0].identity.key).toBe(key);
+    expect(clearReviewedCash(scope, key)).toBe(true);
+    expect(localStorage.getItem(other)).toBe("independent");
+    expect(unresolvedCount("store")).toBe(0);
+  });
+
+  it.each(["removed", "replaced", "appeared"])("keeps a %s claim unresolved after accepted cleanup interrupted the review", change => {
+    saveDraft(scope, draft);
+    if (change !== "appeared") localStorage.setItem(markerKey, claim("original"));
+    const [ticket] = deviceTickets("store");
+    ticket.beginReview();
+    localStorage.setItem(completionKey(scope), ticket.identity.key);
+    localStorage.removeItem(acceptedKey(scope));
+    if (change === "removed") localStorage.removeItem(markerKey);
+    else localStorage.setItem(markerKey, claim("different"));
+    const saved = { ...localStorage };
+    expect(() => reviewedCash(scope)).toThrow();
+    expect(() => deviceTickets("store")).toThrow();
+    expect(unresolvedCount("store")).toBe(1);
+    expect({ ...localStorage }).toEqual(saved);
+  });
+
+  it("does not infer missing claim evidence as a reviewed absence", () => {
+    saveDraft(scope, draft);
+    const [ticket] = deviceTickets("store");
+    ticket.beginReview();
+    const key = ticket.identity.key;
+    localStorage.setItem(reviewKey(scope), JSON.stringify({ key, commandId: draft.commandId }));
+    const saved = { ...localStorage };
+    expect(() => reviewedCash(scope)).toThrow();
+    expect(() => clearReviewedCash(scope, key)).toThrow();
+    expect(() => deviceTickets("store")).toThrow();
+    expect({ ...localStorage }).toEqual(saved);
+  });
+
+  it("blocks a late ordinary checkout response from clearing an unexpected return", () => {
+    saveDraft(scope, draft);
+    const pending = startCheckout(scope, input);
+    localStorage.setItem(markerKey, claim("late"));
+    const saved = { ...localStorage };
+    expect(() => finishCheckout(scope, pending.idempotencyKey, true, pending)).toThrow();
+    expect(() => deviceTickets("store")).toThrow();
+    expect({ ...localStorage }).toEqual(saved);
+  });
+
   it.each(["device", "cashier"])("resumes confirmed %s cleanup after each interrupted removal", actor => {
     const ticketId = "replacement";
-    for (const stop of [acceptedKey(scope), openTicketKey(scope, ticketId), reviewKey(scope)]) {
+    for (const marked of [false, true]) for (const stop of [
+      acceptedKey(scope), openTicketKey(scope, ticketId), ...(marked ? [markerKey] : []), reviewKey(scope),
+    ]) {
       localStorage.clear();
       saveDraft(scope, { ...draft, ticketId }, undefined, true);
       retireCheckout(scope, startCheckout(scope, input, ticketId));
+      if (marked) localStorage.setItem(markerKey, claim("original"));
       const [ticket] = deviceTickets("store");
       const { key } = ticket.identity;
       ticket.beginReview();
@@ -501,6 +624,7 @@ describe("register checkout journal", () => {
       }
       expect(localStorage.getItem(reviewKey(scope))).toBeNull();
       expect(reviewedCash(scope)).toBeNull();
+      expect(localStorage.getItem(markerKey)).toBeNull();
       expect(deviceTickets("store")).toEqual([]);
       expect(unsettledTicket(scope)).toBe(false);
       expect(ticketClosed(scope, ticketId)).toBe(true);
@@ -522,7 +646,7 @@ describe("register checkout journal", () => {
     expect(unresolvedCount("store")).toBe(1);
     expect(unsettledTicket(scope)).toBe(true);
     expect(() => startCheckout(scope, { ...input, idempotencyKey: "independent" })).toThrow();
-    expect(localStorage.getItem(reviewKey(scope))).toBe(ticket.identity.key);
+    expect(JSON.parse(localStorage.getItem(reviewKey(scope))!)).toEqual({ key: ticket.identity.key, commandId: draft.commandId, claim: null });
   });
 
   it("retains the original payment identity across a review and a reload before first checkout", () => {

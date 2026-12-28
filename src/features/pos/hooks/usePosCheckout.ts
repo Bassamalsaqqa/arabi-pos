@@ -10,7 +10,7 @@ import { api } from "@/services/api";
 import { orderBody } from "@/services/approvalOperation";
 import type { PaymentReview, SaleReviewStatus } from "@/types/ownerSettlement";
 import { TenderBusy, withCheckoutLock } from "@/services/tenderLock";
-import { acceptedCommand, acceptedKey, cashReturnKey, clearReviewedCash, finishCheckout, pendingCheckout, pendingKey, retireCheckout, reviewedCash, startCheckout, ticketScope, type PendingCheckout } from "@/services/ticketStorage";
+import { acceptedCommand, acceptedKey, cashReturnKey, CashReviewConflict, clearReviewedCash, finishCheckout, pendingCheckout, pendingKey, retireCheckout, reviewedCash, startCheckout, ticketScope, type PendingCheckout } from "@/services/ticketStorage";
 import type { CheckoutStock, Order, PinUser, Product } from "@/types";
 import type { PosCartSnapshot } from "../types";
 import { saleSupervisors, verifiedSaleItems } from "../utils/supervisorRecovery";
@@ -90,7 +90,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       } catch (cause) {
         if (!active) return;
         if (cause instanceof ApiError && cause.status === 422 && cause.fields?.reconciled) {
-          if (clearReviewedCash(scope, review.key)) settled.current();
+          if (clearReviewedCash(scope, review.key, review.lock)) settled.current();
           toast.info(t("pos.reconciled"));
           return;
         }
@@ -98,7 +98,9 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
       }
       if (active) toast.error(t("drawer.resolveLocal"));
     };
-    const check = () => void verify().catch(() => { if (active) toast.error(t("pos.lookupFailed")); });
+    const check = () => void verify().catch(error => {
+      if (active) toast.error(t(error instanceof CashReviewConflict ? "drawer.reviewClaimChanged" : "pos.lookupFailed"));
+    });
     check();
     window.addEventListener("online", check);
     return () => { active = false; window.removeEventListener("online", check); };

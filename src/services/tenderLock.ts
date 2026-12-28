@@ -73,11 +73,15 @@ function withRegisterGate(key: string, admit: Admit, retry: boolean) {
   });
 }
 
+export function hasReview(scope: string) {
+  return localStorage.getItem(reviewKey(scope)) !== null;
+}
+
 // The storage signal disables controls in other tabs. Web Locks serialize admission and
 // let the next tab distinguish a crashed terminal dialog from an active one.
 export function canTakeTender(scope: string, command: string) {
   const paid = acceptedCommand(scope);
-  return !localStorage.getItem(reviewKey(scope)) && !completed(scope, command) && (!paid || paid === command) && !otherTerminal(scope) && !localStorage.getItem(assignmentKey(scope))
+  return !hasReview(scope) && !completed(scope, command) && (!paid || paid === command) && !otherTerminal(scope) && !localStorage.getItem(assignmentKey(scope))
     && !localStorage.getItem(pendingKey(scope)) && !localStorage.getItem(holdKey(scope));
 }
 

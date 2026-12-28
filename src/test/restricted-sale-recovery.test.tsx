@@ -7,10 +7,12 @@ import { DeviceReview } from "@/features/cash-sessions/components/DeviceReview";
 import { RecoveryDialog } from "@/features/pos/components/RecoveryDialog";
 import { usePosCheckout } from "@/features/pos/hooks/usePosCheckout";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
-import { acceptedKey, completionKey, pendingCheckout, pendingKey, reviewKey, saveDraft, startCheckout, ticketScope, type TicketDraft } from "@/services/ticketStorage";
+import { deviceTickets } from "@/services/deviceTickets";
+import { ApiError } from "@/services/http";
+import { acceptedKey, cashReturnKey, deviceId, unresolvedCount, completionKey, pendingCheckout, pendingKey, reviewKey, saveDraft, startCheckout, ticketScope, type TicketDraft } from "@/services/ticketStorage";
 
 const calls = vi.hoisted(() => ({
-  recoverCheckout: vi.fn(), listPinUsers: vi.fn(), settle: vi.fn(), requestPaymentReview: vi.fn(),
+  checkoutResult: vi.fn(), recoverCheckout: vi.fn(), listPinUsers: vi.fn(), settle: vi.fn(), requestPaymentReview: vi.fn(),
   settleReviewed: vi.fn(), inspectTicket: vi.fn(), resolveTicket: vi.fn(), completed: vi.fn(),
 }));
 const network = vi.hoisted(() => ({ status: "online", retry: vi.fn() }));
@@ -161,6 +163,43 @@ it("keeps a restricted account sale pending without asking anyone to attest to r
   expect(journal()).toEqual(saved);
 });
 
+it("preserves a replaced claim when automatic cashier recovery receives confirmed reconciliation", async () => {
+  localStorage.removeItem(pendingKey(scope));
+  const marker = cashReturnKey(scope, draft.commandId);
+  localStorage.setItem(marker, JSON.stringify([deviceId(), draft.cashText, "original"]));
+  const [ticket] = deviceTickets("shop");
+  ticket.beginReview();
+  const lock = localStorage.getItem(reviewKey(scope));
+  const saved = journal();
+  const next = JSON.stringify([deviceId(), draft.cashText, "new"]);
+  calls.checkoutResult.mockImplementationOnce(async () => {
+    localStorage.setItem(marker, next);
+    expect(() => ticket.finish("resolved")).toThrow();
+    throw new ApiError(422, "reconciled", "Reconciled", { reconciled: ["yes"] });
+  });
+  open();
+  await waitFor(() => expect(calls.checkoutResult).toHaveBeenCalledWith(ticket.identity.key, "drawer"));
+  expect(calls.completed).not.toHaveBeenCalled();
+  expect(journal()).toEqual(saved);
+  expect(localStorage.getItem(marker)).toBe(next);
+  expect(localStorage.getItem(reviewKey(scope))).toBe(lock);
+  expect(unresolvedCount("shop")).toBe(1);
+});
+
+it("explains an ambiguous legacy review without exposing or releasing the payment", async () => {
+  const key = pendingCheckout(scope)!.idempotencyKey;
+  localStorage.removeItem(pendingKey(scope));
+  localStorage.setItem(reviewKey(scope), key);
+  localStorage.setItem(cashReturnKey(scope, draft.commandId), JSON.stringify([deviceId(), draft.cashText]));
+  const before = { ...localStorage };
+  open(<DeviceReview storeId="shop" onClose={vi.fn()} onDone={vi.fn()} />);
+  expect(await screen.findByText("drawer.reviewClaimChanged")).toBeVisible();
+  expect(screen.queryByText("drawer.reviewSave")).toBeNull();
+  expect(calls.inspectTicket).not.toHaveBeenCalled();
+  expect(unresolvedCount("shop")).toBe(1);
+  expect({ ...localStorage }).toEqual(before);
+});
+
 it("finishes the final confirmed review lock without asking the supervisor to reconcile twice", async () => {
   const { idempotencyKey } = pendingCheckout(scope)!;
   localStorage.setItem(reviewKey(scope), idempotencyKey);
@@ -224,7 +263,9 @@ it.each(["reconnecting", "resolving"])("preserves an accepted-only payment when 
   fireEvent.click(screen.getByText("drawer.reviewSave"));
   await screen.findByText("drawer.reviewRetry");
   expect(calls.resolveTicket).toHaveBeenCalledTimes(step === "resolving" ? 1 : 0);
-  expect(localStorage.getItem(reviewKey(scope))).toBe(step === "resolving" ? original : null);
+  const lock = localStorage.getItem(reviewKey(scope));
+  if (step === "resolving") expect(JSON.parse(lock!)).toEqual({ key: original, commandId: draft.commandId, claim: null });
+  else expect(lock).toBeNull();
   expect(localStorage.getItem(completionKey(scope))).toBeNull();
   expect(journal()).toEqual(saved);
   expect(done).not.toHaveBeenCalled();

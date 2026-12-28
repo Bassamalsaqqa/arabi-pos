@@ -115,7 +115,8 @@ export function closeTicket(scope: string, draft: Basket | null) {
 
 // Block old copies first. A replacement key must stay readable until the
 // accepted journal is gone, even if the tab closes after any storage write.
-export function closeAcceptedTicket(scope: string, draft: TicketDraft) {
+export function closeAcceptedTicket(scope: string, draft: TicketDraft, lock: string | null = null) {
+  if (localStorage.getItem(reviewKey(scope)) !== lock) throw new CashReviewConflict();
   requireAcceptedDevice(scope, draft);
   const key = openTicketKey(scope, ticketIdentity(draft));
   const state = localStorage.getItem(key);
@@ -124,6 +125,9 @@ export function closeAcceptedTicket(scope: string, draft: TicketDraft) {
     localStorage.setItem(key, "closed." + state);
   } else if (!state?.startsWith("closed.retry.")) {
     closeTicket(scope, draft);
+  }
+  if (localStorage.getItem(reviewKey(scope)) !== lock || (lock !== null && reviewedCash(scope)?.lock !== lock)) {
+    throw new CashReviewConflict();
   }
   localStorage.removeItem(acceptedKey(scope));
   if (state?.startsWith("retry.") || state?.startsWith("closed.retry.")) closeTicket(scope, draft);
@@ -167,9 +171,11 @@ export function hasTender(draft: TicketDraft) {
   return !!(draft.payments.length || draft.terminal?.terminalConfirmed || draft.priorCashText || (readMoney(draft.cashText) ?? 0) > 0);
 }
 
+const returnKey = (scope: string, commandId: string) =>
+  cashReturnKey(scope.slice(0, scope.lastIndexOf(".") + 1) + "counter", commandId);
+
 export function cashReturnMarker(scope: string, commandId: string) {
-  const cashierScope = scope.slice(0, scope.lastIndexOf(".") + 1) + "counter";
-  return localStorage.getItem(cashReturnKey(cashierScope, commandId));
+  return localStorage.getItem(returnKey(scope, commandId));
 }
 
 export function needsTenderJournal(scope: string, draft: TicketDraft) {
@@ -226,7 +232,7 @@ function requireAcceptedDevice(scope: string, draft: TicketDraft) {
     const review = localStorage.getItem(reviewKey(scope));
     const completion = localStorage.getItem(completionKey(scope));
     const pending = localStorage.getItem(pendingKey(scope));
-    if ((review !== null && review !== key) || (completion?.endsWith(suffix) && completion !== key)
+    if ((review !== null && readCashReview(review).key !== key) || (completion?.endsWith(suffix) && completion !== key)
       || (pending !== null && JSON.parse(pending)?.idempotencyKey !== key)) throw new Error("Payment device changed");
   }
   const marker = cashReturnMarker(scope, draft.commandId);
@@ -266,7 +272,7 @@ export function deviceId() {
   // This key is shared across registers and stores. Even a new basket or an
   // automatic cash-return check could rebind an older tender. Check names only.
   for (const key of deviceStorageKeys()) {
-    if (key.endsWith(".accepted") && isTicketJournal(key)) throw new Error("Payment device unavailable");
+    if ((key.endsWith(".accepted") || key.endsWith(".review")) && isTicketJournal(key)) throw new Error("Payment device unavailable");
   }
   if (existing !== localStorage.getItem(deviceKey)) throw new Error("Payment device changed");
   const id = createClientId();
@@ -374,7 +380,7 @@ export function saveDraft(scope: string, draft: TicketDraft, previousAccepted?: 
   }
   const owns = accepted && [draft.commandId, draft.previousCommandId].includes(accepted.commandId);
   // Restoring the cart must never rewrite or demote the evidence for a pending sale.
-  const frozen = localStorage.getItem(pendingKey(scope)) !== null || localStorage.getItem(reviewKey(scope))
+  const frozen = localStorage.getItem(pendingKey(scope)) !== null || localStorage.getItem(reviewKey(scope)) !== null
     || localStorage.getItem(assignmentKey(scope)) || otherTerminal(scope);
   const protectedTender = needsTenderJournal(scope, draft);
   if (frozen && (protectedTender || previousAccepted || owns)) {
@@ -478,7 +484,7 @@ export function pendingCheckout(scope: string, cashierId?: string, registerId?: 
   const rawAccepted = localStorage.getItem(acceptedKey(scope));
   if (rawAccepted !== null) {
     const accepted = readDraft(rawAccepted);
-    if (!accepted || command.idempotencyKey !== acceptedSaleKey(scope, accepted)
+    if (!accepted || cashReturnMarker(scope, accepted.commandId) !== null || command.idempotencyKey !== acceptedSaleKey(scope, accepted)
       || !matchesRecordedSale(accepted, command)) {
       throw new Error("Recorded payment identity changed");
     }
@@ -492,7 +498,7 @@ export function pendingCheckout(scope: string, cashierId?: string, registerId?: 
 }
 
 export function startCheckout(scope: string, input: CreateOrderInput, ticketId?: string): PendingCheckout {
-  if (otherTerminal(scope) || localStorage.getItem(reviewKey(scope)) || localStorage.getItem(assignmentKey(scope)) || pendingCheckout(scope) || pendingHold(scope)) {
+  if (otherTerminal(scope) || localStorage.getItem(reviewKey(scope)) !== null || localStorage.getItem(assignmentKey(scope)) || pendingCheckout(scope) || pendingHold(scope)) {
     throw new Error("Ticket is being updated");
   }
   if (input.idempotencyKey && completed(scope, input.idempotencyKey)) throw new Error("Checkout already completed");
@@ -502,7 +508,8 @@ export function startCheckout(scope: string, input: CreateOrderInput, ticketId?:
     throw new Error("Ticket already closed");
   }
   if (accepted?.pendingRemoval !== undefined) throw new Error("Payment reversal needs review");
-  if (accepted && (accepted.commandId !== input.idempotencyKey || !matchesRecordedSale(accepted, input))) {
+  if (accepted && (cashReturnMarker(scope, accepted.commandId) !== null
+    || accepted.commandId !== input.idempotencyKey || !matchesRecordedSale(accepted, input))) {
     throw new Error("Reconcile the recorded tender first");
   }
   const { approvalToken: _approval, idempotencyKey, ...command } = input;
@@ -514,13 +521,16 @@ export function startCheckout(scope: string, input: CreateOrderInput, ticketId?:
 }
 
 export function finishCheckout(scope: string, key: string, posted: boolean, expected?: PendingCheckout) {
+  if (localStorage.getItem(reviewKey(scope)) !== null) throw new CashReviewConflict();
   const pending = pendingCheckout(scope);
   if (expected && JSON.stringify(pending) !== JSON.stringify(expected)) return { clear: false, original: false };
   const ownDraft = readDraft(sessionStorage.getItem(draftKey(scope)));
   const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
   const match = (draft: TicketDraft | null) => !!draft && key.endsWith("." + saleId(scope, draft));
   const acceptedMatches = match(accepted);
-  if (accepted && acceptedMatches && acceptedSaleKey(scope, accepted) !== key) throw new Error("Payment device changed");
+  if (accepted && acceptedMatches && (acceptedSaleKey(scope, accepted) !== key || cashReturnMarker(scope, accepted.commandId) !== null)) {
+    throw new CashReviewConflict();
+  }
   const ownMatches = match(ownDraft) || (!!ownDraft && acceptedMatches && sameTicket(ownDraft, accepted));
   const original = posted && pending?.idempotencyKey === key && localStorage.getItem(completionKey(scope)) !== key;
   if (posted) {
@@ -537,38 +547,102 @@ export function finishCheckout(scope: string, key: string, posted: boolean, expe
 
 export function unsettledTicket(scope: string) {
   const draft = loadDraft(scope);
-  return !!localStorage.getItem(movementKey(scope)) || !!savedTenderKey(scope) || !!pendingCheckout(scope) || !!pendingHold(scope) || !!localStorage.getItem(terminalKey(scope)) || !!localStorage.getItem(acceptedKey(scope)) || !!localStorage.getItem(reviewKey(scope))
+  return !!localStorage.getItem(movementKey(scope)) || !!savedTenderKey(scope) || !!pendingCheckout(scope) || !!pendingHold(scope) || !!localStorage.getItem(terminalKey(scope)) || !!localStorage.getItem(acceptedKey(scope)) || localStorage.getItem(reviewKey(scope)) !== null
     || (!!draft && needsTenderJournal(scope, draft));
 }
 
-export function reviewedCash(scope: string) {
-  const key = localStorage.getItem(reviewKey(scope));
-  if (!key) return null;
-  const device = localStorage.getItem(deviceKey);
-  const raw = localStorage.getItem(acceptedKey(scope));
-  if (!device || !key.startsWith(device + ".") || key.length <= device.length + 1) throw new Error("Review identity changed");
-  // Both supervisor and cashier publish the exact completion before removing
-  // the accepted tender. A crash can leave only the final review lock behind.
-  if (raw === null && localStorage.getItem(completionKey(scope)) === key
-    && localStorage.getItem(pendingKey(scope)) === null && localStorage.getItem(holdKey(scope)) === null
-    && localStorage.getItem(reviewKey(scope)) === key) {
-    localStorage.removeItem(reviewKey(scope));
-    window.dispatchEvent(new Event("pos:payment-access"));
-    return null;
-  }
-  const record = readDraft(raw);
-  if (!record?.cashSessionId || key !== acceptedSaleKey(scope, record)) throw new Error("Review identity changed");
-  return { key, cashSessionId: record.cashSessionId };
+export class CashReviewConflict extends Error {
+  constructor() { super("Cash return could not be verified"); }
 }
 
-export function clearReviewedCash(scope: string, key: string) {
-  if (reviewedCash(scope)?.key !== key) return false;
-  const own = readDraft(sessionStorage.getItem(draftKey(scope)));
-  const accepted = readDraft(localStorage.getItem(acceptedKey(scope)));
+type CashReview = {
+  key: string;
+  commandId?: string;
+  claim: string | null;
+  removingClaim?: true;
+};
+
+// Older locks contain only the sale key. Never adopt a live claim for them.
+function readCashReview(lock: string): CashReview {
+  if (!lock.startsWith("{")) return { key: lock, claim: null };
+  let review: CashReview;
+  try { review = JSON.parse(lock); } catch { throw new CashReviewConflict(); }
+  if (typeof review?.key !== "string" || typeof review.commandId !== "string" || !review.commandId
+    || !(review.claim === null || (typeof review.claim === "string" && review.claim))
+    || (review.removingClaim !== undefined && (review.removingClaim !== true || !review.claim))) throw new CashReviewConflict();
+  return review;
+}
+
+// Only a matching completion can finish an interruption after the accepted
+// ticket disappeared. Record intent before deleting a claim, so losing it
+// earlier cannot look like our successful cleanup.
+function releaseCashReview(scope: string, lock: string, review: CashReview) {
+  const slot = reviewKey(scope);
+  if (localStorage.getItem(slot) !== lock || localStorage.getItem(completionKey(scope)) !== review.key
+    || localStorage.getItem(acceptedKey(scope)) !== null) throw new CashReviewConflict();
+  if (review.commandId) {
+    const marker = returnKey(scope, review.commandId);
+    const current = localStorage.getItem(marker);
+    if (current !== review.claim && !(current === null && review.removingClaim)) throw new CashReviewConflict();
+    if (current !== null) {
+      if (!review.removingClaim) {
+        lock = JSON.stringify({ ...review, removingClaim: true });
+        localStorage.setItem(slot, lock);
+      }
+      if (localStorage.getItem(slot) !== lock || localStorage.getItem(marker) !== current) throw new CashReviewConflict();
+      localStorage.removeItem(marker);
+    }
+    if (localStorage.getItem(marker) !== null) throw new CashReviewConflict();
+  } else if (deviceStorageKeys().some(name => name.startsWith(returnKey(scope, "")))) {
+    // The old lock cannot identify which edit was reviewed after a crash.
+    throw new CashReviewConflict();
+  }
+  if (localStorage.getItem(slot) !== lock) throw new CashReviewConflict();
+  localStorage.removeItem(slot);
+  window.dispatchEvent(new Event("pos:payment-access"));
+}
+
+export function reviewedCash(scope: string) {
+  const lock = localStorage.getItem(reviewKey(scope));
+  if (lock === null) return null;
+  const review = readCashReview(lock);
+  const { key } = review;
+  const device = localStorage.getItem(deviceKey);
+  if (!device?.trim() || !key.startsWith(device + ".") || key.length <= device.length + 1
+    || localStorage.getItem(pendingKey(scope)) !== null || localStorage.getItem(holdKey(scope)) !== null) throw new CashReviewConflict();
+  const record = readDraft(localStorage.getItem(acceptedKey(scope)));
+  if (!record) {
+    releaseCashReview(scope, lock, review);
+    return null;
+  }
+  if (review.removingClaim || (review.commandId !== undefined && review.commandId !== record.commandId)
+    || cashReturnMarker(scope, record.commandId) !== review.claim) throw new CashReviewConflict();
+  if (!record.cashSessionId || key !== acceptedSaleKey(scope, record)) throw new CashReviewConflict();
+  return { key, cashSessionId: record.cashSessionId, lock, record };
+}
+
+export function finishReviewedCash(scope: string, key: string, expected?: string) {
+  if (expected !== undefined && localStorage.getItem(reviewKey(scope)) !== expected) throw new CashReviewConflict();
+  const review = reviewedCash(scope);
+  if (!review || review.key !== key) return null;
+  let lock = review.lock;
+  // A confirmed old lock can now bind the known command and verified absence.
+  // This also makes a crash after removing the ticket safe to resume.
+  if (!lock.startsWith("{")) {
+    lock = JSON.stringify({ key, commandId: review.record.commandId, claim: null });
+    localStorage.setItem(reviewKey(scope), lock);
+  }
+  if (reviewedCash(scope)?.lock !== lock) throw new CashReviewConflict();
   localStorage.setItem(completionKey(scope), key);
-  if (accepted) closeAcceptedTicket(scope, accepted);
-  if (localStorage.getItem(reviewKey(scope)) === key) localStorage.removeItem(reviewKey(scope));
-  return !own || sameTicket(own, accepted);
+  closeAcceptedTicket(scope, review.record, lock);
+  releaseCashReview(scope, lock, readCashReview(lock));
+  return review.record;
+}
+
+export function clearReviewedCash(scope: string, key: string, expected?: string) {
+  const own = readDraft(sessionStorage.getItem(draftKey(scope)));
+  const accepted = finishReviewedCash(scope, key, expected);
+  return !!accepted && (!own || sameTicket(own, accepted));
 }
 
 /** Store-wide drawer, local browser only. Count keys, never open a colleague's journal. */
@@ -601,7 +675,7 @@ export function clearSelectionIntent(storeId: string, userId: string, expected: 
 }
 
 function moveCandidate(from: string, to: string, commandId: string) {
-  if (localStorage.getItem(movementKey(from)) || localStorage.getItem(movementKey(to)) || savedTenderKey(from) || savedTenderKey(to) || localStorage.getItem(reviewKey(from)) || localStorage.getItem(reviewKey(to)) || pendingCheckout(from) || pendingHold(from) || pendingCheckout(to) || pendingHold(to)
+  if (localStorage.getItem(movementKey(from)) || localStorage.getItem(movementKey(to)) || savedTenderKey(from) || savedTenderKey(to) || localStorage.getItem(reviewKey(from)) !== null || localStorage.getItem(reviewKey(to)) !== null || pendingCheckout(from) || pendingHold(from) || pendingCheckout(to) || pendingHold(to)
     || localStorage.getItem(terminalKey(from)) || localStorage.getItem(terminalKey(to))) throw new Error("Ticket is posting");
   const draft = loadDraft(from);
   const other = loadDraft(to);

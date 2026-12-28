@@ -12,7 +12,7 @@ import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import { manualLabels } from "../movements";
 import { deviceTickets, watchDevice } from "@/services/deviceTickets";
-import { unresolvedCount } from "@/services/ticketStorage";
+import { CashReviewConflict, unresolvedCount } from "@/services/ticketStorage";
 
 export function DeviceReview({ storeId, onClose, onDone }: {
   storeId: string;
@@ -44,10 +44,11 @@ export function DeviceReview({ storeId, onClose, onDone }: {
     },
   });
   const review = check.data;
-  const current = useSyncExternalStore(watchDevice, () => {
-    try { review?.ticket.ensureCurrent(); return true; }
-    catch { return false; }
+  const status = useSyncExternalStore(watchDevice, () => {
+    try { review?.ticket.ensureCurrent(); return "current"; }
+    catch (error) { return error instanceof CashReviewConflict ? "conflict" : "stale"; }
   });
+  const current = status === "current";
   const save = useMutation({
     mutationFn: async () => {
       if (!review || review.match.status === "active" || review.match.returnClaimId || review.match.cardReturnId) throw new Error("No review available");
@@ -85,7 +86,8 @@ export function DeviceReview({ storeId, onClose, onDone }: {
           ? <DialogDescription role="alert" className="text-base font-semibold text-warning">{t("tender.voidedElsewhere")}</DialogDescription>
           : <DialogDescription>{t(movement ? "drawer.moveHint" : "drawer.reviewHint")}</DialogDescription>}
       </DialogHeader>
-      {!check.isSuccess ? <QueryState query={check} /> : !current ? <p role="alert">{t("drawer.reviewRetry")}</p>
+      {check.error instanceof CashReviewConflict || status === "conflict" ? <p role="alert">{t("drawer.reviewClaimChanged")}</p>
+        : !check.isSuccess ? <QueryState query={check} /> : !current ? <p role="alert">{t("drawer.reviewRetry")}</p>
         : !review ? <p role="status">{t("drawer.reviewSaved")}</p>
         : !match ? <p>{t("drawer.reviewActive")}</p>
         : match.cardReturnId ? <p role="status">{t("cardReturn.pending")}</p> : match.returnClaimId ? <p role="status">{t("collection.pending")}</p> : <>

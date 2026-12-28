@@ -3,7 +3,7 @@ import { useScanRollback } from "@/hooks/useScannerGuard";
 import type { Customer, DiscountInput, OrderItemModifier, PaymentMethod, Product, StoreSettings } from "@/types";
 import { moneyText, readMoney } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
-import { canTakeTender, checkClosedTerminal } from "@/services/tenderLock";
+import { canTakeTender, checkClosedTerminal, hasReview } from "@/services/tenderLock";
 import {
   acceptedKey, cashReturnMarker, completed, completionKey, draftKey, loadDraft, matchesDevice, needsTenderJournal, openTicketKey, pendingCheckout,
   pendingHold, pendingKey, readDraft, saleId, sameTicket, saveDraft, ticketClosed, ticketIdentity, type TicketDraft,
@@ -73,11 +73,13 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   });
   const tenderAccess = useSyncExternalStore(watchTender, () => {
     try {
+      if (hasReview(scope)) return "review";
       return !canTakeTender(scope, draft.commandId) && !pendingCheckout(scope) && !pendingHold(scope)
         ? "other" : "available";
     } catch { return "unreadable"; }
   });
-  const otherPayment = tenderAccess === "other";
+  const reviewOpen = tenderAccess === "review";
+  const otherPayment = reviewOpen || tenderAccess === "other";
   const tenderReadFailed = tenderAccess === "unreadable";
   useLayoutEffect(() => {
     if (otherPayment) void checkClosedTerminal(scope).catch(() => setStorageFailed(true));
@@ -315,7 +317,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     retryCashEdit: () => {
       if (failedCash?.kind === "entry") prepareCash(failedCash)?.save();
     },
-    note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,
+    reviewOpen, note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,
     setNote: (note: string) => mutate(() => ({ note })),
     addProduct: (product: Product, modifiers: OrderItemModifier[] = [], quantity = 1, code?: string, choseProduct = false) => editLines(current => addProductLine(current, product, modifiers, quantity, code, choseProduct)),
     updateQuantity: (key: string, delta: number) => editLines(current => updateLineQuantity(current, key, delta)),

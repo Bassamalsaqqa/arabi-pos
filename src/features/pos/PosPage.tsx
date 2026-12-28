@@ -443,7 +443,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           </DialogFooter>
         </DialogContent>
       </Dialog>}
-      {cart.otherPayment && !cart.stale && !needsRegister && <p role="status" className="p-2 text-center text-sm">{t("pos.finishOtherTab")}</p>}
+      {cart.otherPayment && !cart.stale && !needsRegister && <p role="status" className="p-2 text-center text-sm">{t(cart.reviewOpen ? "pos.reviewOpen" : "pos.finishOtherTab")}</p>}
       {(cart.stale || cashReturn.claimChanged) && <div role="alert" className="flex items-center justify-center gap-3 p-2">
         {t("pos.otherTab")} <Button onClick={() => window.location.reload()}>{t("pos.reload")}</Button>
       </div>}

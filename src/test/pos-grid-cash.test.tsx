@@ -11,7 +11,7 @@ import * as i18n from "@/i18n/I18nProvider";
 import { scanEvent, useScannerGuard } from "@/hooks/useScannerGuard";
 import { dictionaries } from "@/i18n/dictionaries";
 import { api } from "@/services/api";
-import { acceptedKey, cashReturnKey, deviceId, loadDraft, readDraft, saveDraft, terminalKey, tenderTab, ticketScope, unsettledTicket } from "@/services/ticketStorage";
+import { acceptedKey, cashReturnKey, deviceId, loadDraft, readDraft, reviewKey, saveDraft, terminalKey, tenderTab, ticketScope, unsettledTicket } from "@/services/ticketStorage";
 import type { Product } from "@/types";
 import * as catalog from "@/utils/catalog";
 import * as pricing from "@/features/pos/utils/cart";
@@ -84,6 +84,25 @@ function restoreCash(held = false, customerId?: string) {
     ...(held && { heldOrderId: "hold", heldClaimId: "claim", heldClaimKey: "key" }),
   });
 }
+
+it.each(["en", "ar"] as const)("keeps an ambiguous legacy review visible on the %s till without directing another payment", async locale => {
+  restoreCash();
+  const labels = dictionaries[locale];
+  const marker = cashReturnKey(scope, "sale");
+  localStorage.setItem(marker, JSON.stringify([deviceId(), "10.00"]));
+  localStorage.setItem(reviewKey(scope), deviceId() + ".sale");
+  const original = localStorage.getItem(acceptedKey(scope));
+  const { container } = openTill(locale);
+  await screen.findByText(locale === "ar" ? "صنف 0" : "Item 0");
+  expect(screen.getByText(labels["pos.reviewOpen"])).toBeVisible();
+  expect(screen.queryByText(labels["pos.finishOtherTab"])).toBeNull();
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  fireEvent.keyDown(window, { key: "F8" });
+  expectNoCashReturn(locale);
+  expect(localStorage.getItem(acceptedKey(scope))).toBe(original);
+  expect(localStorage.getItem(marker)).not.toBeNull();
+  expect(unsettledTicket(scope)).toBe(true);
+});
 
 it.each(["en", "ar"] as const)("keeps the %s terminal lock through a restored legacy payment reversal", async locale => {
   const labels = dictionaries[locale];

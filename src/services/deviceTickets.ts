@@ -3,7 +3,7 @@ import { branchTenders, finishTender, readTender, type TenderPart } from "./save
 import type { TicketIdentity } from "@/types";
 import {
   acceptedKey, acceptedSaleKey, assignmentKey, branchTickets, cashReturnKey, closeAcceptedTicket, completionKey, finishHold, holdKey, pendingCheckout, pendingHold,
-  deviceStorageKeys, isTicketJournal, pendingKey, readDraft, reviewedCash, reviewKey, ticketScope, terminalKey,
+  CashReviewConflict, deviceStorageKeys, finishReviewedCash, isTicketJournal, pendingKey, readDraft, reviewedCash, reviewKey, ticketScope, terminalKey,
 } from "./ticketStorage";
 import { readMoney } from "@/utils/numbers";
 
@@ -30,39 +30,37 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
   const original = keys.map(key => localStorage.getItem(key));
   const pending = pendingCheckout(scope, cashierId, registerId);
   const draft = readDraft(original[1]);
-  // A different return claim invalidates this review even for the same amount.
-  if (draft) {
-    const marker = cashReturnKey(ticketScope(storeId, cashierId), draft.commandId);
-    keys.push(marker);
-    original.push(localStorage.getItem(marker));
-  }
+  const marker = draft && cashReturnKey(ticketScope(storeId, cashierId), draft.commandId);
+  const claim = marker ? localStorage.getItem(marker) : null;
   const hold = pendingHold(scope);
   const key = pending?.idempotencyKey ?? hold?.idempotencyKey ?? (draft && acceptedSaleKey(scope, draft));
   const sessionId = pending?.cashSessionId ?? draft?.cashSessionId;
   if (!key || (!hold && !sessionId) || (hold && (draft || pending))) throw new Error("Inconsistent device ticket");
   const identity: TicketIdentity = { key, kind: hold ? "hold" : "sale", registerId, cashierId, cashSessionId: sessionId ?? null };
-  let locked = localStorage.getItem(reviewKey(scope)) !== null;
+  let lock = localStorage.getItem(reviewKey(scope));
   const ensureCurrent = () => {
     if (keys.some((item, index) => localStorage.getItem(item) !== original[index])) throw new Error("Device ticket changed");
-    const review = localStorage.getItem(reviewKey(scope));
-    if ((locked || review !== null) && review !== key) throw new Error("Device review changed");
+    if (localStorage.getItem(reviewKey(scope)) !== lock || (marker && localStorage.getItem(marker) !== claim)) {
+      throw new CashReviewConflict();
+    }
     // The device identity can change independently of the ticket during inspection.
     if (draft && acceptedSaleKey(scope, draft) !== key) throw new Error("Device ticket changed");
+    if (lock !== null && reviewedCash(scope)?.lock !== lock) throw new CashReviewConflict();
+  };
+  const beginReview = () => {
+    ensureCurrent();
+    if (localStorage.getItem(terminalKey(scope))) throw new Error("Payment in progress");
+    if (draft && !pending && lock === null) {
+      // One write binds the lock to the reviewed edit and exact claim, including absence.
+      const snapshot = JSON.stringify({ key, commandId: draft.commandId, claim });
+      localStorage.setItem(reviewKey(scope), snapshot);
+      lock = snapshot;
+      window.dispatchEvent(new Event("pos:payment-access"));
+      ensureCurrent();
+    }
   };
   return {
-    identity, ensureCurrent,
-    // An accepted tender has no immutable pending checkout yet. Fence edits before
-    // sending the decision so a lost response cannot turn returned money into a new sale.
-    beginReview() {
-      ensureCurrent();
-      if (localStorage.getItem(terminalKey(scope))) throw new Error("Payment in progress");
-      if (draft && !pending) {
-        localStorage.setItem(reviewKey(scope), key);
-        locked = true;
-        window.dispatchEvent(new Event("pos:payment-access"));
-        ensureCurrent();
-      }
-    },
+    identity, ensureCurrent, beginReview,
     tenders(): TenderPart[] {
       ensureCurrent();
       if (pending) return pending.payments;
@@ -75,14 +73,16 @@ function candidate(storeId: string, cashierId: string, registerId: string | null
       ensureCurrent();
       // Make an old tab's matching draft ineligible before clearing only the reviewed records.
       if (hold) finishHold(scope, key);
-      else {
+      else if (draft && !pending) {
+        if (lock === null) beginReview();
+        if (!lock || !finishReviewedCash(scope, key, lock)) throw new CashReviewConflict();
+      } else {
         localStorage.setItem(completionKey(scope), key);
         if (draft) closeAcceptedTicket(scope, draft);
       }
       keys.forEach((item, index) => {
-        if (original[index] && localStorage.getItem(item) === original[index]) localStorage.removeItem(item);
+        if (item !== acceptedKey(scope) && original[index] && localStorage.getItem(item) === original[index]) localStorage.removeItem(item);
       });
-      if (localStorage.getItem(reviewKey(scope)) === key) localStorage.removeItem(reviewKey(scope));
       window.dispatchEvent(new Event(reviewEvent));
     },
   };
