@@ -2330,6 +2330,41 @@ it.each([
   expect(remove).toBeEnabled();
 });
 
+it("checks only one page plus the next match during broad searches and keeps all results reachable", async () => {
+  const build = vi.spyOn(review, "buildCatalog");
+  const { container } = openTill("ar");
+  const search = screen.getByLabelText(dictionaries.ar["pos.searchPlaceholder"]);
+  const grid = container.querySelector<HTMLElement>(".till-grid")!;
+  await waitFor(() => expect(grid.querySelector("button")).toBeEnabled(), { container: grid });
+  const reads = vi.spyOn(build.mock.results[build.mock.results.length - 1].value.search, "get");
+  const queries = vi.spyOn(document, "querySelector");
+  for (const key of "1000") fireEvent.keyDown(search, { key });
+  expect.soft(queries).not.toHaveBeenCalled();
+  queries.mockRestore();
+
+  fireEvent.change(search, { target: { value: "صنف" } });
+  expect(grid.childElementCount).toBe(48);
+  expect.soft(reads).toHaveBeenCalledTimes(49);
+  const more = screen.getByText("عرض المزيد", { selector: "button" });
+  fireEvent.click(more);
+  expect(grid.childElementCount).toBe(96);
+  fireEvent.click(more);
+  fireEvent.click(more);
+  expect(grid.childElementCount).toBe(products.length);
+  expect(grid.lastElementChild).toHaveTextContent("صنف 191");
+  expect(more).not.toBeInTheDocument();
+
+  reads.mockClear();
+  grid.parentElement!.scrollTop = 250;
+  fireEvent.change(search, { target: { value: "صنف ١" } });
+  expect(grid.parentElement!.scrollTop).toBe(0);
+  expect(grid.childElementCount).toBe(48);
+  expect.soft(reads.mock.calls.length).toBeLessThan(products.length);
+  fireEvent.change(search, { target: { value: "صنف ١٩١" } });
+  expect(grid.childElementCount).toBe(1);
+  expect(grid).toHaveTextContent("صنف 191");
+});
+
 it("keeps unchanged ticket rows idle through incremental search, a scan and cash entry", async () => {
   const labels = dictionaries.ar;
   const lines = products.slice(0, 30).map(product => pricing.addProductLine([], product)[0]);

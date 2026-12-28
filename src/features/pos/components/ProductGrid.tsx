@@ -34,6 +34,7 @@ type LayoutMode = "grid" | "list";
 const FAV_KEY = "pos.favorites.v1";
 const RECENT_KEY = "pos.recent-products.v1";
 const LAYOUT_KEY = "pos.layout.v1";
+const PAGE_SIZE = 48;
 
 function loadFavorites(): Set<string> {
   try {
@@ -130,11 +131,11 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
 export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products: catalog, categoryId, searchIndex, clearSearchRef, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   // Only scans and shortcuts need to replace the query from outside the grid.
-  const [search, setValue] = useState("");
+  const [{ search, limit }, setPage] = useState({ search: "", limit: PAGE_SIZE });
   const revision = useRef(0);
   const setSearch = useCallback((value: string) => {
     revision.current++;
-    setValue(value);
+    setPage(page => page.search === value ? page : { search: value, limit: PAGE_SIZE });
   }, []);
   useImperativeHandle(clearSearchRef, () => () => {
     setSearch("");
@@ -143,11 +144,19 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
       if (revision.current === clearedAt) setSearch(code);
     };
   }, [setSearch]);
+  const term = searchKey(search);
+  const firstPage = !!term && limit === PAGE_SIZE;
   const products = useMemo(() => {
-    const term = searchKey(search);
-    if (term) return catalog.filter(p => searchIndex.get(p.id)?.includes(term));
-    return categoryId ? catalog.filter(p => p.categoryId === categoryId) : catalog;
-  }, [catalog, searchIndex, categoryId, search]);
+    if (!term) return categoryId ? catalog.filter(p => p.categoryId === categoryId) : catalog;
+    // One extra match is enough to show More. Once paging, reuse the full result as the list grows.
+    const matches: Product[] = [];
+    for (const product of catalog) {
+      if (!searchIndex.get(product.id)?.includes(term)) continue;
+      matches.push(product);
+      if (firstPage && matches.length > PAGE_SIZE) break;
+    }
+    return matches;
+  }, [catalog, searchIndex, categoryId, term, firstPage]);
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [view, setView] = useState<"all" | "favorites" | "recent">("all");
   const [recent, setRecent] = useState(() => ({ ids: loadRecent(), key: "" }));
@@ -191,20 +200,24 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
 
   const pane = useRef<HTMLDivElement>(null);
   const next = useRef<HTMLButtonElement>(null);
-  const [limit, setLimit] = useState(48);
   useEffect(() => {
-    setLimit(48);
+    setPage(page => page.limit === PAGE_SIZE ? page : { ...page, limit: PAGE_SIZE });
+  }, [view, categoryId, layout]);
+  useEffect(() => {
     if (pane.current) pane.current.scrollTop = 0;
   }, [view, search, categoryId, layout]);
   const hasMore = limit < orderedProducts.length;
+  const showMore = useCallback(() => {
+    setPage(page => page.limit === limit ? { ...page, limit: limit + PAGE_SIZE } : page);
+  }, [limit]);
   useEffect(() => {
     if (!next.current || !hasMore || !window.IntersectionObserver) return;
     const observer = new IntersectionObserver(entries => {
-      if (entries[0]?.isIntersecting) setLimit(n => n + 48);
+      if (entries[0]?.isIntersecting) showMore();
     }, { root: pane.current, rootMargin: "240px" });
     observer.observe(next.current);
     return () => observer.disconnect();
-  }, [limit, hasMore]);
+  }, [hasMore, showMore]);
 
   const chooseProduct = useCallback((product: Product) => {
     const key = scopedPreferenceKey(RECENT_KEY);
@@ -227,6 +240,21 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
   const list = layout === "list";
   const [scanOpen, setScanOpen] = useState(false);
 
+  const filters = useMemo(() => (
+    <div className="till-filters flex min-w-0 flex-auto items-center gap-1 sm:flex-none">
+      <Button variant="ghost" className="h-11 min-w-11 shrink-0 gap-1.5 px-2 aria-pressed:bg-primary/10" aria-pressed={view === "favorites"}
+        onClick={() => setView(view === "favorites" ? "all" : "favorites")} aria-label={t("pos.favoritesOnly")}>
+        <Star className={view === "favorites" ? "fill-current" : ""} /><span className="sm:hidden 2xl:inline">{t("pos.favorites")}</span>
+      </Button>
+      <Button variant="ghost" className="min-w-11 gap-1.5 whitespace-normal px-2 aria-pressed:bg-primary/10" aria-pressed={view === "recent"}
+        onClick={() => setView(view === "recent" ? "all" : "recent")} aria-label={t("pos.recent")}>
+        <Clock3 /><span className="sm:hidden 2xl:inline">{t("pos.recent")}</span>
+      </Button>
+      <Button variant="outline" size="icon" className="ms-auto size-11 shrink-0" aria-label={list ? t("pos.layout.grid") : t("pos.layout.masonry")}
+        onClick={() => setLayout(list ? "grid" : "list")}>{list ? <LayoutGrid /> : <Rows3 />}</Button>
+    </div>
+  ), [view, list, t]);
+
   return (
     <section className="till-products flex flex-col min-w-0 min-h-0 gap-2">
       <div className="till-search flex flex-wrap items-center gap-2">
@@ -247,18 +275,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
           <Button type="button" variant="ghost" size="icon" className="absolute end-0.5 top-0.5 size-11"
             onClick={() => setScanOpen(true)} aria-label={t("pos.scan.open")}><Barcode /></Button>
         </div>
-        <div className="till-filters flex min-w-0 flex-auto items-center gap-1 sm:flex-none">
-          <Button variant="ghost" className="h-11 min-w-11 shrink-0 gap-1.5 px-2 aria-pressed:bg-primary/10" aria-pressed={view === "favorites"}
-            onClick={() => setView(view === "favorites" ? "all" : "favorites")} aria-label={t("pos.favoritesOnly")}>
-            <Star className={view === "favorites" ? "fill-current" : ""} /><span className="sm:hidden 2xl:inline">{t("pos.favorites")}</span>
-          </Button>
-          <Button variant="ghost" className="min-w-11 gap-1.5 whitespace-normal px-2 aria-pressed:bg-primary/10" aria-pressed={view === "recent"}
-            onClick={() => setView(view === "recent" ? "all" : "recent")} aria-label={t("pos.recent")}>
-            <Clock3 /><span className="sm:hidden 2xl:inline">{t("pos.recent")}</span>
-          </Button>
-          <Button variant="outline" size="icon" className="ms-auto size-11 shrink-0" aria-label={list ? t("pos.layout.grid") : t("pos.layout.masonry")}
-            onClick={() => setLayout(list ? "grid" : "list")}>{list ? <LayoutGrid /> : <Rows3 />}</Button>
-        </div>
+        {filters}
       </div>
       <div ref={pane} className="scroll-soft min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {catalogReady && !orderedProducts.length && <div className="flex flex-col items-center gap-3 rounded-xl border bg-card p-8 text-center">
@@ -272,7 +289,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
               unavailable={unavailable} money={money} onChoose={chooseProduct} onTogglePin={togglePin} />
           ))}
         </div>
-        {hasMore && <Button ref={next} className="w-full" variant="outline" onClick={() => setLimit(limit + 48)}>{locale === "ar" ? "عرض المزيد" : "Show more"}</Button>}
+        {hasMore && <Button ref={next} className="w-full" variant="outline" onClick={showMore}>{locale === "ar" ? "عرض المزيد" : "Show more"}</Button>}
       </div>
       {scanOpen && <BarcodeScanDialog open onClose={() => setScanOpen(false)}
         onSubmit={code => onScanCode ? onScanCode(code) : setSearch(code)} />}

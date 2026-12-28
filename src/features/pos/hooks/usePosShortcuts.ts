@@ -18,8 +18,9 @@ export function usePosShortcuts(actions: PosShortcutActions): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing) return;
-      if (document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"][data-state="open"]')) return;
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== "F2" && event.key !== "F4" && event.key !== "F8" && event.key !== "Escape") return;
+      if (document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"][data-state="open"]')) return;
       if (event.key === "F2") {
         event.preventDefault();
         actions.focusSearch();
