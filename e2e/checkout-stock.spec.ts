@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { base, bearer, visit } from "./shop";
-import { prepare } from "./till";
+import { pause, prepare } from "./till";
 
 test("the second till sells the last unit and immediately stops offering it without reloading the catalogue", async ({
   request, page, browser, baseURL,
@@ -54,4 +54,77 @@ test("the second till sells the last unit and immediately stops offering it with
   } finally {
     await other.close();
   }
+});
+
+for (const locale of ["en", "ar"] as const) {
+  test(`a rejected last unit requires the full tender back on the till and phone · ${locale}`, async ({ request, page }) => {
+    const { product, post, stats } = await prepare(request, page);
+    const ar = locale === "ar";
+    if (ar) await page.getByRole("button", { name: "العربية", exact: true }).click();
+    const cash = page.locator("#cash-received");
+    await cash.fill(ar ? "١٠٫٠٠" : "10.00");
+    await expect(page.getByTestId("change-due")).toContainText("7.00");
+    await post("/products/" + product.id + "/stock-movements", { delta: -1, reason: "damage" });
+    const response = page.waitForResponse(r => r.url().endsWith("/api/v1/orders") && r.request().method() === "POST");
+    await page.locator(".pos-action-primary").click();
+    expect((await response).status()).toBe(422);
+
+    const amounts = page.locator(".till-amounts");
+    const clear = page.getByRole("button", { name: ar ? "أعد النقد للزبون وامسح المبلغ" : "Return cash and clear the amount" });
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 720 });
+      await expect(clear).toBeEnabled();
+      await expect(amounts).toContainText(ar ? "أعد المبلغ كاملًا" : "Return the full amount");
+      await expect(amounts).toContainText("10.00");
+      await expect(amounts).not.toContainText(/7\.00|Change to give|Amount due|رجّع للزبون|المطلوب/);
+      await expect(page.getByTestId("change-due")).toHaveCount(0);
+      await expect(amounts).toBeInViewport({ ratio: 1 });
+      await expect(clear).toBeInViewport({ ratio: 1 });
+      await expect(cash).toHaveValue("10.00");
+      await expect(cash).toBeDisabled();
+      await expect(page.locator(".pos-action-primary")).toBeDisabled();
+    }
+    if (process.env.POS_EVIDENCE_DIR) {
+      await page.screenshot({ path: `${process.env.POS_EVIDENCE_DIR}/last-unit-phone-${locale}.png`, animations: "disabled" });
+    }
+    await clear.click();
+    const confirm = page.getByRole("alertdialog");
+    await expect(confirm).toContainText("10.00");
+    await page.keyboard.press("Escape");
+    await expect(cash).toHaveValue("10.00");
+    await clear.click();
+    await confirm.getByRole("button", { name: ar ? "أعدتُ النقد" : "Cash returned" }).click();
+    await expect(cash).toHaveValue("");
+    await expect(clear).toHaveCount(0);
+    await expect(amounts).not.toContainText("10.00");
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  });
+}
+
+test("a missing sale reply and depleted stock never instruct a cash return", async ({ request, page }) => {
+  const { product, post } = await prepare(request, page);
+  const checkPending = async () => {
+    await expect(page.locator("#cash-received")).toHaveValue("10.00");
+    await expect(page.locator("#cash-received")).toBeDisabled();
+    await expect(page.locator(".pos-canvas")).not.toContainText(/Return the cash|Return cash|Return the full amount|Change to give/);
+    await expect(page.getByTestId("change-due")).toHaveCount(0);
+  };
+  await page.locator("#cash-received").fill("10.00");
+  const sale = pause();
+  await page.route("**/api/v1/orders", async route => {
+    await sale.gate;
+    await route.abort("failed");
+  }, { times: 1 });
+  try {
+    await page.locator(".pos-action-primary").click();
+    await checkPending();
+  } finally {
+    sale.release();
+  }
+  await expect(page.getByRole("dialog")).toContainText("Sale awaiting confirmation");
+  await post("/products/" + product.id + "/stock-movements", { delta: -1, reason: "damage" });
+  await page.reload();
+  await expect(page.getByRole("dialog")).toContainText("Sale awaiting confirmation");
+  await expect(page.locator(".till-grid")).toContainText("Out of stock");
+  await checkPending();
 });

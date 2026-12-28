@@ -196,8 +196,12 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         optionsChanged: !updated && problem !== "unavailable",
         available: !rescan && product.active && product.trackStock ? (product.soldOut ? 0 : product.stockQty ?? undefined) : undefined }] : [];
   });
-  const reviewRequired = !productQuery.isSuccess || refreshingHold || waitingForOptions
-    || !!discountIssue || changes.length > 0 || checkout.reviewPrice;
+  const needsCorrection = !!discountIssue || changes.length > 0 || checkout.reviewPrice;
+  const reviewRequired = !productQuery.isSuccess || refreshingHold || waitingForOptions || needsCorrection;
+  // Stock can change while a sale is still awaiting confirmation, including after a reload.
+  const cashAction = !cart.paidCash ? "normal"
+    : busy || scans > 0 || cart.otherPayment || cart.storageFailed ? "wait"
+    : needsCorrection ? "return" : "normal";
   const canEditOptions = !busy && !cart.otherPayment && claims.valid && !cart.locked && !cart.paidCash && scans === 0
     && productQuery.isSuccess && !refreshingHold && !waitingForOptions;
   const blocked = busy || cart.otherPayment || !claims.valid || scans > 0 || reviewRequired
@@ -396,7 +400,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         {t("pos.sessionChanged")}
         <Button variant="outline" disabled={cart.locked || cart.paidCash} onClick={cart.acceptSession}>{t("pos.resumeShift")}</Button>
       </div>}
-      {discountIssue && <p role="alert" className="break-words border-b bg-muted px-3 py-2 text-sm font-semibold">
+      {discountIssue && cashAction !== "wait" && <p role="alert" className="break-words border-b bg-muted px-3 py-2 text-sm font-semibold">
         {discountIssue.line ? stockLabel(catalogName(discountIssue.line.product, locale), discountIssue.line.product) : t("pos.cart")}
         {" · "}{t("pos.discount")} <bdi>{discountIssue.discount.type === "percentage"
           ? discountIssue.discount.value + "%" : money(discountIssue.discount.value)}</bdi>
@@ -404,7 +408,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       </p>}
       {(refreshingHold || (waitingForOptions && modifiers.isFetching)) &&
         <p role="status" className="p-2 text-center text-sm">{t("common.loading")}</p>}
-      {productQuery.isSuccess && !refreshingHold && !waitingForOptions && (changes.length > 0 || checkout.reviewPrice) &&
+      {cashAction !== "wait" && productQuery.isSuccess && !refreshingHold && !waitingForOptions && (changes.length > 0 || checkout.reviewPrice) &&
         <TicketChanges cart={cart} changes={changes} onChoose={!canEditOptions ? undefined : change => {
           setEditing(change);
           setModifierProduct(change.next.product);
@@ -436,7 +440,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={filteredProducts} search={search} onSearchChange={setSearch} onProductClick={chooseProduct}
             onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
         </div>
-        <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} reviewRequired={reviewRequired} acceptTender={!blocked && cart.total > 0 && cart.lines.length <= 200} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
+        <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} cashAction={cashAction} reviewRequired={reviewRequired} acceptTender={!blocked && cart.total > 0 && cart.lines.length <= 200} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
           onHold={() => {
             if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;
             if (approval.required) approval.request("hold");

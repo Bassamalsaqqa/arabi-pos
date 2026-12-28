@@ -21,6 +21,7 @@ import { PaymentDialog } from "./PaymentDialog";
 interface CartPanelProps {
   storeReady: boolean;
   cart: PosCart;
+  cashAction: "normal" | "wait" | "return";
   busy: boolean;
   acceptTender: boolean;
   reviewRequired: boolean;
@@ -33,7 +34,7 @@ interface CartPanelProps {
   onComplete: () => void;
 }
 
-export function CartPanel({ storeReady, cart, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
+export function CartPanel({ storeReady, cart, cashAction, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const [dialog, setDialog] = useState<"clear" | "cash" | "payment" | "note" | "quantity" | "discount">();
@@ -51,6 +52,7 @@ export function CartPanel({ storeReady, cart, busy, acceptTender, reviewRequired
   const disabledMethod = cart.payments.find(p => !cart.enabled.includes(p.method))?.method ??
     (!hasCash && cart.paidCash ? "cash" : undefined);
   const takePayment = acceptTender && !disabledMethod && !cart.accountBlocked;
+  const canReturnCash = cart.paidCash && !takePayment && cashAction !== "wait";
   const validCash = readMoney(cart.cashText) != null;
   const discount = (cents(cart.subtotal) - cents(cart.total)) / 100;
   const canClear = !locked && count > 0;
@@ -151,14 +153,21 @@ export function CartPanel({ storeReady, cart, busy, acceptTender, reviewRequired
       <div data-scan-feedback="" />
       <div className="till-payment">
         <div className="till-amounts" aria-live="polite">
-          <div>
-            <span>{t("pos.saleDue")}{discount > 0 && <small className="ms-1 text-muted-foreground">{t("common.discount")} <bdi>{money(discount)}</bdi></small>}</span>
-            <bdi className="num">{money(cart.remainingDue)}</bdi>
-          </div>
-          <div className={validCash && !outstanding ? "text-primary" : "text-muted-foreground"}>
-            <span>{t(outstanding > 0 ? "pos.stillDue" : "pos.changeBack")}</span>
-            <bdi className="num" data-testid="change-due">{cart.cashText && !validCash ? "—" : money(outstanding || cart.changeDue)}</bdi>
-          </div>
+          {cart.paidCash && !takePayment ? (
+            <div className="col-span-full">
+              <span>{t(cashAction === "return" ? "pos.returnFullCash" : "pos.cashTender")}</span>
+              <bdi className="num">{validCash ? money(cart.cashReceived) : "—"}</bdi>
+            </div>
+          ) : <>
+            <div>
+              <span>{t("pos.saleDue")}{discount > 0 && <small className="ms-1 text-muted-foreground">{t("common.discount")} <bdi>{money(discount)}</bdi></small>}</span>
+              <bdi className="num">{money(cart.remainingDue)}</bdi>
+            </div>
+            <div className={validCash && !outstanding ? "text-primary" : "text-muted-foreground"}>
+              <span>{t(outstanding > 0 ? "pos.stillDue" : "pos.changeBack")}</span>
+              <bdi className="num" data-testid="change-due">{cart.cashText && !validCash ? "—" : money(outstanding || cart.changeDue)}</bdi>
+            </div>
+          </>}
         </div>
         {cart.accountBlocked && <TicketAccountWarning cart={cart} />}
         {storeReady && disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
@@ -172,7 +181,7 @@ export function CartPanel({ storeReady, cart, busy, acceptTender, reviewRequired
               onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
             <NumericKeypad disabled={!takePayment} value={cart.cashText} onChange={cart.setCashReceived} triggerClassName="size-11" />
           </div>
-          {!takePayment && !busy && cart.paidCash &&
+          {canReturnCash &&
             <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => setDialog("cash")}>{t("pos.clearTender")}</Button>}
           {!disabledMethod && <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
@@ -227,7 +236,7 @@ export function CartPanel({ storeReady, cart, busy, acceptTender, reviewRequired
           </DialogFooter>
         </DialogContent>
       </Dialog>}
-      <AlertDialog open={dialog === "cash"} onOpenChange={open => { if (!open) close(); }}>
+      <AlertDialog open={dialog === "cash" && canReturnCash} onOpenChange={open => { if (!open) close(); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("pos.clearTender")}</AlertDialogTitle>
