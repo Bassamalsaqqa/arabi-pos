@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CatalogImportDialog } from "@/features/products/components/CatalogImportDialog";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { categories, products, STORE_ID } from "@/services/api/mockData";
-import { SESSION_KEYS } from "@/services/session";
+import { signInCatalogManager } from "./demoCatalog";
 
 vi.mock("@/services/api", async () => ({ api: { products: (await import("@/services/api/products")).productsApi } }));
 vi.mock("@/app/StoreProvider", () => ({ useCurrency: () => "ILS" }));
@@ -12,9 +12,9 @@ vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ statu
 
 const category = categories.find(c => c.storeId === STORE_ID && c.active)!;
 
+beforeEach(signInCatalogManager);
 beforeEach(() => {
   vi.stubGlobal("React", React);
-  localStorage.setItem(SESSION_KEYS.user, "u_ak_owner");
   products.unshift({ id: "tea", storeId: STORE_ID, categoryId: category.id, name: "Tea", sku: "CSV-TEA",
     active: true, price: 8, modifierGroupIds: [], unit: "piece", cost: 0.33, costBasis: { amount: 1, quantity: 3 } });
 });
@@ -22,7 +22,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   products.shift();
-  localStorage.removeItem(SESSION_KEYS.user);
   localStorage.removeItem("pos.locale");
   vi.unstubAllGlobals();
 });
