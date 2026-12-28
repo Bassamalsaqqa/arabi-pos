@@ -1,7 +1,7 @@
 import type { PlatformAuditAction, PlatformAuditLog, PlatformAuditTargetType, PlatformInvoice } from "./index";
 import type { PlanDefinition, Store, User, Tenant, SubscriptionAccess, TenantBillingStatus, TenantPlan, TenantStatus } from "./index";
 
-export interface AdminUser { id: string; name: string; email: string }
+export interface AdminUser { id: string; name: string; email: string; canManageBilling?: boolean }
 export interface PlatformPolicy { minimumPasswordLength: number; trialDurationDays: number; revision: string }
 export type FollowUpReason = NonNullable<SubscriptionAccess["reason"]> | "overdue" | "invoice_review" | "retired_plan";
 export interface FollowUp {

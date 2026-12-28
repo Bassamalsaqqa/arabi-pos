@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import type { PlanDefinition, Tenant } from "@/types";
 import type { RetirementImpact } from "@/types/platform";
 import { storeDay } from "@/utils/storeTime";
@@ -81,7 +82,8 @@ function RetirementCompanies({ companies }: Pick<RetirementImpact, "companies">)
   </ul>;
 }
 
-export function PlanEditor({ plan, affected, close }: {
+export function PlanEditor({ plan, affected, close, onDenied }: {
+  onDenied: () => void;
   plan: PlanDefinition; affected: Tenant[]; close: (success: boolean) => void;
 }) {
   const { text, name, t, amount, day } = usePlatform();
@@ -110,6 +112,8 @@ export function PlanEditor({ plan, affected, close }: {
     features, featuresAr, sortOrder: +form.sortOrder, reason: reason.trim(), revision: plan.revision,
     ...(impact && { retirement: { token: impact.token, confirmed: retirementConfirmed } }),
   }), () => close(true));
+  const forbidden = [save.error, review.error].some(error => error instanceof ApiError && error.status === 403);
+  useEffect(() => { if (forbidden) onDenied(); }, [forbidden, onDenied]);
   const stale = failedField(save.error) === "revision";
   const staleImpact = failedField(save.error) === "retirement";
   const locked = save.isPending || stale || save.interrupted;
@@ -138,6 +142,7 @@ export function PlanEditor({ plan, affected, close }: {
     const top = target.getBoundingClientRect().top;
     if (top < 0 || top > window.innerHeight / 3) target.scrollIntoView({ block: "start" });
   }, [retiring, review.isPending, review.data, review.error]);
+  if (forbidden) return null;
   const changed = (Object.keys(form) as (keyof typeof form)[]).some(key => form[key] !== initial[key]);
   const valid = changed && !!form.name.trim() && !!form.nameAr.trim() && monthlyPrice != null && yearlyPrice != null
     && validCount(form.maxUsers, 1e6) && validCount(form.maxBranches, 1e6) && validCount(form.sortOrder, 1e6, 0)

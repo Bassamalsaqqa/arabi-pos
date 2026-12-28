@@ -9,10 +9,12 @@ import AdminLoginPage from "@/features/admin/AdminLoginPage";
 import LoginPage from "@/features/auth/LoginPage";
 import { InvoiceEntry } from "@/features/admin/components/InvoiceEntry";
 import { formatDate, I18nProvider } from "@/i18n/I18nProvider";
+import { ApiError } from "@/services/http";
 import type { Tenant } from "@/types";
 import type { InvoiceDetails } from "@/types/platform";
 
 const api = vi.hoisted(() => ({
+  createTenant: vi.fn(), updatePlan: vi.fn(), retirementImpact: vi.fn(),
   listTenants: vi.fn(), listPlans: vi.fn(), getSecuritySettings: vi.fn(), current: vi.fn(), changeInvoice: vi.fn(),
 }));
 vi.mock("@/services/api", () => ({ api: { admin: api, platform: api, auth: { rememberedCompanyCode: () => null } } }));
@@ -21,6 +23,7 @@ vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ statu
 vi.mock("@/app/ColorModeProvider", () => ({ useColorMode: () => ({ resolved: "light" }) }));
 
 const plan = { id: "plan_pro", code: "pro", name: "Pro", nameAr: "احترافية", active: true, currency: "ILS",
+  maxUsers: 5, maxBranches: 2, sortOrder: 1, revision: 1, description: "", descriptionAr: "",
   monthlyPrice: 99, yearlyPrice: 990, capabilities: { onlineMenu: true } };
 const trial = { ...plan, id: "plan_trial", code: "trial", active: false, monthlyPrice: 0 };
 const tenant: Tenant = { id: "t", name: "Shop", ownerEmail: "", ownerName: "", city: null, plan: "pro", status: "active",
@@ -42,7 +45,7 @@ function mount(locale: "en" | "ar", page?: React.ReactNode) {
 beforeEach(() => {
   vi.stubGlobal("React", React);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
-  api.current.mockResolvedValue({ id: "admin" });
+  api.current.mockResolvedValue({ id: "admin", canManageBilling: true });
   api.getSecuritySettings.mockResolvedValue({ minimumPasswordLength: 8, trialDurationDays: 14 });
   api.listTenants.mockResolvedValue([]);
 });
@@ -52,6 +55,17 @@ afterEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
 });
+
+function fill(id: string, value: string) {
+  fireEvent.change(document.getElementById(id)!, { target: { value } });
+}
+
+function enterShop() {
+  fill("companyName", "مخبز");
+  fill("ownerName", "ليلى");
+  fill("ownerEmail", "shop@example.test");
+  fill("ownerPassword", "test-only");
+}
 
 for (const locale of ["ar", "en"] as const) {
   const ar = locale === "ar";
@@ -77,17 +91,14 @@ for (const locale of ["ar", "en"] as const) {
   });
 
   it("returns from plan management with a password-free draft · " + locale, async () => {
-    api.listPlans.mockResolvedValueOnce([{ ...trial, active: true, monthlyPrice: null }]).mockResolvedValue([plan]);
+    api.listPlans.mockResolvedValueOnce([{ ...trial, active: true, monthlyPrice: null }])
+      .mockResolvedValue([{ ...trial, active: true, monthlyPrice: 25 }, plan]);
     mount(locale);
     const manage = await screen.findByRole("link", { name: ar ? "إدارة الخطط" : "Manage plans" });
     expect(manage).toHaveAttribute("href", "/admin/plans");
-    const fill = (id: string, value: string) => fireEvent.change(document.getElementById(id)!, { target: { value } });
-    fill("companyName", "مخبز");
+    enterShop();
     fill("companyCode", "shop-24");
     fill("branchName", "رام الله");
-    fill("ownerName", "ليلى");
-    fill("ownerEmail", "shop@example.test");
-    fill("ownerPassword", "test-only");
     expect(screen.getByTestId("create-company")).toBeDisabled();
     fireEvent.click(manage);
     fireEvent.click(await screen.findByRole("link", { name: ar ? "العودة لإنشاء الشركة" : "Return to setup" }));
@@ -113,6 +124,89 @@ for (const locale of ["ar", "en"] as const) {
     expect(select).toBeVisible();
   });
 
+  it.each(["interval", "reload"])("requires a new choice when an explicitly free plan becomes paid on %s · " + locale, async source => {
+    const free = { ...trial, active: true, yearlyPrice: 25 };
+    api.listPlans.mockResolvedValueOnce([free, plan]).mockResolvedValue([{ ...free, monthlyPrice: 25 }, plan]);
+    api.createTenant.mockRejectedValue(new ApiError(422, "validation_failed", "changed", { rate: ["changed"] }));
+    mount(locale);
+    const save = await screen.findByTestId("create-company");
+    enterShop();
+    fireEvent.click(screen.getByTestId("setup-options").querySelector("summary")!);
+    fill("startPlan", "pro");
+    fill("startPlan", "trial");
+    expect(save).toBeEnabled();
+    if (source === "interval") fill("interval", "yearly");
+    else {
+      fireEvent.click(save);
+      fireEvent.click(await screen.findByRole("button", { name: ar ? "تحميل آخر نسخة" : "Reload latest" }));
+      await waitFor(() => expect(api.listPlans).toHaveBeenCalledTimes(2));
+    }
+    await waitFor(() => expect(document.getElementById("startPlan")).toHaveValue(""));
+    expect(save).toBeDisabled();
+    fill("startPlan", "trial");
+    expect(screen.getByTestId("setup-summary")).toHaveTextContent("25.00");
+    expect(save).toBeEnabled();
+    if (source === "interval") {
+      fill("interval", "monthly");
+      expect(save).toBeEnabled();
+      fill("interval", "yearly");
+      expect(save).toBeDisabled();
+    }
+  });
+
+  const readOnly = ar ? /لا يمكنك تعديل الخطط/ : /You can’t edit plans/;
+  it("keeps tenant-only setup usable while a billing administrator fixes pricing · " + locale, async () => {
+    api.current.mockResolvedValue({ id: "legacy", canManageBilling: false });
+    api.listPlans.mockResolvedValueOnce([trial]).mockResolvedValue([plan]);
+    mount(locale);
+    const save = await screen.findByTestId("create-company");
+    enterShop();
+    expect(save).toBeDisabled();
+    expect(screen.queryByRole("link", { name: ar ? "إدارة الخطط" : "Manage plans" })).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(readOnly);
+    fireEvent.click(screen.getByRole("button", { name: ar ? "تحديث الخطط" : "Refresh plans" }));
+    await screen.findByRole("button", { name: ar ? "اختيار الخطة" : "Choose plan" });
+    fill("startPlan", "pro");
+    expect(save).toBeEnabled();
+  });
+
+  it("shows plans read-only when a session has no billing capability · " + locale, async () => {
+    api.current.mockResolvedValue({ id: "legacy" });
+    api.listPlans.mockResolvedValue([plan]);
+    mount(locale, <AdminPlansPage />);
+    await screen.findByRole("heading", { name: ar ? "احترافية" : "Pro" });
+    expect(screen.queryByTestId("edit-plan_pro")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(readOnly);
+  });
+
+  it.each(["save", "review"])("handles 403 during plan %s and returns safely to setup · " + locale, async action => {
+    const denial = new ApiError(403, "forbidden", "Forbidden");
+    api.updatePlan.mockRejectedValue(denial);
+    api.retirementImpact.mockRejectedValue(denial);
+    api.listPlans.mockResolvedValueOnce([]).mockResolvedValueOnce([plan]).mockResolvedValue([]);
+    mount(locale);
+    const manage = await screen.findByRole("link", { name: ar ? "إدارة الخطط" : "Manage plans" });
+    enterShop();
+    fireEvent.click(manage);
+    const edit = await screen.findByTestId("edit-plan_pro");
+    await waitFor(() => expect(edit).toBeEnabled());
+    fireEvent.click(edit);
+    if (action === "save") {
+      fill("name", "Edited");
+      fill("planReason", "Rename");
+      fireEvent.click(screen.getByTestId("save-plan"));
+    } else fireEvent.click(document.getElementById("planActive")!);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(readOnly));
+    expect(screen.queryByTestId("save-plan")).toBeNull();
+    expect(screen.queryByTestId("edit-plan_pro")).toBeNull();
+    expect(api.updatePlan).toHaveBeenCalledTimes(action === "save" ? 1 : 0);
+    fireEvent.click(screen.getByRole("link", { name: ar ? "العودة لإنشاء الشركة" : "Return to setup" }));
+    await screen.findByDisplayValue("مخبز");
+    expect(document.getElementById("ownerPassword")).toHaveValue("");
+    expect(await screen.findByRole("alert")).toHaveTextContent(readOnly);
+    expect(screen.queryByRole("link", { name: ar ? "إدارة الخطط" : "Manage plans" })).toBeNull();
+  });
+
   it.each(["pay", "refund"] as const)("requires fresh confirmation when %s evidence changes · " + locale, async operation => {
     const refund = operation === "refund";
     mount(locale, <InvoiceEntry row={refund ? { ...row, status: "paid", paidAt: "2026-12-03" } : row}
@@ -120,7 +214,6 @@ for (const locale of ["ar", "en"] as const) {
     const submit = await screen.findByTestId("confirm-entry");
     const check = document.getElementById("entryConfirmed")!;
     const label = check.closest("label")!;
-    const fill = (id: string, value: string) => fireEvent.change(document.getElementById(id)!, { target: { value } });
     fireEvent.click(screen.getByRole("radio", { name: ar ? "نقدًا" : "Cash" }));
     fill("entryReference", "ref");
     if (refund) fill("entryReason", "Cancelled");

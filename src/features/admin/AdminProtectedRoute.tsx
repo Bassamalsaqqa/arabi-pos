@@ -5,16 +5,19 @@ import { QueryState } from "@/components/QueryState";
 import { api } from "@/services/api";
 import { authTokens } from "@/services/authTokens";
 import type { AdminUser } from "@/types/platform";
-import { SetupDraftContext, type SetupDraft } from "./setupDraft";
+import { AdminPlansContext, type SetupDraft } from "./adminPlansContext";
 
 // Keep a password-free snapshot only for the visit to Plans, within the signed-in identity.
-function SetupDraftProvider({ children }: { children: ReactNode }) {
+function AdminPlansProvider({ children, admin }: { children: ReactNode; admin: AdminUser }) {
+  const [denied, setDenied] = useState(false);
+  const deny = useCallback(() => setDenied(true), []);
+  const canManagePlans = admin.canManageBilling === true && !denied;
   const [draft, keep] = useState<SetupDraft>();
   const { pathname } = useLocation();
   useEffect(() => {
     if (pathname !== "/admin/plans") keep(undefined);
   }, [pathname]);
-  return <SetupDraftContext.Provider value={{ draft, keep }}>{children}</SetupDraftContext.Provider>;
+  return <AdminPlansContext.Provider value={{ draft, keep, canManagePlans, deny }}>{children}</AdminPlansContext.Provider>;
 }
 
 export default function AdminProtectedRoute({ children }: { children: ReactNode }) {
@@ -52,6 +55,6 @@ export default function AdminProtectedRoute({ children }: { children: ReactNode 
   </main>;
   return <SessionQueries key={admin.id}>
     {failed && <QueryState query={{ isError: true, refetch: refresh }} />}
-    <SetupDraftProvider>{children}</SetupDraftProvider>
+    <AdminPlansProvider admin={admin}>{children}</AdminPlansProvider>
   </SessionQueries>;
 }

@@ -10,7 +10,7 @@ import { AdminShell } from "./AdminShell";
 import { Back, Pair } from "./components/Fields";
 import { PlanEditor } from "./components/PlanEditor";
 import { companiesQuery, plansQuery } from "./queries";
-import { SetupDraftContext } from "./setupDraft";
+import { AdminPlansContext } from "./adminPlansContext";
 import { usePlatform } from "./usePlatform";
 
 function PlanCompanies({ plan, count }: { plan: PlanDefinition; count?: number }) {
@@ -27,25 +27,28 @@ function PlanCompanies({ plan, count }: { plan: PlanDefinition; count?: number }
 
 export default function AdminPlansPage() {
   const { text, t, name, amount } = usePlatform();
-  const returning = useContext(SetupDraftContext)?.draft;
+  const access = useContext(AdminPlansContext);
+  const canEdit = access?.canManagePlans;
   const plans = useQuery(plansQuery);
   const companies = useQuery(companiesQuery);
   const [edit, setEdit] = useState<PlanDefinition>();
+  const editing = canEdit && edit;
   const [saved, setSaved] = useState(false);
   const affected = (plan: PlanDefinition) => companies.data?.filter(c => c.plan === plan.code);
   return <AdminShell>
-    {returning && !edit && <Back to="/admin/tenants?new=1">{text("returnToSetup")}</Back>}
+    {access?.draft && !editing && <Back to="/admin/tenants?new=1">{text("returnToSetup")}</Back>}
     <PageHeader title={t("admin.nav.plans")} subtitle={text("advisory")} />
+    {!canEdit && <p role="alert" className="mb-4 font-medium">{text("plansReadOnly")}</p>}
     {saved && <p role="status" className="mb-4 text-sm font-medium text-primary">{text("planSaved")}</p>}
     {(!plans.data || plans.isError) && <QueryState query={plans} />}
     {(!companies.data || companies.isError) && <QueryState query={companies} />}
-    {!edit && plans.isSuccess && !plans.data.length && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-5">
+    {!editing && plans.isSuccess && !plans.data.length && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-5">
       <p role="status" className="font-medium">{text("emptyPlans")}</p>
       <Button variant="outline" disabled={plans.isFetching} onClick={() => void plans.refetch()}>
         <RefreshCw aria-hidden />{text("refresh")}
       </Button>
     </div>}
-    {edit && companies.data ? <PlanEditor plan={edit} affected={affected(edit) ?? []} close={success => {
+    {editing && companies.data ? <PlanEditor plan={editing} affected={affected(editing) ?? []} onDenied={access.deny} close={success => {
       setEdit(undefined);
       setSaved(success);
     }} /> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -69,10 +72,10 @@ export default function AdminPlansPage() {
           <Pair label={t("products.title")}>{plan.maxProducts === null ? text("noLimit") : plan.maxProducts}</Pair>
           <Pair label={text("onlineMenu")}>{text(plan.active && plan.capabilities.onlineMenu ? "available" : "unavailable")}</Pair>
         </dl>
-        <Button variant="outline" className="w-full whitespace-normal" data-testid={"edit-" + plan.id} disabled={!companies.isSuccess || !plans.isSuccess || plans.isFetching}
+        {canEdit && <Button variant="outline" className="w-full whitespace-normal" data-testid={"edit-" + plan.id} disabled={!companies.isSuccess || !plans.isSuccess || plans.isFetching}
           onClick={() => { setSaved(false); setEdit(plan); }}>
           <Pencil aria-hidden />{text("planEdit")}<span className="sr-only"> · <bdi>{name(plan)}</bdi></span>
-        </Button>
+        </Button>}
       </section>)}
     </div>}
   </AdminShell>;

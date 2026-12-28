@@ -10,7 +10,9 @@ export interface SetupDraft {
   interval: BillingInterval;
 }
 
-export const SetupDraftContext = createContext<{
+export const AdminPlansContext = createContext<{
+  canManagePlans: boolean;
+  deny: () => void;
   draft?: SetupDraft;
   keep: (draft?: SetupDraft) => void;
 } | null>(null);

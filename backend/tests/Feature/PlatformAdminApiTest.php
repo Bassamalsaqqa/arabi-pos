@@ -23,11 +23,28 @@ class PlatformAdminApiTest extends TestCase
         $admin = $this->admin();
         $response = $this->postJson('/api/v1/admin/auth/login', [
             'email' => $admin->email, 'password' => 'admin-password',
-        ])->assertOk()->assertJsonPath('data.admin.id', $admin->id);
+        ])->assertOk()->assertJsonPath('data.admin.id', $admin->id)
+            ->assertJsonPath('data.admin.canManageBilling', true);
 
         $this->withToken($response->json('data.token'))->getJson('/api/v1/admin/auth/me')
             ->assertOk()
-            ->assertJsonPath('data.email', $admin->email);
+            ->assertJsonPath('data.email', $admin->email)
+            ->assertJsonPath('data.canManageBilling', true);
+    }
+
+    public function test_tenant_only_session_can_read_plans_but_cannot_review_or_update_them(): void
+    {
+        $token = $this->admin()->createToken('legacy', ['admin.tenants.manage'])->plainTextToken;
+        $this->withToken($token)->getJson('/api/v1/admin/auth/me')
+            ->assertOk()->assertJsonPath('data.canManageBilling', false);
+        $path = '/api/v1/admin/plans/plan_trial';
+        $this->withToken($token)->getJson($path)->assertOk()->assertJsonPath('data.active', true);
+        $this->withToken($token)->getJson($path.'/retirement-impact')->assertForbidden();
+        $this->withToken($token)->patchJson($path, [
+            'revision' => 1, 'reason' => 'Retire trial', 'active' => false,
+        ], ['Idempotency-Key' => 'denied-plan-update'])->assertForbidden();
+        $this->withToken($token)->getJson($path)->assertOk()->assertJsonPath('data.active', true);
+        $this->assertDatabaseCount('platform_audit_logs', 0);
     }
 
     public function test_admin_controls_audited_minimum_password_length(): void

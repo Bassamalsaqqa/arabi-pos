@@ -14,14 +14,14 @@ import { planRate } from "@/utils/billing";
 import { createClientId } from "@/utils/runtime";
 import { toWesternDigits } from "@/utils/numbers";
 import { plansQuery, policyQuery, useAdminWrite } from "../queries";
-import { SetupDraftContext, type SetupDraft } from "../setupDraft";
+import { AdminPlansContext, type SetupDraft } from "../adminPlansContext";
 import { failedField, usePlatform } from "../usePlatform";
 import { BranchFields } from "./BranchFields";
 import { Back, Choice, Field, Pair, Password, SaveError } from "./Fields";
 
 export function Setup() {
   const { text } = usePlatform();
-  const flow = useContext(SetupDraftContext);
+  const flow = useContext(AdminPlansContext);
   const [draft] = useState(flow?.draft);
   const policy = useQuery(policyQuery);
   const plans = useQuery(plansQuery);
@@ -44,7 +44,7 @@ function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
   plans: PlanDefinition[]; policy: PlatformPolicy; done: (result: CompanySetup) => void; reload: () => Promise<void>;
 }) {
   const { text, t, name, amount } = usePlatform();
-  const flow = useContext(SetupDraftContext);
+  const flow = useContext(AdminPlansContext);
   const [suffix] = useState(() => draft?.suffix ?? createClientId().slice(0, 6));
   const [form, setForm] = useState(draft?.form ?? {
     name: "", nameAr: "", ownerName: "", ownerEmail: "", ownerUsername: "owner", city: "",
@@ -52,14 +52,18 @@ function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
   const [ownerPassword, setOwnerPassword] = useState("");
   const [branch, setBranch] = useState<BranchInput>(draft?.branch ?? { name: "", preset: "blank" });
   const [custom, setCustom] = useState(draft?.custom);
-  const [code, setCode] = useState<TenantPlan>();
+  const [choice, setChoice] = useState<{ code: TenantPlan; paid: boolean }>({ code: "trial", paid: false });
   const [trial, setTrial] = useState(draft?.trial ?? true);
   const [interval, setCadence] = useState<BillingInterval>(draft?.interval ?? "monthly");
   const slug = toWesternDigits(form.name.trim()).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "");
   const companyCode = custom ?? ((slug || "shop") + "-" + suffix);
   const eligible = plans.filter(p => planRate(p, interval) != null);
-  const plan = eligible.find(p => code ? p.code === code : p.code === "trial" && planRate(p, interval) === 0);
+  const plan = eligible.find(p => p.code === choice.code && (choice.paid || planRate(p, interval) === 0));
   const rate = planRate(plan, interval);
+  // A free or unavailable quote ends any earlier paid choice, including after a refresh.
+  useEffect(() => {
+    if (choice.paid && !rate) setChoice({ code: choice.code, paid: false });
+  }, [choice, rate]);
   const payload: CompanyInput = {
     ...branch, ...form, ownerPassword, companyCode, plan: plan?.code ?? "trial", planRevision: plan?.revision, rate, billingInterval: interval, status: trial ? "trial" : "active",
     branchName: branch.name.trim() || form.name.trim(), branchNameAr: branch.name.trim() ? undefined : form.nameAr.trim(),
@@ -85,7 +89,10 @@ function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
     value: form[key], "aria-invalid": field === key,
     onChange: (event: ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: event.target.value }),
   });
-  const select = (event: ChangeEvent<HTMLSelectElement>) => setCode(event.target.value as TenantPlan);
+  const select = (event: ChangeEvent<HTMLSelectElement>) => {
+    const selected = eligible.find(p => p.code === event.target.value);
+    if (selected) setChoice({ code: selected.code, paid: planRate(selected, interval) !== 0 });
+  };
   const trialLabel = text("trial") + " · " + policy.trialDurationDays + " " + text("days");
   return <form className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(19rem,1fr)]"
     onChange={() => { if (save.isError && !stale && !interrupted) save.reset(); }}
@@ -167,14 +174,16 @@ function SetupForm({ draft, plans, policy, done, reload, unavailable }: {
       <p className="text-sm text-muted-foreground">{text(interrupted ? "recoverSetup" : trial ? "trialNote" : "termsNote")}</p>
       {!loginValid && <p role="alert" className="text-sm text-destructive">{text("checkLogin")}</p>}
       {!plan && !interrupted && !unavailable && !save.isPending && <div className="space-y-2">
-        <p role="alert" className="text-sm font-medium">{text(eligible.length ? "choosePlan" : "noPricedPlans")}</p>
+        <p role="alert" className="text-sm font-medium">{text(eligible.length ? "choosePlan" : flow?.canManagePlans ? "noPricedPlans" : "askForPlan")}</p>
         {eligible.length ? <Button type="button" variant="outline" className="w-full" aria-controls="startPlan" onClick={() => {
           if (options.current) options.current.open = true;
           options.current?.querySelector<HTMLSelectElement>("#startPlan")?.focus();
-        }}>{text("selectPlan")}</Button> : <Button asChild variant="outline" className="w-full">
-          <Link to="/admin/plans" onClick={() => flow?.keep({ form, branch, suffix, custom, trial, interval })}>
+        }}>{text("selectPlan")}</Button> : flow?.canManagePlans ? <Button asChild variant="outline" className="w-full">
+          <Link to="/admin/plans" onClick={() => flow.keep({ form, branch, suffix, custom, trial, interval })}>
             {text("managePlans")}
           </Link>
+        </Button> : <Button type="button" variant="outline" className="w-full" onClick={reload}>
+          {text("refreshPlans")}
         </Button>}
       </div>}
       <SaveError error={save.error} reload={stale ? async () => { await reload(); save.reset(); } : undefined} />
