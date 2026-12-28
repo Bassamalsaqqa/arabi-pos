@@ -675,40 +675,38 @@ it.each(["en", "ar"] as const)("only offers the confirmed %s correction when cas
   cleanup();
   cashEnabled = false;
   const correct = ar ? "صحّح المبلغ" : "Correct amount";
-  for (const fail of [true, false]) {
-    const { container } = openTill(locale);
-    fireEvent.click(await screen.findByText(correct));
-    const dialog = within(screen.getByRole("alertdialog"));
-    const amount = dialog.getByRole("textbox");
-    const confirm = dialog.getByText(ar ? "أكّد المبلغ" : "Confirm amount");
-    for (const value of ["", ".", "0", "10.009", "1", ar ? "۱۲٫۰۰" : "12.00"]) {
-      fireEvent.change(amount, { target: { value } });
-      if (["1", "12.00", "۱۲٫۰۰"].includes(value)) expect(confirm).toBeEnabled();
-      else expect(confirm).toBeDisabled();
-      fireEvent.keyDown(window, { key: "F8" });
-      expect(container.querySelector(".pos-action-primary")).toBeDisabled();
-      expect(screen.queryByText(labels["pos.returnFullCash"])).toBeNull();
-      expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
-      expect(api.orders.checkout).not.toHaveBeenCalled();
-    }
-    if (fail) vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
-    fireEvent.click(confirm);
-    if (fail) {
-      expect(screen.getByText(labels["pos.storageFailed"])).toBeVisible();
-      expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
-      expectNoCashReturn(locale);
-      cleanup();
-    } else {
-      await screen.findByText(labels["pos.returnFullCash"]);
-      expect(container.querySelector(".till-amounts")).toHaveTextContent("12.00");
-      expect(loadDraft(scope)?.priorCashText).toBeUndefined();
-      fireEvent.click(screen.getByText(labels["pos.clearTender"]));
-      fireEvent.click(screen.getByText(labels["pos.returnedTender"]));
-      expect(loadDraft(scope)?.cashText).toBe("");
-      expect(unsettledTicket(scope)).toBe(false);
-      expect(api.orders.checkout).not.toHaveBeenCalled();
-    }
+  const { container } = openTill(locale);
+  fireEvent.click(await screen.findByText(correct));
+  const dialog = within(screen.getByRole("alertdialog"));
+  const amount = dialog.getByRole("textbox");
+  const confirm = dialog.getByText(ar ? "أكّد المبلغ" : "Confirm amount");
+  for (const value of ["", ".", "0", "10.009", "1", ar ? "۱۲٫۰۰" : "12.00"]) {
+    fireEvent.change(amount, { target: { value } });
+    if (["1", "12.00", "۱۲٫۰۰"].includes(value)) expect(confirm).toBeEnabled();
+    else expect(confirm).toBeDisabled();
+    fireEvent.keyDown(window, { key: "F8" });
+    expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+    expect(screen.queryByText(labels["pos.returnFullCash"])).toBeNull();
+    expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+    expect(api.orders.checkout).not.toHaveBeenCalled();
   }
+  vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
+  fireEvent.click(confirm);
+  expect(dialog.getByRole("alert")).toHaveTextContent(labels["pos.storageFailed"]);
+  expect(dialog.getByRole("textbox")).toHaveValue("12.00");
+  expect(dialog.getByRole("textbox")).toHaveAttribute("readonly");
+  expect(localStorage.getItem(acceptedKey(scope))).toBe(saved);
+  expect(screen.queryByText(labels["pos.returnFullCash"])).toBeNull();
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByText(labels["common.retry"]));
+  await screen.findByText(labels["pos.returnFullCash"]);
+  expect(container.querySelector(".till-amounts")).toHaveTextContent("12.00");
+  expect(loadDraft(scope)?.priorCashText).toBeUndefined();
+  fireEvent.click(screen.getByText(labels["pos.clearTender"]));
+  fireEvent.click(screen.getByText(labels["pos.returnedTender"]));
+  expect(loadDraft(scope)?.cashText).toBe("");
+  expect(unsettledTicket(scope)).toBe(false);
+  expect(api.orders.checkout).not.toHaveBeenCalled();
 });
 
 it("keeps a failed paste visible and retries against the last saved tender without a payout", async () => {
@@ -733,4 +731,71 @@ it("keeps a failed paste visible and retries against the last saved tender witho
   fireEvent.change(cash, { target: { value: "10.00" } });
   expect(screen.getByTestId("change-due")).toHaveTextContent("3.00");
   expect(container.querySelector(".pos-action-primary")).toBeEnabled();
+});
+
+it.each([
+  ["en", false, "10.00"], ["ar", true, "۱۲٫۰۰"], ["ar", false, ""], ["en", true, ""],
+] as const)("retains a failed %s stock correction in this tab (prior tender %s, decision %j)", async (locale, prior, decision) => {
+  const labels = dictionaries[locale];
+  const ar = locale === "ar";
+  const none = ar ? "ما استلمت نقد" : "No cash taken";
+  vi.spyOn(api.products, "list").mockResolvedValueOnce([products[0]]).mockResolvedValue([{ ...products[0], stockQty: 0 }]);
+  const { container, client } = openTill(locale);
+  fireEvent.click((await screen.findByText(ar ? "صنف 0" : "Item 0")).closest("button")!);
+  const cash = screen.getByLabelText(labels["pos.cashTender"]);
+  if (prior) fireEvent.change(cash, { target: { value: "10.00" } });
+  fireEvent.change(cash, { target: { value: "10.009" } });
+  void client.invalidateQueries({ queryKey: ["products", "pos"] });
+  await screen.findByText(labels["pos.changedPrice"]);
+  const original = loadDraft(scope);
+  const journal = localStorage.getItem(acceptedKey(scope));
+  const remove = within(screen.getByTestId("ticket-lines")).getByLabelText(new RegExp(labels["common.delete"]));
+  const clear = screen.getByText(labels["pos.clearCart"]).closest("button")!;
+  const other = screen.getByText(labels["pos.otherMethods"]).closest("button")!;
+  if (decision) {
+    fireEvent.click(screen.getByText(ar ? "صحّح المبلغ" : "Correct amount"));
+    fireEvent.change(within(screen.getByRole("alertdialog")).getByRole("textbox"), { target: { value: decision } });
+  }
+  const write = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    if (key.endsWith(decision ? ".accepted" : ".draft")) throw new Error("full");
+    write.call(this, key, value);
+  });
+  fireEvent.click(screen.getByText(decision ? (ar ? "أكّد المبلغ" : "Confirm amount") : none));
+  expect.soft(remove).toBeDisabled();
+  expect.soft(clear).toBeDisabled();
+  const retry = screen.getByRole("alertdialog");
+  const actual = prior ? "12.00" : "10.00";
+  if (decision) expect(within(retry).getByRole("textbox")).toHaveValue(actual);
+  else expect(retry).toHaveTextContent(none);
+  expect(retry).toHaveTextContent(labels["pos.storageFailed"]);
+  fireEvent.keyDown(retry, { key: "Escape" });
+  fireEvent.keyDown(window, { key: "F8" });
+  fireEvent.click(remove);
+  fireEvent.click(clear);
+  expect(other).toBeDisabled();
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  fireEvent.click(within(retry).getByText(labels["common.retry"]));
+  expect(retry).toBeVisible();
+  expect(loadDraft(scope)).toEqual(original);
+  expect(localStorage.getItem(acceptedKey(scope))).toBe(journal);
+  expect(Object.keys(localStorage).some(key => key.includes(".cash-return."))).toBe(false);
+  expect(screen.queryByText(labels["pos.returnFullCash"])).toBeNull();
+  expect(screen.queryByText(labels["pos.returnBeforeEdit"])).toBeNull();
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+  full.mockRestore();
+  fireEvent.click(within(retry).getByText(labels["common.retry"]));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  if (decision) {
+    await screen.findByText(labels["pos.returnFullCash"]);
+    expect(container.querySelector(".till-amounts")).toHaveTextContent(actual);
+    expect(loadDraft(scope)?.cashText).toBe(actual);
+    expect(remove).toBeDisabled();
+    fireEvent.click(screen.getByText(labels["pos.clearTender"]));
+    fireEvent.click(screen.getByText(labels["pos.returnedTender"]));
+  }
+  expectNoCashReturn(locale);
+  expect(unsettledTicket(scope)).toBe(false);
+  expect(loadDraft(scope)).toMatchObject({ cashText: "", lines: original?.lines });
+  expect(remove).toBeEnabled();
 });

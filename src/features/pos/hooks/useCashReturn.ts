@@ -18,8 +18,9 @@ function requireCurrentTicket(scope: string, commandId: string) {
 
 const record = (cashText: string) => JSON.stringify([deviceId(), cashText]);
 
-export function useCashReturn(cashierScope: string, cart: PosCart, waiting: boolean, needsReturn: boolean) {
+export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: boolean, needsReturn: boolean) {
   const { commandId, scope, cashText, priorCashText, paidCash, enabled } = cart;
+  const waiting = unavailable || cart.storageFailed;
   const disabledMethod = cart.payments.find(p => !enabled.includes(p.method))?.method ??
     ((cashText || priorCashText) && !enabled.includes("cash") ? "cash" : undefined);
   const needsCorrection = needsReturn || !!disabledMethod || cart.remainingDue === 0;
@@ -58,12 +59,13 @@ export function useCashReturn(cashierScope: string, cart: PosCart, waiting: bool
   }, [cashText, commandId, failed, key, required, scope, status]);
 
   const decide = (choice: "held" | "clear", correctedAmount = "") => {
+    if (cart.failedCash && choice === "held") return;
     try {
       requireCurrentTicket(scope, commandId);
       if (read() !== "pending") throw new Error("Cash return changed");
       if (choice === "clear") {
         // Keep the journal for the original command if the replacement fails.
-        if (!cart.resolveCash(correctedAmount)) return;
+        if (!cart.resolveCash(correctedAmount, "return")) return;
       }
       localStorage.removeItem(key);
       setOffer(undefined);
@@ -73,7 +75,11 @@ export function useCashReturn(cashierScope: string, cart: PosCart, waiting: bool
   };
 
   const pending = status === "pending";
-  const canCorrectEntry = !paidCash && !waiting && !failed && !pending && (!!priorCashText || (!!cashText && needsCorrection));
+  const retry = cart.failedCash;
+  const failedCorrection = !paidCash && retry && retry.kind !== "entry" ? retry.cashText : undefined;
+  const canRetry = !!retry && !unavailable && !failed && !cart.stale && !cart.otherPayment && pending === (retry.kind === "return");
+  const canCorrectEntry = !paidCash && !failed && !pending && (failedCorrection !== undefined
+    ? canRetry : !waiting && (!!priorCashText || (!!cashText && needsCorrection)));
   const action = !paidCash && !pending && !failed ? "normal"
     : cart.stale || cart.otherPayment ? "wait"
     : pending && !paidCash ? "check"
@@ -82,14 +88,18 @@ export function useCashReturn(cashierScope: string, cart: PosCart, waiting: bool
     : required ? "return"
     : pending ? "confirm" : "normal";
   return {
-    action, canCorrectEntry, disabledMethod, failed, blocked: required || pending || failed,
+    action, canCorrectEntry, failedCorrection, canRetry, disabledMethod, failed, blocked: required || pending || failed || !!retry,
+    retryEntry: () => {
+      if (canRetry && read() === "clear") cart.retryCashEdit();
+    },
     correctEntry: (amount: string) => {
+      if (retry && !canRetry) return;
       if (action === "check") decide("clear", amount);
-      else if (canCorrectEntry && read() === "clear") cart.resolveCash(amount);
+      else if (canCorrectEntry && read() === "clear") cart.resolveCash(amount, "correction");
     },
     show: () => setOffer(undefined),
     decide,
     // Recheck before an edit or submit, even before a peer's storage event arrives.
-    canProceed: () => !failed && !required && read() === "clear",
+    canProceed: () => !retry && !failed && !required && read() === "clear",
   };
 }

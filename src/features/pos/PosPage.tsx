@@ -202,14 +202,14 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const waitingForVerification = !catalogVerified || claims.current.fetchStatus !== "idle" || (!claims.valid && !claims.ended)
     || ((cart.paidCash || !!cart.priorCashText) && (customerUnverified || shift.fetchStatus !== "idle" || registers.fetchStatus !== "idle"));
   const reviewRequired = waitingForVerification || needsCorrection;
-  const temporarilyBlocked = busy || scans > 0 || cart.otherPayment || cart.storageFailed || waitingForVerification || network.status === "offline";
+  const temporarilyBlocked = busy || scans > 0 || cart.otherPayment || waitingForVerification || network.status === "offline";
   const validTicket = cart.total > 0 && cart.lines.length <= 200;
   const cashReturn = useCashReturn(ticketScope(storeId, userId), cart, temporarilyBlocked,
     needsCorrection || claims.ended || cart.sessionChanged || !validTicket || !!cart.accountIssue);
   const showCorrections = cashReturn.action === "normal" || cashReturn.action === "return";
   const canEditOptions = !busy && !cart.otherPayment && claims.valid && !cart.locked && !cart.paidCash && scans === 0
     && catalogVerified;
-  const blocked = temporarilyBlocked || !claims.valid || needsCorrection || cart.sessionChanged || cashReturn.blocked;
+  const blocked = temporarilyBlocked || cart.storageFailed || !claims.valid || needsCorrection || cart.sessionChanged || cashReturn.blocked;
   const canComplete = cart.canComplete && !blocked;
 
   // The scanner can read another label while a required choice is on screen.

@@ -7,6 +7,19 @@ const cashRecords = (page: Page) => page.evaluate(() => Object.keys(localStorage
 
 const handback = /Return the full amount|Return cash|Return the cash|Change to give|أعد المبلغ|أعد النقد|رجّع للزبون/i;
 
+async function failNextWrite(page: Page, suffix: ".accepted" | ".draft") {
+  await page.evaluate(suffix => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.endsWith(suffix)) {
+        Storage.prototype.setItem = save;
+        throw new DOMException("Full", "QuotaExceededError");
+      }
+      save.call(this, key, value);
+    };
+  }, suffix);
+}
+
 for (const locale of ["ar", "en"] as const) {
   const ar = locale === "ar";
 
@@ -96,22 +109,22 @@ for (const locale of ["ar", "en"] as const) {
       if (process.env.POS_EVIDENCE_DIR) await reopened.screenshot({
         path: process.env.POS_EVIDENCE_DIR + `/uncertain-cash-${locale}-${correction.replace(" ", "-")}.png`,
       });
-      await reopened.evaluate(() => {
-        const save = Storage.prototype.setItem;
-        Storage.prototype.setItem = function (key, value) {
-          if (key.endsWith(".draft")) throw new DOMException("Full", "QuotaExceededError");
-          save.call(this, key, value);
-        };
-      });
-      await none.click();
-      await expect(reopened.locator(".pos-canvas")).toContainText(ar ? "تعذّر حفظ الفاتورة" : "Couldn’t save the ticket");
-      expect(await cashRecords(reopened)).toEqual(before);
-      await reopened.reload();
-      await expect(correct).toBeEnabled();
+      const retry = reopened.getByRole("alertdialog").getByRole("button", { name: ar ? "حاول مرة أخرى" : "Try again" });
       if (correction === "price changed") {
+        await failNextWrite(reopened, ".draft");
         await none.click();
+        await expect(reopened.getByRole("alertdialog")).toContainText(ar ? "ما استلمت نقد" : "No cash taken");
+        await expect(reopened.locator(".pos-canvas")).toContainText(ar ? "تعذّر حفظ الفاتورة" : "Couldn’t save the ticket");
+        expect(await cashRecords(reopened)).toEqual(before);
+        await retry.click();
         await expect(reopened.getByRole("button", { name: ar ? "اعتماد الأسعار الحالية" : "Accept current prices" })).toBeEnabled();
       } else {
+        // A reload after an interrupted decision must restore the last durable evidence.
+        await failNextWrite(reopened, ".draft");
+        await none.click();
+        await expect(retry).toBeEnabled();
+        expect(await cashRecords(reopened)).toEqual(before);
+        await reopened.reload();
         await correct.click();
         const dialog = reopened.getByRole("alertdialog");
         const confirm = dialog.getByRole("button", { name: ar ? "أكّد المبلغ" : "Confirm amount" });
@@ -121,7 +134,12 @@ for (const locale of ["ar", "en"] as const) {
         await reopened.keyboard.press("F8");
         await expect(reopened.locator("body")).not.toContainText(handback);
         expect(await cashRecords(reopened)).toEqual(before);
+        await failNextWrite(reopened, ".accepted");
         await confirm.click();
+        await expect(dialog.locator("#corrected-cash")).toHaveValue("10.00");
+        await expect(reopened.locator("body")).not.toContainText(handback);
+        expect(await cashRecords(reopened)).toEqual(before);
+        await retry.click();
         await expect(reopened.locator(".till-amounts")).toContainText(ar ? "أعد المبلغ كاملًا" : "Return the full amount");
         await expect(reopened.locator(".till-amounts")).toContainText("10.00");
         await reopened.reload();
@@ -135,6 +153,39 @@ for (const locale of ["ar", "en"] as const) {
       await reopened.close();
     });
   }
+
+  test(`first confirmed cash survives a failed save during stock correction · ${locale}`, async ({ request, page }) => {
+    const { product, post, stats } = await prepare(request, page);
+    if (ar) await page.getByRole("button", { name: "العربية", exact: true }).click();
+    await page.locator("#cash-received").fill(ar ? "١٠٫٠٠٩" : "10.009");
+    await post(`/products/${product.id}/stock-movements`, { delta: -1, reason: "damage" });
+    await page.reload();
+    await page.getByRole("button", { name: ar ? "صحّح المبلغ" : "Correct amount" }).click();
+    const dialog = page.getByRole("alertdialog");
+    const amount = dialog.locator("#corrected-cash");
+    await amount.fill(ar ? "۱۰٫۰۰" : "10.00");
+    await failNextWrite(page, ".accepted");
+    await dialog.getByRole("button", { name: ar ? "أكّد المبلغ" : "Confirm amount" }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("F8");
+    await expect(dialog.getByRole("alert")).toContainText(ar ? "تعذّر حفظ الفاتورة" : "Couldn’t save the ticket");
+    await expect(amount).toHaveValue("10.00");
+    await expect(amount).not.toBeEditable();
+    await expect(page.locator(".till-actions button")).toHaveCount(4);
+    await expect(page.locator(".till-actions button:enabled")).toHaveCount(0);
+    await expect(page.locator(".till-lines article button:enabled")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText(handback);
+    expect(await cashRecords(page)).toEqual([]);
+    await dialog.getByRole("button", { name: ar ? "حاول مرة أخرى" : "Try again" }).click();
+    await expect(page.locator(".till-amounts")).toContainText(ar ? "أعد المبلغ كاملًا" : "Return the full amount");
+    await expect(page.locator(".till-amounts")).toContainText("10.00");
+    await page.reload();
+    await expect(dialog).toContainText("10.00");
+    await dialog.getByRole("button", { name: ar ? "أعدتُ النقد" : "Cash returned" }).click();
+    await expect(dialog).toBeHidden();
+    expect(await cashRecords(page)).toEqual([]);
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  });
 
   for (const legacyCash of ["0.00", ""]) {
     test(`an uncertain ${legacyCash ? "zero" : "blank"} handback needs an explicit check before clearing · ${locale}`, async ({ request, page }) => {

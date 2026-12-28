@@ -546,3 +546,43 @@ it("keeps the split and original checkout key when an uncertain edit is correcte
   finishCheckout(counter, command.idempotencyKey, true);
   expect(unsettledTicket(counter)).toBe(false);
 });
+
+it("rechecks the ticket and pending sale before retrying an unsaved cash decision", () => {
+  const till = openTicket();
+  act(() => till.result.current.cart.addProduct(draft.lines[0].product));
+  act(() => till.result.current.cart.setCashReceived("10.00"));
+  act(() => till.result.current.cart.setCashReceived("10.009"));
+  const saved = localStorage.getItem(acceptedKey(counter));
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
+  act(() => till.result.current.handback.correctEntry("12.00"));
+  write.mockRestore();
+  const { cart, handback, hold } = till.result.current;
+  expect(cart.locked).toBe(true);
+  expect(handback.failedCorrection).toBe("12.00");
+  act(() => {
+    cart.setNote("must not replace the decision");
+    cart.clearCart();
+    cart.setCashReceived("20");
+    handback.correctEntry("");
+    handback.correctEntry("25.00");
+    hold.submit();
+  });
+  expect(localStorage.getItem(acceptedKey(counter))).toBe(saved);
+  expect(localStorage.getItem(holdKey(counter))).toBeNull();
+  const marker = cashReturnKey(counter, cart.commandId);
+  localStorage.setItem(marker, JSON.stringify([deviceId(), cart.cashText]));
+  act(() => handback.correctEntry("12.00"));
+  expect(localStorage.getItem(acceptedKey(counter))).toBe(saved);
+  localStorage.removeItem(marker);
+
+  // No storage event has reached the original tab.
+  const peer = openTicket();
+  act(() => peer.result.current.handback.correctEntry("15.00"));
+  const sale = peer.result.current.cart;
+  const command = startCheckout(counter, buildPosOrderInput(sale.snapshot, "cashier", "drawer", sale.commandId), sale.ticketId);
+  const accepted = localStorage.getItem(acceptedKey(counter));
+  act(() => handback.correctEntry("12.00"));
+  expect(localStorage.getItem(acceptedKey(counter))).toBe(accepted);
+  expect(pendingCheckout(counter)).toEqual(command);
+  expect(loadDraft(counter)?.cashText).toBe("15.00");
+});
