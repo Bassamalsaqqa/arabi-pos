@@ -194,9 +194,9 @@ test("platform admin reads persisted plans", async ({ page, request }) => {
   expect((await loginResponse).ok()).toBeTruthy();
   await expect(page).toHaveURL(/\/admin$/);
   await page.goto("/admin/plans");
-  await expect(page.getByText("Trial", { exact: true })).toBeVisible();
-  await expect(page.getByText("Basic", { exact: true })).toBeVisible();
-  await expect(page.getByText("Pro", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trial", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Basic", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Pro", exact: true })).toBeVisible();
 });
 
 test("owner sees enforced role capabilities and manages a register", async ({ page }) => {

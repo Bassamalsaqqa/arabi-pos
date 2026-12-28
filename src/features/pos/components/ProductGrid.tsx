@@ -220,16 +220,16 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
           <Button type="button" variant="ghost" size="icon" className="absolute end-0.5 top-0.5 size-11"
             onClick={() => setScanOpen(true)} aria-label={t("pos.scan.open")}><Barcode /></Button>
         </div>
-        <div className="flex flex-1 items-center gap-1 sm:flex-none">
-          <Button variant="ghost" className="h-11 min-w-11 gap-1.5 px-2 aria-pressed:bg-primary/10" aria-pressed={view === "favorites"}
+        <div className="flex min-w-0 flex-auto items-center gap-1 sm:flex-none">
+          <Button variant="ghost" className="h-11 min-w-11 shrink-0 gap-1.5 px-2 aria-pressed:bg-primary/10" aria-pressed={view === "favorites"}
             onClick={() => setView(view === "favorites" ? "all" : "favorites")} aria-label={t("pos.favoritesOnly")}>
             <Star className={view === "favorites" ? "fill-current" : ""} /><span className="sm:hidden 2xl:inline">{t("pos.favorites")}</span>
           </Button>
-          <Button variant="ghost" className="h-11 min-w-11 gap-1.5 px-2 aria-pressed:bg-primary/10" aria-pressed={view === "recent"}
+          <Button variant="ghost" className="min-w-11 gap-1.5 whitespace-normal px-2 [overflow-wrap:anywhere] aria-pressed:bg-primary/10" aria-pressed={view === "recent"}
             onClick={() => setView(view === "recent" ? "all" : "recent")} aria-label={t("pos.recent")}>
             <Clock3 /><span className="sm:hidden 2xl:inline">{t("pos.recent")}</span>
           </Button>
-          <Button variant="outline" size="icon" className="ms-auto size-11" aria-label={list ? t("pos.layout.grid") : t("pos.layout.masonry")}
+          <Button variant="outline" size="icon" className="ms-auto size-11 shrink-0" aria-label={list ? t("pos.layout.grid") : t("pos.layout.masonry")}
             onClick={() => setLayout(list ? "grid" : "list")}>{list ? <LayoutGrid /> : <Rows3 />}</Button>
         </div>
       </div>

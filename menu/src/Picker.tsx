@@ -31,15 +31,15 @@ export function Sheet({ ar, title, children, footer, close, locked }: {
   </dialog>;
 }
 
-export function Stepper({ ar, name, count, onChange }: {
-  ar: boolean; name?: string; count: number; onChange: (qty: number) => void;
+export function Stepper({ ar, name, count, onChange, canIncrease = true }: {
+  ar: boolean; name?: string; count: number; onChange: (qty: number) => void; canIncrease?: boolean;
 }) {
   const suffix = name ? " · " + name : "";
   return <div className="stepper">
     <button type="button" disabled={count <= 1} onClick={() => onChange(count - 1)}
       aria-label={(ar ? "إنقاص الكمية" : "Decrease quantity") + suffix}><Minus /></button>
     <output>{count}</output>
-    <button type="button" disabled={count >= quantityLimit} onClick={() => onChange(count + 1)}
+    <button type="button" disabled={!canIncrease || count >= quantityLimit} onClick={() => onChange(count + 1)}
       aria-label={(ar ? "زيادة الكمية" : "Increase quantity") + suffix}><Plus /></button>
   </div>;
 }

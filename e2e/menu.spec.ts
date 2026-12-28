@@ -202,16 +202,26 @@ test("a changed price, last unit, pause and network failure never send an outdat
   await page.route("**/public/menu/*/check", route => route.abort(), { times: 1 });
   await handoff.click();
   await expect(dialog.getByRole("alert")).toContainText("connection");
+  const recheck = dialog.getByRole("button", { name: "Check availability again" });
+  const copy = dialog.getByRole("button", { name: "Copy" });
+  await expect(handoff.or(copy)).toHaveCount(0);
   await save({ availabilityOverride: "closed" });
-  await handoff.click();
+  await recheck.press("Enter");
   await expect(dialog.getByRole("alert")).toContainText("closed");
+  await expect(handoff.or(copy)).toHaveCount(0);
   await save({ availabilityOverride: "open" });
   await post("/products/" + water.id + "/stock-movements", { delta: -1, reason: "damage" });
-  await handoff.click();
+  await recheck.click();
   await expect(dialog.getByRole("alert")).toContainText("available");
+  await expect(dialog.getByRole("article")).toContainText("Remove this item");
+  await expect(dialog.getByRole("button", { name: /Increase quantity/ })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Remove Spring water" })).toBeEnabled();
+  await expect(handoff.or(copy)).toHaveCount(0);
   await save({ enabled: false });
-  await handoff.click();
+  await recheck.click();
   await expect(dialog.getByRole("alert")).toContainText("unavailable");
+  await expect(handoff.or(copy)).toHaveCount(0);
+  await expect(recheck).toBeEnabled();
   await expect(dialog).toContainText("Spring water");
   await inspect(page, "changed-320");
   expect(urls).toEqual([]);
@@ -251,8 +261,12 @@ test("retry, search, service choice, night theme, remembered language and total 
   await expect(dialog).not.toContainText("A-12");
   await dialog.getByRole("button", { name: "Copy" }).click();
   await expect(dialog.getByRole("alert")).toContainText("no longer available");
+  await expect(dialog.getByRole("button", { name: /WhatsApp|Copy/ })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Check availability again" })).toBeEnabled();
   expect(urls).toHaveLength(0);
+  await expect(dialog.getByRole("button", { name: /Increase quantity/ }).first()).toBeDisabled();
   await dialog.getByRole("button", { name: /Remove Spring water/ }).first().click();
+  await expect(dialog.getByRole("button", { name: /Increase quantity/ })).toBeEnabled();
   await expect(dialog).not.toContainText("Reduce the total");
   await inspect(page, "dark-review");
   await dialog.getByRole("button", { name: /WhatsApp/ }).click();
@@ -267,7 +281,7 @@ test("retry, search, service choice, night theme, remembered language and total 
 
 test("a 31st line is blocked and all 30 long Arabic lines survive reload and clipboard failure", async ({ request, page }) => {
   const { address, post, water, ledger } = await menuFixture(request);
-  const { urls } = await intercept(page);
+  const { urls, publicCalls } = await intercept(page);
   const nameAr = "وجبة خاصة " + "فطائر جبنة وزيتون ".repeat(7);
   await post("/products", { name: "Special plate", nameAr, price: 3, cost: 1, unit: "piece",
     categoryId: water.categoryId, productType: "retail_item", modifierGroupIds: [], active: true, trackStock: true,
@@ -294,9 +308,20 @@ test("a 31st line is blocked and all 30 long Arabic lines survive reload and cli
   expect(full).toContain("30. 1 × وجبة خاصة");
   expect(full).toContain("90.00");
   expect(full).toContain("تأكيد المتجر");
-  await sheet.getByRole("button", { name: "نسخ" }).click();
-  await expect(sheet.getByRole("alert")).toContainText("حدّد النص");
+  await expect(sheet.getByRole("button", { name: /واتساب/ })).toHaveCount(0);
+  await sheet.getByRole("button", { name: "نسخ الطلب" }).click();
+  await expect(sheet.getByRole("alert")).toContainText("تعذّر النسخ التلقائي");
+  await expect(sheet.getByRole("button", { name: /واتساب/ })).toHaveCount(0);
   await expect(text).toHaveValue(full);
+  await expect(text).toBeFocused();
+  await expect(text).toHaveJSProperty("selectionStart", 0);
+  await expect(text).toHaveJSProperty("selectionEnd", full.length);
+  await text.press("ArrowLeft");
+  await sheet.getByRole("button", { name: "تحديد النص كاملًا" }).press("Enter");
+  await expect(text).toBeFocused();
+  await expect(text).toHaveJSProperty("selectionStart", 0);
+  await expect(text).toHaveJSProperty("selectionEnd", full.length);
+  expect(publicCalls.filter(call => call.endsWith("/check"))).toHaveLength(2);
   await inspect(page, "long-ar");
   expect(urls).toHaveLength(0);
   expect(await ledger()).toEqual(original);

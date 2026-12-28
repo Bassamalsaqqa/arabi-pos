@@ -114,7 +114,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
           <DialogTitle>{t("orders.refundDialog.title")} · <bdi className="num">{order.receiptNumber}</bdi></DialogTitle>
           <DialogDescription>{t("orders.refundDialog.selectItems")}</DialogDescription>
         </DialogHeader>
-        <fieldset disabled={submitting} className="min-w-0 space-y-4 overflow-y-auto overscroll-contain px-1 pb-2">
+        <fieldset disabled={submitting} className="min-w-0 space-y-4 overflow-y-auto overscroll-contain scroll-py-2 px-1 pb-3 [&_[role=combobox]]:scroll-my-2">
           {!sessionId && <p role="alert">{t("orders.refundDialog.requireSession")}</p>}
           {returned.isError ? <Button variant="outline" onClick={() => void returned.refetch()}>{t("orders.refundDialog.reload")}</Button>
             : returned.isPending ? <p role="status">{t("common.loading")}</p>
@@ -229,7 +229,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
               {result?.payments.map(part => <span key={part.method}>{t(`receipt.method.${part.method}`)} <bdi>{money(part.amountCents / 100)}</bdi></span>)}
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="flex-row flex-wrap [&>button]:w-auto [&>button]:max-w-full max-sm:[&>button]:grow [&>button]:whitespace-normal [&>button]:leading-normal [&>button]:[overflow-wrap:anywhere]">
             <Button variant="outline" onClick={onClose} disabled={submitting}>{t("common.cancel")}</Button>
             <Button data-testid={card ? "review-card-return" : undefined} onClick={submit} disabled={submitting || !result}>
               {t(managerRequired ? "approval.request" : card ? "cardReturn.review" : "orders.refundDialog.confirm")}

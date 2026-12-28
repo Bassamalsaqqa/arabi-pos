@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type APIResponse, type Page, type Request } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { base, shop, visit } from "./shop";
 
@@ -100,38 +100,70 @@ test("an expense and its reversal have separate entries when net expenses are ze
   await expect(page.getByRole("main")).toContainText(sale.receiptNumber);
 });
 
+function watchReversals(page: Page) {
+  const approvals: Request[] = [];
+  const reservations: Request[] = [];
+  const writes: Request[] = [];
+  page.on("request", request => {
+    if (request.method() !== "POST") return;
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/staff/approvals")) approvals.push(request);
+    if (path.endsWith("/card-return")) reservations.push(request);
+    if (/\/orders\/(refunds|[^/]+\/void)$/.test(path)) writes.push(request);
+  });
+  return { approvals, reservations, writes };
+}
+
 test("voiding a split receipt requires terminal confirmation and restores the drawer only once", async ({ page, request }) => {
-  const { session, headers, drawer } = await tradingDay(request);
+  const { session, headers, drawer, sale } = await tradingDay(request);
+  const { reservations, writes } = watchReversals(page);
   await visit(page, session.token, "/orders");
   await page.getByRole("button", { name: "Void", exact: true }).click();
   const dialog = page.getByRole("dialog");
   const confirm = dialog.getByRole("button", { name: "Confirm void" });
   await dialog.getByLabel("Void reason").fill("Wrong basket");
   await dialog.getByTestId("review-card-return").click();
+  const reference = dialog.getByLabel(/Terminal reference/);
+  const proof = dialog.getByRole("checkbox", { name: /confirmed the reversal/ });
   await expect(confirm).toBeDisabled();
-  await dialog.getByRole("checkbox").click();
+  await reference.fill("TEST-123");
+  await expect(proof).not.toBeChecked();
+  await expect(confirm).toBeDisabled();
+  await proof.check();
+  await expect(proof).toBeChecked();
+  await expect(proof).toBeDisabled();
+  await expect(reference).toBeDisabled();
+  await expect(reference).toHaveValue("TEST-123");
   await expect(confirm).toBeEnabled();
-  await dialog.getByLabel("Terminal reference", { exact: false }).fill("TEST-123");
-  await expect(confirm).toBeDisabled();
-  await dialog.getByRole("checkbox").click();
+  expect(writes).toHaveLength(0);
+  const posted = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/orders/" + sale.id + "/void"));
   await confirm.click();
+  const response = await posted;
+  expect(response.status(), await response.text()).toBe(200);
+  expect((await response.json()).data).toMatchObject({ id: sale.id, status: "voided", voidReason: "Wrong basket" });
   await expect(page.getByRole("main")).toContainText("Voided");
+  expect(reservations).toHaveLength(1);
+  expect(writes).toHaveLength(1);
+  const key = reservations[0].headers()["idempotency-key"];
+  expect(key).toMatch(/\S/);
+  expect(writes[0].headers()["idempotency-key"]).toBe(key);
+  expect(writes[0].postDataJSON()).toEqual({
+    reason: "Wrong basket", expectedRegisterId: null, terminalConfirmed: true, terminalReference: "TEST-123",
+  });
   const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
   expect((await stats.json()).data.expectedCash).toBe(100);
 });
 
 test("cashier keeps the return quote after cancelling a manager PIN and can authorize it once", async ({ page, request }) => {
-  const { owner, post, headers, drawer } = await tradingDay(request);
-  const password = "fixture-user-54321";
-  await post("/users", { name: "Cashier", username: "till", role: "cashier", password });
-  await post("/users", { name: "Team lead", username: "lead", role: "manager", password, pin: "4848" });
-  const login = await request.post(base + "/auth/login", { data: { companyCode: owner.companyCode, username: "till", password } });
-  expect(login.ok(), await login.text()).toBeTruthy();
   await page.setViewportSize({ width: 360, height: 740 });
-  await visit(page, (await login.json()).data.token, "/orders");
+  const { headers, drawer, sale } = await reviewDay(request, page, "/orders");
+  const { approvals, reservations, writes } = watchReversals(page);
   await page.getByRole("button", { name: "Return", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /Record refund/ });
+  const quoted = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/orders/refunds/quote"));
   await dialog.getByRole("button", { name: /All remaining/ }).click();
+  const { quoteId } = (await (await quoted).json()).data;
+  expect(quoteId).toMatch(/\S/);
   await expect(dialog).toContainText("7.00");
   await expect(dialog).toContainText("3.00");
   await expect(dialog.getByRole("checkbox", { name: /verified the refund/ })).toHaveCount(0);
@@ -148,6 +180,9 @@ test("cashier keeps the return quote after cancelling a manager PIN and can auth
   await expect(auth).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(confirm).toBeEnabled();
+  expect(approvals).toHaveLength(0);
+  expect(reservations).toHaveLength(0);
+  expect(writes).toHaveLength(0);
   await confirm.click();
   await expect(auth).toContainText("Team lead");
   await auth.locator("#approval-pin").focus();
@@ -158,25 +193,75 @@ test("cashier keeps the return quote after cancelling a manager PIN and can auth
   await auth.locator("#approval-pin").fill("٤٨٤٨");
   await auth.getByRole("button", { name: "Approve this action" }).click();
   await expect(auth).toHaveCount(0);
-  const terminal = page.getByRole("dialog").filter({ has: page.getByRole("checkbox", { name: /verified the refund/ }) });
+  const terminal = page.getByRole("dialog", { name: "Refund", exact: true });
   const record = terminal.getByRole("button", { name: "Confirm refund" });
   await expect(record).toBeDisabled();
-  const keys = new Set<string>();
+  const replies: APIResponse[] = [];
   await page.route("**/orders/refunds", async route => {
-    const req = route.request();
-    keys.add(req.headers()["idempotency-key"]);
-    expect(req.postDataJSON().terminalReference).toBe("fixture-300");
-    const response = await route.fetch();
-    if (response.status() === 201) return route.abort("failed");
-    return route.fulfill({ response });
-  });
-  await terminal.getByLabel(/Terminal reference/).fill("fixture-300");
-  await terminal.getByRole("checkbox", { name: /verified the refund/ }).check();
+    replies.push(await route.fetch());
+    await route.abort("failed");
+  }, { times: 1 });
+  const reference = terminal.getByLabel(/Terminal reference/);
+  const proof = terminal.getByRole("checkbox", { name: /verified the refund/ });
+  await reference.fill("fixture-300");
+  await proof.check();
+  await expect(proof).toBeChecked();
+  await expect(proof).toBeDisabled();
+  await expect(reference).toBeDisabled();
+  expect(writes).toHaveLength(0);
   await record.click();
-  await expect(terminal.getByRole("checkbox")).toBeChecked();
-  await terminal.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("dialog").filter({ hasText: "RF-" })).toBeVisible();
-  expect(keys.size).toBe(1);
+  await expect(terminal.getByRole("alert")).toHaveText("Couldn’t verify the receipt. Check again before returning any money.");
+  await expect(terminal).toContainText("The terminal operation was already verified. Do not repeat it.");
+  await expect(terminal).toContainText("Card 1 · Confirmed · fixture-300");
+  await expect(proof).toHaveCount(0);
+  await expect(reference).toHaveCount(0);
+  await expect(record).toHaveCount(0);
+  expect(replies).toHaveLength(1);
+  expect(replies[0].status(), await replies[0].text()).toBe(201);
+  const refund = (await replies[0].json()).data;
+  expect(refund).toMatchObject({ refundOfOrderId: sale.id, cashSessionId: drawer.id, total: -10, receiptNumber: expect.stringMatching(/^RF-/) });
+  expect(refund.payments).toHaveLength(2);
+  expect(refund.payments).toContainEqual(expect.objectContaining({ method: "card", amount: -3, terminalReference: "fixture-300" }));
+  expect(refund.payments).toContainEqual(expect.objectContaining({ method: "cash", amount: -7 }));
+  expect(writes).toHaveLength(1);
+  expect(reservations).toHaveLength(1);
+  expect(approvals).toHaveLength(1);
+  const { body } = reservations[0].postDataJSON();
+  expect(body).toMatchObject({
+    originalOrderId: sale.id, cashSessionId: drawer.id, expectedRegisterId: null, quoteId,
+    mode: "refund", reasonCode: "changed_mind", refundMethod: "original",
+    lines: [{ orderItemId: sale.items[0].id, quantity: 1, disposition: "restock" }],
+  });
+  expect(approvals[0].postDataJSON().operation).toEqual({ path: "orders/refunds", body });
+  const key = reservations[0].headers()["idempotency-key"];
+  expect(key).toMatch(/\S/);
+  expect(writes[0].headers()["idempotency-key"]).toBe(key);
+  expect(writes[0].postDataJSON()).toEqual({ ...body, terminalConfirmed: true, terminalReference: "fixture-300" });
+
+  // The committed refund consumed the grant and closed the claim. Recover the saved entry by key.
+  await page.reload();
+  const inspection = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/cash-sessions/recoveries/inspect"));
+  await page.getByTestId("saved-tender-link").click();
+  const match = await inspection;
+  expect(match.request().postDataJSON()).toMatchObject({ kind: "refund", key, subjectId: sale.id, cashSessionId: drawer.id });
+  expect((await match.json()).data).toMatchObject({ status: "posted", documentId: refund.id, number: refund.receiptNumber, total: 10 });
+  const saved = page.getByTestId("saved-tender");
+  for (const text of [sale.receiptNumber, "fixture-300", "3.00", "7.00", "Recorded. Do not repeat this transaction.", refund.receiptNumber]) {
+    await expect(saved).toContainText(text);
+  }
+  await expect(saved.getByRole("button", { name: "Verify payout" })).toHaveCount(0);
+  await saved.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(saved).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+  expect(approvals).toHaveLength(1);
+  expect(reservations).toHaveLength(1);
+
+  // A transport replay of the original cashier request must return the same document.
+  const replay = await request.fetch(writes[0]);
+  expect(replay.status(), await replay.text()).toBe(200);
+  expect((await replay.json()).data.id).toBe(refund.id);
+  const returns = await request.get(base + "/orders?kind=return", { headers });
+  expect((await returns.json()).data).toMatchObject([{ id: refund.id, refundOfOrderId: sale.id, total: -10 }]);
   const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
   expect((await stats.json()).data.expectedCash).toBe(100);
 });
@@ -187,9 +272,57 @@ async function reviewDay(request: APIRequestContext, page: Page, route: string, 
   await day.post("/users", { name: "Cashier", username: "till", role: "cashier", password });
   if (manager) await day.post("/users", { name: "Team lead", username: "lead", role: "manager", password, pin: "4848" });
   const login = await request.post(base + "/auth/login", { data: { companyCode: day.owner.companyCode, username: "till", password } });
+  expect(login.ok(), await login.text()).toBeTruthy();
   await visit(page, (await login.json()).data.token, route, locale);
   return day;
 }
+
+test("an unsent refund retries the saved operation without another terminal payout", async ({ page, request }) => {
+  const { headers, drawer } = await reviewDay(request, page, "/orders");
+  const { approvals, reservations, writes } = watchReversals(page);
+  await page.getByRole("button", { name: "Return", exact: true }).click();
+  await page.getByRole("button", { name: /All remaining/ }).click();
+  await page.getByRole("button", { name: "Request approval" }).click();
+  const auth = page.getByRole("dialog", { name: "Manager approval" });
+  await auth.locator("#approval-pin").fill("4848");
+  await auth.getByRole("button", { name: "Approve this action" }).click();
+  const terminal = page.getByRole("dialog", { name: "Refund", exact: true });
+  await terminal.getByLabel(/Terminal reference/).fill("PAID-ONCE");
+  await terminal.getByRole("checkbox", { name: /verified the refund/ }).check();
+  // Drop the first request before Laravel sees it. The original claim remains active.
+  await page.route("**/orders/refunds", route => route.abort("failed"), { times: 1 });
+  await terminal.getByRole("button", { name: "Confirm refund" }).click();
+  await expect(terminal).toContainText("Card 1 · Confirmed · PAID-ONCE");
+  const rechecked = page.waitForResponse(r => r.request().method() === "POST" && /\/card-return\/[^/]+\/check$/.test(r.url()));
+  await terminal.getByRole("button", { name: "Try again" }).click();
+  const check = await rechecked;
+  expect(check.status(), await check.text()).toBe(200);
+  expect((await check.json()).data).toMatchObject({ replayed: true, kind: "refund", cashCents: 700, cardCents: 300 });
+  const record = terminal.getByRole("button", { name: "Record refund in POS", exact: true });
+  await expect(record).toBeEnabled();
+  await expect(terminal).toContainText("The terminal operation was already verified. Do not repeat it.");
+  await expect(terminal.getByRole("checkbox")).toHaveCount(0);
+  await expect(terminal.getByLabel(/Terminal reference/)).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+  const posted = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/orders/refunds"));
+  await record.click();
+  const response = await posted;
+  expect(response.status(), await response.text()).toBe(201);
+  const refund = (await response.json()).data;
+  await expect(page.getByRole("dialog").filter({ hasText: refund.receiptNumber })).toBeVisible();
+  expect(approvals).toHaveLength(1);
+  expect(reservations).toHaveLength(1);
+  expect(writes).toHaveLength(2);
+  const key = reservations[0].headers()["idempotency-key"];
+  expect(key).toMatch(/\S/);
+  expect(check.request().headers()["idempotency-key"]).toBe(key);
+  for (const write of writes) {
+    expect(write.headers()["idempotency-key"]).toBe(key);
+    expect(write.postDataJSON()).toEqual({ ...reservations[0].postDataJSON().body, terminalConfirmed: true, terminalReference: "PAID-ONCE" });
+  }
+  const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
+  expect((await stats.json()).data.expectedCash).toBe(100);
+});
 
 test("card void shows the reason, amount and split to the manager before any terminal step", async ({ page, request }) => {
   const { drawer, headers } = await reviewDay(request, page, "/orders");
@@ -303,6 +436,7 @@ test("cashier requests one-use approval to hold a discounted sale, then add cash
 for (const at of ["refund", "renewal", "void", "interrupted", "exchange"] as const) {
   test("manager approval checks the receipt again before offering the terminal · " + at, async ({ page, request }) => {
     const { post, sale, drawer, headers } = await reviewDay(request, page, "/orders");
+    const { writes } = watchReversals(page);
     const reversing = at === "void" || at === "exchange";
     await page.getByRole("button", { name: reversing ? "Void" : "Return", exact: true }).click();
     const dialog = page.getByRole("dialog");
@@ -367,21 +501,22 @@ for (const at of ["refund", "renewal", "void", "interrupted", "exchange"] as con
       await post("/orders/" + sale.id + "/card-return", { kind: "refund", body }, key);
       await post("/orders/refunds", { ...body, terminalConfirmed: true }, key);
     }
-    let writes = 0;
-    page.on("request", req => { if (req.method() === "POST" && /\/(refunds|void)$/.test(req.url())) writes++; });
     await approve();
     const alert = dialog.getByRole("alert");
     if (at === "interrupted") {
-      await expect(alert).toContainText("Couldn’t verify", { timeout: 2500 });
+      await expect(alert).toHaveText("Couldn’t verify the receipt. Check again before returning any money.", { timeout: 2500 });
       await expect(proof).toHaveCount(0);
       await dialog.getByRole("button", { name: "Try again" }).click();
       await expect(proof).toBeVisible();
     } else {
-      await expect(alert).toContainText("receipt changed", { timeout: 2500 });
+      await expect(alert).toHaveText("This return cannot continue. Do not pay out. Check the receipt and terminal record with a supervisor.", { timeout: 2500 });
+      await expect(dialog.getByRole("button", { name: "Back to receipts", exact: true })).toBeEnabled();
+      await expect(dialog.getByLabel(/Terminal reference/)).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
       await expect(proof).toHaveCount(0);
       await expect(dialog.getByRole("button", { name: /Confirm refund|Confirm void/ })).toHaveCount(0);
     }
-    expect(writes).toBe(0);
+    expect(writes).toHaveLength(0);
     const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
     expect((await stats.json()).data.expectedCash).toBe(at === "interrupted" || at === "exchange" ? 107 : 100);
   });

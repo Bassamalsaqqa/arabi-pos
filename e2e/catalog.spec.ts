@@ -526,6 +526,59 @@ for (const locale of ["ar", "en"] as const) test("measured ticket and return inp
   await qty.fill("٠٫١٢٥");
   await expect(dialog.locator('[aria-live="polite"]')).toContainText("1.00");
   if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/return-kg-" + locale + ".png", animations: "disabled" });
+
+  const cancel = dialog.getByRole("button", { name: ar ? "إلغاء" : "Cancel", exact: true });
+  const confirm = dialog.getByRole("button", { name: ar ? "تأكيد المرتجع" : "Confirm refund", exact: true });
+  const actions = cancel.or(confirm);
+  await expect(actions).toHaveCount(2);
+  const checkActions = async () => {
+    for (const action of [cancel, confirm]) await expect(action).toBeInViewport({ ratio: 1 });
+    const boxes = await actions.evaluateAll(buttons => buttons.map(el => {
+      const { top, bottom, width, height } = el.getBoundingClientRect();
+      return { top, bottom, width, height, clipped: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 };
+    }));
+    for (const box of boxes) {
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      expect(box.clipped).toBe(false);
+    }
+    return boxes;
+  };
+  const [first, second] = await checkActions();
+  expect(Math.abs(first.top - second.top)).toBeLessThan(1);
+
+  const form = dialog.locator("fieldset");
+  const reason = dialog.getByRole("combobox", { name: ar ? "تصنيف سبب الإرجاع" : "Return reason category" });
+  const method = dialog.getByRole("combobox", { name: ar ? "طريقة إرجاع المبلغ" : "Refund method" });
+  await expect(qty).toBeFocused();
+  await page.keyboard.press("Tab"); // All remaining
+  await page.keyboard.press("Tab"); // Item disposition
+  for (const field of [reason, method]) {
+    await page.keyboard.press("Tab");
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport({ ratio: 1 });
+  }
+  expect(await form.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+
+  // Start again at the top. A swipe must reveal both controls without locator auto-scroll.
+  await form.evaluate(el => el.scrollTo(0, 0));
+  await expect(method).not.toBeInViewport({ ratio: 1 });
+  const box = (await form.boundingBox())!;
+  const point = (fraction: number) => [{ x: box.x + box.width / 2, y: box.y + box.height * fraction }];
+  const touch = await page.context().newCDPSession(page);
+  try {
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0.9) });
+    for (const fraction of [0.7, 0.5, 0.3, 0.1]) {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(fraction) });
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally { await touch.detach(); }
+  for (const field of [reason, method, cancel, confirm]) await expect(field).toBeInViewport({ ratio: 1 });
+  await expect(qty).toHaveValue("0.125");
+
+  // Enlarge only the action labels so the same short viewport exercises the wrapped footer.
+  await actions.evaluateAll(buttons => buttons.forEach(button => { button.style.fontSize = "2rem"; }));
+  const [above, below] = await checkActions();
+  expect(above.bottom).toBeLessThanOrEqual(below.top);
   await page.goto("/products");
   await page.getByRole("checkbox", { name: ar ? /جبنة/ : /Cheese/ }).check();
   await page.getByRole("button", { name: ar ? "ملصقات الباركود" : "Barcode labels" }).click();

@@ -104,6 +104,10 @@ for (const locale of ["ar", "en"] as const) {
       await expect(basket).toContainText(name);
       await expect(basket).toContainText("4.25");
       await expect(basket.getByRole("textbox")).toHaveCount(0);
+      const copy = basket.getByRole("button", { name: ar ? "نسخ" : "Copy", exact: true });
+      const recheck = basket.getByRole("button", { name: ar ? "تحقّق من التوفر مجددًا" : "Check availability again" });
+      await expect(send.or(copy)).toHaveCount(0);
+      await expect(recheck).toBeEnabled();
       await evidence(visitor, "blocked-" + locale);
       expect(handoffs).toEqual([]);
 
@@ -136,11 +140,22 @@ for (const locale of ["ar", "en"] as const) {
       await expect(qr).toBeVisible();
       await expect(pause).toBeEnabled();
       const retry = check();
-      await basket.getByRole("button", { name: ar ? "نسخ" : "Copy", exact: true }).click();
+      await recheck.press("Enter");
       expect((await retry).status()).toBe(200);
+      await expect(send).toBeEnabled();
+      await expect(basket.getByRole("textbox")).toHaveCount(0);
+      expect(handoffs).toEqual([]);
+      const copyCheck = check();
+      await copy.click();
+      expect((await copyCheck).status()).toBe(200);
       const message = basket.getByRole("textbox", { name: ar ? "نص الطلب" : "Request text" });
       await expect(message).toHaveValue(new RegExp(name));
       await expect(message).toHaveValue(/4\.25/);
+      await expect(send).toHaveCount(0);
+      await basket.getByRole("button", { name: ar ? "تحديد النص كاملًا" : "Select all text" }).click();
+      await expect(message).toBeFocused();
+      await expect(message).toHaveJSProperty("selectionStart", 0);
+      await expect(message).toHaveJSProperty("selectionEnd", (await message.inputValue()).length);
       await evidence(visitor, "restored-" + locale);
       expect(handoffs).toEqual([]);
       expect(await ledger()).toEqual(before);
