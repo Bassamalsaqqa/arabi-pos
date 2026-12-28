@@ -176,9 +176,12 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
           </div>
           {showTable && <p className="mode-line" id="menu-table">{ar ? "طاولة " : "Table "}<bdi dir="ltr">{table}</bdi></p>}
         </div>
-        <div className="search"><Search aria-hidden />
-          <input ref={searchInput} type="search" dir={term ? "auto" : undefined} value={term} onChange={event => search(event.target.value)}
-            aria-label={ar ? "البحث في القائمة" : "Search the menu"} placeholder={ar ? "ابحث عن صنف" : "Find an item"} />
+        <div className="search">
+          <label>
+            <Search aria-hidden />
+            <input ref={searchInput} type="search" dir={term ? "auto" : undefined} value={term} onChange={event => search(event.target.value)}
+              aria-label={ar ? "البحث في القائمة" : "Search the menu"} placeholder={ar ? "ابحث عن صنف" : "Find an item"} />
+          </label>
           {term && <button type="button" aria-label={ar ? "مسح البحث" : "Clear search"} onClick={() => {
             search("");
             searchInput.current?.focus();

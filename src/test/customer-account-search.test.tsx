@@ -102,3 +102,28 @@ it("keeps loaded account history idle through Arabic search and shows the next c
   expect(receipt.getByText("CP-2")).toBeInTheDocument();
   expect(receipt.getByText(dictionaries.en["receipt.copy"])).toBeInTheDocument();
 });
+
+it.each(["ar", "en"] as const)("returns from a report to search, then to the selected customer · %s", async locale => {
+  vi.stubGlobal("React", React);
+  localStorage.setItem("pos.locale", locale);
+  const customer: Customer = { id: "a", name: "رنا", storeId: "shop", active: true, totalDebt: 25, storeCreditBalance: 0, paymentTermsDays: 0 };
+  customerDebts.page.mockResolvedValue({ rows: [customer], nextCursor: null });
+  customerDebts.account.mockResolvedValue({ customer, movements: [], storeCreditMovements: [], orders: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(<MemoryRouter initialEntries={["/customer-debts?customer=a"]}>
+    <QueryClientProvider client={client}><i18n.I18nProvider><CustomerDebtsPage /></i18n.I18nProvider></QueryClientProvider>
+  </MemoryRouter>);
+
+  await screen.findByRole("heading", { name: customer.name });
+  const back = screen.getByRole("button", { name: dictionaries[locale]["ledger.previous"] });
+  expect(back).toHaveFocus();
+  fireEvent.click(back);
+  const search = screen.getByRole("searchbox", { name: dictionaries[locale]["debts.search"] });
+  expect(search).toHaveFocus();
+
+  const row = await screen.findByRole("button", { name: /رنا/ });
+  fireEvent.click(row);
+  expect(back).toHaveFocus();
+  fireEvent.click(back);
+  expect(row).toHaveFocus();
+});

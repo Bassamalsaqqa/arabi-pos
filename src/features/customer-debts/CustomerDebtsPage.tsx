@@ -34,13 +34,15 @@ export default function CustomerDebtsPage() {
   const [includeArchived, setIncludeArchived] = useState(false);
   const [selectedId, select] = useRecordParam("customer");
   const back = useRef<HTMLButtonElement>(null);
-  const lastCustomer = useRef<HTMLButtonElement | null>(null);
+  const returnTarget = useRef<HTMLButtonElement | HTMLInputElement | null>(null);
   useEffect(() => {
-    // The list disappears on phones. Keep keyboard navigation on the active view.
-    if (selectedId) back.current?.focus();
-    else if (lastCustomer.current) {
-      (lastCustomer.current.isConnected ? lastCustomer.current : searchInput.current)?.focus();
-      lastCustomer.current = null;
+    if (selectedId) {
+      // A report can open an account without a customer row to return to.
+      returnTarget.current ??= searchInput.current;
+      back.current?.focus();
+    } else if (returnTarget.current) {
+      (returnTarget.current.isConnected ? returnTarget.current : searchInput.current)?.focus();
+      returnTarget.current = null;
     }
   }, [selectedId]);
   const [editing, setEditing] = useState<Customer | null>();
@@ -117,7 +119,7 @@ export default function CustomerDebtsPage() {
             <div className="divide-y lg:max-h-[60dvh] lg:overflow-y-auto">
               {list.data?.pages.flatMap(page => page.rows).map(customer => (
                 <button key={customer.id} aria-pressed={selectedId === customer.id} onClick={event => {
-                  lastCustomer.current = event.currentTarget;
+                  returnTarget.current = event.currentTarget;
                   select(customer.id);
                 }} className="flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 p-3 text-start [overflow-wrap:anywhere] hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:bg-primary-soft">
                   <span className="min-w-0 flex-1 basis-28">

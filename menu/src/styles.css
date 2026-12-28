@@ -61,7 +61,8 @@ img { object-fit: cover; border-radius: 12px; flex: none; }
 .modes { gap: 0; padding: 3px; flex-wrap: wrap; }
 .modes button { flex: 1 1 5rem; padding-inline: .4rem; font-size: 1rem; }
 .modes [aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }
-.search { padding-inline: 1rem .25rem; border-color: color-mix(in srgb, var(--ink) 48%, var(--surface)); }
+.search { padding-inline-end: .25rem; border-color: color-mix(in srgb, var(--ink) 48%, var(--surface)); }
+.search label { display: flex; align-items: center; gap: .625rem; flex: 1; min-width: 0; padding-inline-start: 1rem; cursor: text; }
 .search:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
 .search input { flex: 1; width: 100%; min-width: 0; min-height: 50px; }
 .search input::-webkit-search-cancel-button { display: none; }
