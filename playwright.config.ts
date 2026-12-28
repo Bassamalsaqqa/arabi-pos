@@ -26,7 +26,8 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
-        channel: process.env.CI ? undefined : "chrome",
+        // On GitHub's Ubuntu runners, installed Chrome has an AppArmor profile for sandboxing.
+        channel: process.env.CI && process.env.GITHUB_ACTIONS !== "true" ? undefined : "chrome",
         launchOptions: { chromiumSandbox: true },
       },
     },

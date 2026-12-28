@@ -75,6 +75,18 @@ jobs:
       - *php
       - run: npm ci
       - *composer
-      - run: npx playwright install --with-deps chromium webkit
+      - name: Check the runner's sandboxed Chrome before running the suite
+        run: |
+          node --input-type=module <<'JS'
+          import { chromium } from '@playwright/test';
+          import config from './playwright.config.ts';
+          const { channel, launchOptions } = config.projects.find(p => p.name === 'chromium').use;
+          if (channel !== 'chrome' || launchOptions?.chromiumSandbox !== true)
+            throw new Error('GitHub Actions requires sandboxed Chrome.');
+          const browser = await chromium.launch({ ...launchOptions, channel });
+          console.log('Chrome', browser.version());
+          await browser.close();
+          JS
+      - run: npx playwright install --with-deps webkit
       - name: Test production POS and menu builds against isolated Laravel
         run: bash scripts/ci-gate.sh e2e
