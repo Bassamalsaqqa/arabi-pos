@@ -157,12 +157,8 @@ test("a duplicate of the unpaid ticket restores the later card payment before ac
   await expect(duplicate.getByTestId("ticket-lines")).toContainText("2.00");
   await expect(duplicate.locator(".till-amounts > div > bdi").first()).toContainText("5.00");
   expect(await journal()).toMatchObject({ commandId: original, payments: [card] });
-  await duplicate.locator("#cash-received").fill("5");
-  const sale = duplicate.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/orders"));
-  await duplicate.locator(".pos-action-primary").click();
-  const response = await sale;
-  expect(response.status()).toBe(201);
-  expect((await response.json()).data).toMatchObject({ total: 7, payments: [card, { method: "cash", amount: 5 }] });
+  const order = await takeCash(duplicate, 5);
+  expect(order.data).toMatchObject({ total: 7, payments: [card, { method: "cash", amount: 5 }] });
   await expect(duplicate.locator("[data-receipt]")).toContainText("CARD-TWO");
 });
 
@@ -176,25 +172,60 @@ test("a duplicate cannot sell the original basket again after recording a card c
   expect(await journal()).toMatchObject({ commandId: applied, payments: [card] });
   await duplicate.goto("/pos");
   await expect(duplicate.getByRole("button", { name: /^Sesame/ })).toBeVisible();
-  const order = await sellAndCheckStock(page, request, headers, product.id, 7, [2], 5);
+  const { data: order } = await takeCash(page, 5);
   await expect(page.locator("[data-receipt]")).toContainText("CARD-TWO");
-  await expect(duplicate.locator(".till-lines article")).toHaveCount(0);
+  expect(order).toMatchObject({ total: 7, payments: [card, { method: "cash", amount: 5 }] });
+
+  // If the stale tab offers checkout, exercise it against the disposable shop to detect a second posting.
+  const lines = duplicate.locator(".till-lines article");
+  const cash = duplicate.locator("#cash-received");
+  if (await lines.count() && await cash.isEnabled()) {
+    await cash.fill("7");
+    const submit = duplicate.locator(".pos-action-primary");
+    if (await submit.isEnabled()) {
+      const response = duplicate.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/orders"));
+      await submit.click();
+      expect.soft((await response).ok()).toBeFalsy();
+    }
+  }
+  const audit = async (orderIds: string[], expectedCash: number) => {
+    const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
+    expect.soft((await stats.json()).data).toMatchObject({ orders: orderIds.length, totalSales: 7 * orderIds.length, expectedCash });
+    const history = await request.get(base + "/products/" + product.id + "/stock-movements", { headers });
+    const movements: StockMovement[] = (await history.json()).data;
+    expect(movements.filter(m => m.reason === "sale").reverse()).toMatchObject(orderIds.map((referenceId, index) => ({
+      referenceId, delta: -1, balanceAfter: 2 - index,
+    })));
+  };
+  await audit([order.id], 5);
+  await expect(lines).toHaveCount(0);
   await duplicate.reload();
-  await expect(duplicate.getByRole("button", { name: /^Sesame/ })).toBeVisible();
-  await expect(duplicate.locator(".till-lines article")).toHaveCount(0);
-  const stats = await request.get(base + "/cash-sessions/" + drawer.id + "/stats", { headers });
-  expect((await stats.json()).data).toMatchObject({ orders: 1, totalSales: 7 });
-  expect(order.payments).toMatchObject([card, { method: "cash", amount: 5 }]);
+  const productButton = duplicate.getByRole("button", { name: /^Sesame/ });
+  await expect(productButton).toBeVisible();
+  await expect(lines).toHaveCount(0);
+
+  // The next customer really does buy the same item for cash.
+  await productButton.click();
+  await expect(lines).toHaveCount(1);
+  const { data: next } = await takeCash(duplicate, 7);
+  expect(next.id).not.toBe(order.id);
+  expect(next).toMatchObject({ total: 7, payments: [{ method: "cash", amount: 7 }] });
+  await expect(duplicate.locator("[data-receipt]")).toContainText("7.00");
+  await audit([order.id, next.id], 12);
 });
 
-async function sellAndCheckStock(page: Page, request: APIRequestContext, headers: Record<string, string>,
-  productId: string, total: number, balances: number[], cash = total) {
+async function takeCash(page: Page, cash: number) {
   await page.locator("#cash-received").fill(cash.toFixed(2));
   const sale = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/orders"));
   await page.locator(".pos-action-primary").click();
   const response = await sale;
   expect(response.status()).toBe(201);
-  const { data: order, stock } = await response.json();
+  return response.json();
+}
+
+async function sellAndCheckStock(page: Page, request: APIRequestContext, headers: Record<string, string>,
+  productId: string, total: number, balances: number[]) {
+  const { data: order, stock } = await takeCash(page, total);
   expect(order.total).toBe(total);
   expect(stock).toMatchObject([{ productId, stockQty: balances.at(-1) }]);
   const receiptTotal = page.locator("[data-receipt] dl > div").filter({ has: page.getByText(/^(Total|الإجمالي)$/) });
