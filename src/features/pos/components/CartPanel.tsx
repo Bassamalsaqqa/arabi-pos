@@ -232,7 +232,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           {cashAction === "return" &&
             <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
           {!busy && (cashReturn.canCorrectEntry || checkEntry || cashReturn.failedCorrection !== undefined) ?
-            <CashCorrection key={cart.commandId} legacy={checkEntry} failedAmount={cashReturn.failedCorrection} canRetry={cashReturn.canRetry}
+            <CashCorrection key={cashReturn.claim ?? cart.commandId} legacy={checkEntry} failedAmount={cashReturn.failedCorrection} canRetry={cashReturn.canRetry}
               storageFailed={cart.storageFailed || cashReturn.failed} onResolve={cashReturn.correctEntry} />
           : !disabledMethod && cart.remainingDue > 0 && <div className="till-notes">
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
@@ -302,7 +302,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           </form>
         </DialogContent>
       </Dialog>}
-      <AlertDialog open={cashAction === "confirm" && !busy}>
+      <AlertDialog key={cashReturn.claim} open={cashAction === "confirm" && !busy}>
         <AlertDialogContent onEscapeKeyDown={event => event.preventDefault()} onOpenAutoFocus={event => {
           event.preventDefault();
           returnTitle.current?.focus();

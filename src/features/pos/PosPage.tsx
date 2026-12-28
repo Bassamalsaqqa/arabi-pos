@@ -391,7 +391,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         </DialogContent>
       </Dialog>}
       {cart.otherPayment && !cart.stale && !needsRegister && <p role="status" className="p-2 text-center text-sm">{t("pos.finishOtherTab")}</p>}
-      {cart.stale && <div role="alert" className="flex items-center justify-center gap-3 p-2">
+      {(cart.stale || cashReturn.claimChanged) && <div role="alert" className="flex items-center justify-center gap-3 p-2">
         {t("pos.otherTab")} <Button onClick={() => window.location.reload()}>{t("pos.reload")}</Button>
       </div>}
       {(cart.storageFailed || hold.corrupt || cashReturn.failed) && <p role="alert">{t("pos.storageFailed")}</p>}

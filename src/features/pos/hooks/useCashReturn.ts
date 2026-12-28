@@ -1,6 +1,7 @@
-import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { canTakeTender, withCheckoutLock } from "@/services/tenderLock";
 import { acceptedCommand, cashReturnKey, deviceId, pendingKey } from "@/services/ticketStorage";
+import { createClientId } from "@/utils/runtime";
 import type { PosCart } from "./usePosCart";
 
 function subscribe(notify: () => void) {
@@ -16,7 +17,12 @@ function requireCurrentTicket(scope: string, commandId: string) {
   if (acceptedCommand(scope) !== commandId || !canTakeTender(scope, commandId)) throw new Error("Ticket changed");
 }
 
-const record = (cashText: string) => JSON.stringify([deviceId(), cashText]);
+function claimReturn(key: string, cashText: string) {
+  const value = JSON.stringify([deviceId(), cashText, createClientId()]);
+  localStorage.setItem(key, value);
+  if (localStorage.getItem(key) !== value) throw new Error("Cash return not saved");
+  return { key, value };
+}
 
 export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: boolean, needsReturn: boolean) {
   const { commandId, scope, cashText, priorCashText, paidCash, enabled } = cart;
@@ -30,11 +36,18 @@ export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: 
     try {
       const saved = localStorage.getItem(key);
       if (saved === null) return "clear";
-      return saved === record(cashText) ? "pending" : "failed";
+      // Two-field journals predate claim IDs. They still require confirmation.
+      const record: unknown = JSON.parse(saved);
+      if (!Array.isArray(record) || record[0] !== deviceId() || record[1] !== cashText) return "failed";
+      if (record.length !== 2 && (record.length !== 3 || typeof record[2] !== "string" || !record[2].trim())) return "failed";
+      // Subscribe to the whole claim. Two storage events can coalesce into one read.
+      return saved;
     } catch { return "failed"; }
   };
   const status = useSyncExternalStore(subscribe, read);
-  const [offer, setOffer] = useState<string>();
+  const claim = status === "clear" || status === "failed" ? undefined : status;
+  const [offer, setOffer] = useState<ReturnType<typeof claimReturn>>();
+  const deciding = useRef(false);
   const [failure, setFailure] = useState<string>();
   const failed = status === "failed" || failure === key;
 
@@ -50,52 +63,64 @@ export function useCashReturn(cashierScope: string, cart: PosCart, unavailable: 
         window.dispatchEvent(new Event("pos:payment-access"));
         return;
       }
-      const value = record(cashText);
-      localStorage.setItem(key, value);
-      if (localStorage.getItem(key) !== value) throw new Error("Cash return not saved");
-      setOffer(key);
+      setOffer(claimReturn(key, cashText));
     }).catch(() => { if (active) setFailure(key); });
     return () => { active = false; };
   }, [cashText, commandId, failed, key, required, scope, status]);
 
-  const decide = (choice: "held" | "clear", correctedAmount = "") => {
-    if (cart.failedCash && choice === "held") return;
-    try {
-      requireCurrentTicket(scope, commandId);
-      if (read() !== "pending") throw new Error("Cash return changed");
-      if (choice === "clear") {
-        // Keep the journal for the original command if the replacement fails.
-        if (!cart.resolveCash(correctedAmount, "return")) return;
-      }
-      localStorage.removeItem(key);
-      setOffer(undefined);
-      setFailure(undefined);
-      window.dispatchEvent(new Event("pos:payment-access"));
-    } catch { setFailure(key); }
-  };
-
-  const pending = status === "pending";
+  const pending = claim !== undefined;
+  const ownsOffer = offer?.key === key && offer.value === claim;
   const retry = cart.failedCash;
-  const failedCorrection = !paidCash && retry && retry.kind !== "entry" ? retry.cashText : undefined;
-  const canRetry = !!retry && !unavailable && !failed && !cart.stale && !cart.otherPayment && pending === (retry.kind === "return");
+  const claimChanged = retry?.kind === "return" && status !== "failed" && retry.claim !== claim;
+  const failedCorrection = !claimChanged && !paidCash && retry && retry.kind !== "entry" ? retry.cashText : undefined;
+  const canRetry = !!retry && !unavailable && !failed && !cart.stale && !cart.otherPayment && retry.claim === claim;
   const canCorrectEntry = !paidCash && !failed && !pending && (failedCorrection !== undefined
     ? canRetry : !waiting && (!!priorCashText || (!!cashText && needsCorrection)));
-  const action = !paidCash && !pending && !failed ? "normal"
+  const action = claimChanged ? "wait"
+    : !paidCash && !pending && !failed ? "normal"
     : cart.stale || cart.otherPayment ? "wait"
     : pending && !paidCash ? "check"
-    : pending && offer !== key ? "confirm"
+    : pending && !ownsOffer ? "confirm"
     : waiting || failed || (required && !pending) ? "wait"
     : required ? "return"
     : pending ? "confirm" : "normal";
+
+  const decide = async (choice: "held" | "clear", correctedAmount = "") => {
+    if (!claim || deciding.current || (action !== "check" && action !== "confirm")
+      || (choice === "held" && (!paidCash || retry))) return;
+    deciding.current = true;
+    try {
+      await withCheckoutLock(scope, () => {
+        // The cashier confirmed this exact claim, even if the device, amount and
+        // ticket are unchanged and the peer's storage event has not arrived yet.
+        if (read() !== claim) {
+          window.dispatchEvent(new Event("pos:payment-access"));
+          return;
+        }
+        requireCurrentTicket(scope, commandId);
+        if (choice === "held" && required) {
+          // Transfer the offer without opening a gap for a checkout or another offer.
+          setOffer(claimReturn(key, cashText));
+        } else {
+          if (choice === "clear" && !cart.resolveCash(correctedAmount, claim)) return;
+          localStorage.removeItem(key);
+          setOffer(undefined);
+        }
+        setFailure(undefined);
+        window.dispatchEvent(new Event("pos:payment-access"));
+      });
+    } catch { setFailure(key); }
+    finally { deciding.current = false; }
+  };
   return {
-    action, canCorrectEntry, failedCorrection, canRetry, disabledMethod, failed, blocked: required || pending || failed || !!retry,
+    action, claim, claimChanged, canCorrectEntry, failedCorrection, canRetry, disabledMethod, failed, blocked: required || pending || failed || !!retry,
     retryEntry: () => {
       if (canRetry && read() === "clear") cart.retryCashEdit();
     },
     correctEntry: (amount: string) => {
       if (retry && !canRetry) return;
-      if (action === "check") decide("clear", amount);
-      else if (canCorrectEntry && read() === "clear") cart.resolveCash(amount, "correction");
+      if (action === "check") void decide("clear", amount);
+      else if (canCorrectEntry && read() === "clear") cart.resolveCash(amount);
     },
     show: () => setOffer(undefined),
     decide,

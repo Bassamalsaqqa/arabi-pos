@@ -245,8 +245,8 @@ it.each([["en", "0.00"], ["en", ""], ["ar", ""]] as const)("checks a legacy %s c
   expect(container.querySelector(".pos-action-primary")).toBeDisabled();
   expect(localStorage.getItem(key)).toBe(marker);
   fireEvent.click(within(dialog).getByText(locale === "ar" ? "ما استلمت نقد" : "No cash taken"));
+  await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
   expect(loadDraft(scope)?.cashText).toBe("");
-  expect(localStorage.getItem(key)).toBeNull();
   expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
   expect(api.orders.checkout).not.toHaveBeenCalled();
 });
@@ -463,11 +463,11 @@ it.each(["en", "ar"] as const)("requires an explicit decision in %s after reload
   if (kept) {
     vi.spyOn(Storage.prototype, "removeItem").mockImplementationOnce(() => { throw new Error("blocked"); });
     fireEvent.click(decision);
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(labels["pos.storageFailed"]);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(labels["pos.storageFailed"]);
     expect(complete).toBeDisabled();
   }
   fireEvent.click(decision);
-  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(loadDraft(scope)?.cashText).toBe(kept ? "10.00" : "");
   cleanup();
   const next = openTill(locale);
@@ -506,12 +506,12 @@ it.each(["confirm", "retry save", "cash still held"])("keeps a cash return open 
   if (action === "retry save") {
     vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
     fireEvent.click(decision);
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(dictionaries.en["pos.storageFailed"]);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(dictionaries.en["pos.storageFailed"]);
     expect(loadDraft(scope)?.cashText).toBe("10.00");
     expect(complete).toBeDisabled();
   }
   fireEvent.click(decision);
-  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   if (action !== "cash still held") {
     expect(localStorage.getItem(acceptedKey(scope))).toBeNull();
     expect(loadDraft(scope)?.cashText).toBe("");
@@ -704,7 +704,7 @@ it.each(["en", "ar"] as const)("only offers the confirmed %s correction when cas
   expect(loadDraft(scope)?.priorCashText).toBeUndefined();
   fireEvent.click(screen.getByText(labels["pos.clearTender"]));
   fireEvent.click(screen.getByText(labels["pos.returnedTender"]));
-  expect(loadDraft(scope)?.cashText).toBe("");
+  await waitFor(() => expect(loadDraft(scope)?.cashText).toBe(""));
   expect(unsettledTicket(scope)).toBe(false);
   expect(api.orders.checkout).not.toHaveBeenCalled();
 });
@@ -793,6 +793,7 @@ it.each([
     expect(remove).toBeDisabled();
     fireEvent.click(screen.getByText(labels["pos.clearTender"]));
     fireEvent.click(screen.getByText(labels["pos.returnedTender"]));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   }
   expectNoCashReturn(locale);
   expect(unsettledTicket(scope)).toBe(false);

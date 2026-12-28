@@ -222,6 +222,53 @@ for (const locale of ["ar", "en"] as const) {
     });
   }
 
+  test(`a peer takes over a handback before storage events reach the first till · ${locale}`, async ({ request, page, context }) => {
+    const { session, product, post, stats } = await prepare(request, page);
+    if (ar) await page.getByRole("button", { name: "العربية", exact: true }).click();
+    await page.locator("#cash-received").fill("10.00");
+    await post(`/products/${product.id}/stock-movements`, { delta: -1, reason: "damage" });
+    await page.reload();
+    const instruction = ar ? "أعد المبلغ كاملًا" : "Return the full amount";
+    await expect(page.locator(".till-amounts")).toContainText(instruction);
+    const original = await cashRecords(page);
+    const peer = await context.newPage();
+    await peer.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
+    await visit(peer, session.token, "/pos", locale);
+    const dialog = peer.getByRole("alertdialog");
+    await expect(dialog).toContainText("10.00");
+    await page.evaluate(() => {
+      const queued: StorageEvent[] = [];
+      const delay = (event: StorageEvent) => {
+        if (!event.key?.includes(".cash-return.")) return;
+        queued.push(event);
+        event.stopImmediatePropagation();
+      };
+      window.addEventListener("storage", delay, true);
+      window.addEventListener("test:resume-handback", () => {
+        window.removeEventListener("storage", delay, true);
+        for (const event of queued) window.dispatchEvent(event);
+      }, { once: true });
+    });
+    await dialog.getByRole("button", { name: ar ? "النقد لسه معي" : "I still have the cash" }).click();
+    await expect(peer.locator(".till-amounts")).toContainText(instruction);
+    const replacement = await cashRecords(peer);
+    expect(replacement).toHaveLength(2);
+    expect(replacement).not.toEqual(original);
+    await page.evaluate(() => window.dispatchEvent(new Event("test:resume-handback")));
+    await expect(page.getByRole("alertdialog")).toContainText("10.00");
+    await expect(page.locator(".till-amounts")).not.toContainText(instruction);
+    await expect(peer.locator(".till-amounts")).toContainText(instruction);
+    await peer.reload();
+    await expect(dialog).toContainText("10.00");
+    expect(await cashRecords(peer)).toEqual(replacement);
+    await dialog.getByRole("button", { name: ar ? "أعدتُ النقد" : "Cash returned" }).click();
+    await expect(peer.locator("#cash-received")).toHaveValue("");
+    await expect(page.locator(".till-amounts")).not.toContainText(instruction);
+    expect(await cashRecords(page)).toEqual([]);
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+    await peer.close();
+  });
+
   test(`one cent survives a stock correction and a reload during handback · ${locale}`, async ({ request, page }) => {
     const { product, post, stats } = await prepare(request, page);
     if (ar) await page.getByRole("button", { name: "العربية", exact: true }).click();

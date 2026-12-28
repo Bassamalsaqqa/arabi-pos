@@ -66,7 +66,7 @@ function duplicateAtCheckpoint() {
   return { original, peer, command, journal };
 }
 
-it.each([false, true])("restores a duplicate from the card checkpoint after terminal release (blank return %s)", marked => {
+it.each([false, true])("restores a duplicate from the card checkpoint after terminal release (blank return %s)", async marked => {
   const { command, journal } = duplicateAtCheckpoint();
   const key = cashReturnKey(counter, command);
   if (marked) localStorage.setItem(key, JSON.stringify([deviceId(), ""]));
@@ -77,7 +77,7 @@ it.each([false, true])("restores a duplicate from the card checkpoint after term
   expect(result.current.cart.remainingDue).toBe(5);
   if (marked) {
     expect(result.current.handback.action).toBe("check");
-    act(() => result.current.handback.decide("clear"));
+    await act(async () => { await result.current.handback.decide("clear"); });
     expect(localStorage.getItem(key)).toBeNull();
     expect(loadDraft(counter)?.payments).toEqual([card]);
   }
@@ -585,4 +585,103 @@ it("rechecks the ticket and pending sale before retrying an unsaved cash decisio
   expect(localStorage.getItem(acceptedKey(counter))).toBe(accepted);
   expect(pendingCheckout(counter)).toEqual(command);
   expect(loadDraft(counter)?.cashText).toBe("15.00");
+});
+
+function openHandback() {
+  const client = new QueryClient();
+  return renderHook(() => {
+    const cart = usePosCart(counter, "drawer", { cashEnabled: true, cardEnabled: false, debtEnabled: false, storeCreditEnabled: false });
+    return useCashReturn(counter, cart, false, true);
+  }, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+}
+
+it("retires an offer when a peer reclaims the same handback before either storage event arrives", async () => {
+  saveDraft(counter, draft);
+  const key = cashReturnKey(counter, draft.commandId);
+  const first = openHandback();
+  await waitFor(() => expect(first.result.current.action).toBe("return"));
+  const original = localStorage.getItem(key)!;
+  const peer = openHandback();
+  expect(peer.result.current.action).toBe("confirm");
+  const staleConfirm = peer.result.current.decide;
+  // A real tab does not receive another tab's same-window notification.
+  const dispatch = window.dispatchEvent.bind(window);
+  const isolated = vi.spyOn(window, "dispatchEvent").mockImplementation(event =>
+    event.type === "pos:payment-access" ? true : dispatch(event));
+  try {
+    await act(async () => { await peer.result.current.decide("held"); });
+    peer.rerender();
+    await waitFor(() => expect(peer.result.current.action).toBe("return"));
+  } finally { isolated.mockRestore(); }
+  const replacement = localStorage.getItem(key)!;
+  expect.soft(replacement).not.toBe(original);
+  // Both queued events describe the same key. The current value wins, even for a late removal.
+  act(() => window.dispatchEvent(new StorageEvent("storage", { key, oldValue: original, newValue: null })));
+  act(() => window.dispatchEvent(new StorageEvent("storage", { key, newValue: replacement })));
+  expect.soft(first.result.current.action).toBe("confirm");
+  expect(peer.result.current.action).toBe("return");
+  await act(async () => { await staleConfirm("clear"); });
+  expect(localStorage.getItem(key)).toBe(replacement);
+  expect(loadDraft(counter)?.cashText).toBe("10");
+  act(() => peer.result.current.show());
+  await act(async () => { await peer.result.current.decide("clear"); });
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(loadDraft(counter)?.cashText).toBe("");
+});
+
+it.each(["held", "clear"] as const)("rejects a stale legacy confirmation (%s) after the peer replaces its claim", async choice => {
+  saveDraft(counter, draft);
+  const key = cashReturnKey(counter, draft.commandId);
+  localStorage.setItem(key, JSON.stringify([deviceId(), draft.cashText]));
+  const owner = openHandback();
+  expect(owner.result.current.action).toBe("confirm");
+  const stale = owner.result.current.decide;
+  const peer = openHandback();
+  await act(async () => { await peer.result.current.decide("held"); });
+  await waitFor(() => expect(localStorage.getItem(key)).not.toBeNull());
+  const replacement = localStorage.getItem(key);
+  await act(async () => { await stale(choice); });
+  expect(localStorage.getItem(key)).toBe(replacement);
+  expect(loadDraft(counter)?.cashText).toBe("10");
+  const recovered = openHandback();
+  expect(recovered.result.current.action).toBe("confirm");
+  await act(async () => { await recovered.result.current.decide("clear"); });
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(loadDraft(counter)?.cashText).toBe("");
+});
+
+it("will not retry a failed handback against a new claim for the same ticket and amount", async () => {
+  saveDraft(counter, draft);
+  const key = cashReturnKey(counter, draft.commandId);
+  const owner = openHandback();
+  await waitFor(() => expect(owner.result.current.action).toBe("return"));
+  const original = localStorage.getItem(key)!;
+  act(() => owner.result.current.show());
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
+  await act(async () => { await owner.result.current.decide("clear"); });
+  write.mockRestore();
+  expect(owner.result.current.canRetry).toBe(true);
+  const failed = owner.result.current.decide;
+  const peer = openHandback();
+  await act(async () => { await peer.result.current.decide("held"); });
+  const replacement = localStorage.getItem(key)!;
+  expect(replacement).not.toBe(original);
+  expect(owner.result.current.claimChanged).toBe(true);
+  expect(owner.result.current.action).toBe("wait");
+  expect(owner.result.current.canRetry).toBe(false);
+  await act(async () => { await failed("clear"); });
+  expect(localStorage.getItem(key)).toBe(replacement);
+  expect(loadDraft(counter)?.cashText).toBe("10");
+});
+
+it.each(["", "   ", null, 42])("keeps a malformed handback claim %j locked for review", id => {
+  saveDraft(counter, draft);
+  const key = cashReturnKey(counter, draft.commandId);
+  const marker = JSON.stringify([deviceId(), draft.cashText, id]);
+  localStorage.setItem(key, marker);
+  const till = openHandback();
+  expect(till.result.current.failed).toBe(true);
+  expect(till.result.current.action).toBe("wait");
+  expect(till.result.current.canProceed()).toBe(false);
+  expect(localStorage.getItem(key)).toBe(marker);
 });

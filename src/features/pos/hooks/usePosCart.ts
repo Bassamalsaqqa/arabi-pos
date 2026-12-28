@@ -14,7 +14,7 @@ import {
 } from "../utils/cart";
 import type { CartLine, PendingPayment, PosCartSnapshot } from "../types";
 
-type CashWrite = { kind: "entry" | "correction" | "return"; cashText: string; priorCashText?: string };
+type CashWrite = { kind: "entry" | "correction" | "return"; claim?: string; cashText: string; priorCashText?: string };
 
 function watchTender(notify: () => void) {
   window.addEventListener("storage", notify);
@@ -236,11 +236,12 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
   };
   // Keep the exact attempted write separate from the journal until storage accepts it.
   // In particular, an empty correction means "no cash taken", not an unfinished edit.
-  const writeCash = ({ kind, cashText, priorCashText }: CashWrite) => {
+  const writeCash = (attempt: CashWrite) => {
+    const { cashText, priorCashText } = attempt;
     const result = persistPayment({ cashText, priorCashText });
     if (result === "storage") {
       setStorageFailed(true);
-      setFailedEdit({ commandId: draft.commandId, kind, cashText, priorCashText });
+      setFailedEdit({ ...attempt, commandId: draft.commandId });
     }
     if (result === true && failedCash) setFailedEdit(undefined);
     return result === true;
@@ -275,9 +276,10 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
       writeCash({ kind: "entry", cashText: next, priorCashText: readMoney(next) ? undefined : priorCashText ?? (paidCash ? cashText : undefined) });
     },
     // Explicit reconciliation can record money already held even when new cash is disabled.
-    resolveCash: (amount: string, kind: "correction" | "return") => {
-      if (failedCash && (failedCash.kind !== kind || failedCash.cashText !== amount)) return false;
-      return canEdit(true) && (amount === "" || !!readMoney(amount)) && writeCash({ kind, cashText: amount });
+    resolveCash: (amount: string, claim?: string) => {
+      const kind = claim ? "return" : "correction";
+      if (failedCash && (failedCash.kind !== kind || failedCash.cashText !== amount || failedCash.claim !== claim)) return false;
+      return canEdit(true) && (amount === "" || !!readMoney(amount)) && writeCash({ kind, claim, cashText: amount });
     },
     setCustomerId: (id?: string) => {
       if (!paymentCustomer && !paidCash && !locked) mutate(() => ({ customerId: id }));
