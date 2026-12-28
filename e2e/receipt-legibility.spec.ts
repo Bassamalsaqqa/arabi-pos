@@ -81,6 +81,8 @@ for (const locale of ["ar", "en"] as const) {
       await page.setViewportSize({ width: 320, height: 568 });
       await page.addInitScript(() => { window.print = () => { document.body.dataset.printRequested = "yes"; }; });
       await visit(page, session.token, "/orders", locale);
+      // UTC and the API's Hebron business day can disagree around midnight.
+      await page.getByRole("button", { name: ar ? "كل الفترات" : "All dates", exact: true }).click();
       const dialog = page.getByRole("dialog");
       const paper = dialog.locator("[data-receipt]");
       const copy = ar ? "نسخة مكررة" : "Duplicate copy";
