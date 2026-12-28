@@ -1,40 +1,52 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { base } from "./shop";
 import { pause, prepare } from "./till";
+
+async function wedge(page: Page, code: string) {
+  await page.keyboard.press("F9");
+  await page.keyboard.type(code);
+  await page.keyboard.press("Enter");
+}
+
+async function duringLookup(page: Page, code: string, queued: () => Promise<void>) {
+  const pending = pause();
+  const lookup = "**/products/find-by-code?matches=1&code=" + code;
+  await page.route(lookup, async route => {
+    await pending.gate;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    const started = page.waitForRequest(lookup);
+    const search = page.locator(".till-products [data-barcode]");
+    await search.fill(code);
+    await search.press("Enter");
+    await started;
+    await expect(page.locator("#cash-received")).toBeDisabled();
+    await queued();
+  } finally {
+    pending.release();
+  }
+}
+
+function tea(name: string, barcode: string, categoryId: string, modifierGroupIds: string[] = []) {
+  return { name, barcode, price: 2, cost: 1, unit: "piece", productType: "retail_item",
+    modifierGroupIds, active: true, trackStock: true, stockQty: 10, lowStockThreshold: 1, categoryId };
+}
 
 test("a delayed miss preserves newer search text and focus through twenty queued scans", async ({ page, request }) => {
   const { post, product, stats } = await prepare(request, page);
   const items = [["Black tea", "000017"], ["Green tea", "000023"]] as const;
-  for (const [name, barcode] of items) {
-    await post("/products", { name, barcode, price: 2, cost: 1, unit: "piece", productType: "retail_item",
-      modifierGroupIds: [], active: true, trackStock: true, stockQty: 10, lowStockThreshold: 1, categoryId: product.categoryId });
-  }
+  for (const [name, barcode] of items) await post("/products", tea(name, barcode, product.categoryId));
   await page.reload();
   await expect(page.getByRole("button", { name: /^Green tea/ })).toBeEnabled();
   const search = page.locator(".till-products [data-barcode]");
   const cash = page.locator("#cash-received");
-  const pending = pause();
-  const lookup = "**/products/find-by-code?matches=1&code=000099";
-  await page.route(lookup, async route => {
-    await pending.gate;
-    await route.continue();
-  });
-  try {
-    const started = page.waitForRequest(lookup);
-    await search.fill("000099");
-    await search.press("Enter");
-    await started;
-    await expect(cash).toBeDisabled();
-    for (let i = 0; i < 20; i++) {
-      await page.keyboard.press("F9");
-      await page.keyboard.type(items[i % 2][1]);
-      await page.keyboard.press("Enter");
-    }
+  await duringLookup(page, "000099", async () => {
+    for (let i = 0; i < 20; i++) await wedge(page, items[i % 2][1]);
     await page.keyboard.type("Still");
     await expect(search).toHaveValue("Still");
     await expect(page.locator(".till-lines article")).toHaveCount(1);
-  } finally {
-    pending.release();
-  }
+  });
   await expect(page.getByText("No product found for that barcode/code", { exact: true })).toBeVisible();
   await expect(cash).toBeEnabled();
   await expect(search).toBeFocused();
@@ -52,6 +64,56 @@ test("a delayed miss preserves newer search text and focus through twenty queued
   expect(saved).toMatchObject([{ quantity: 1 }, ...items.map(([, code]) => ({ quantity: 10, scannedCodes: [code] }))]);
   expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
 });
+
+for (const change of ["price", "barcode owner"] as const) {
+  test(`a queued scan rechecks ${change} without losing focus or the following item`, async ({ page, request }) => {
+    const { post, headers, product, stats } = await prepare(request, page);
+    const category = product.categoryId;
+    const black = await post("/products", tea("Black tea", "000017", category));
+    await post("/products", tea("Green tea", "000023", category));
+    const milk = await post("/modifier-groups", { name: "Milk", selectionType: "single", required: true,
+      minSelect: 1, maxSelect: 1, options: [{ name: "Oat milk", priceDelta: 0.25 }] });
+    await page.reload();
+    await expect(page.getByRole("button", { name: /^Black tea/ })).toBeEnabled();
+    // Looking up a new item refreshes the real catalogue while its options keep the queue open.
+    await post("/products", tea("Milk tea", "000029", category, [milk.id]));
+    await duringLookup(page, "000029", async () => {
+      await wedge(page, black.barcode);
+      await wedge(page, "000023");
+      const data = change === "price" ? { price: 4 } : { barcode: "000019" };
+      const updated = await request.patch(base + "/products/" + black.id, { headers, data });
+      expect(updated.ok(), await updated.text()).toBeTruthy();
+      if (change === "barcode owner") await post("/products", tea("Mint tea", black.barcode, category));
+    });
+    const dialog = page.getByRole("dialog");
+    const lines = page.locator(".till-lines article");
+    const search = page.locator(".till-products [data-barcode]");
+    await expect(dialog).toContainText("Oat milk");
+    await expect(page.locator(".till-grid")).toContainText("Milk tea");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    if (change === "price") {
+      await expect(dialog).toContainText("Price changed");
+      await expect(lines).toHaveCount(1);
+      const accept = dialog.getByRole("button", { name: /Black tea/ });
+      await expect(accept).toContainText("4.00");
+      await accept.click();
+      await expect(lines).toContainText(["Still water", "Black tea", "Green tea"]);
+      await expect(page.locator(".till-amounts")).toContainText("9.00");
+    } else {
+      await expect(page.getByText(/The item for code 000017 changed/)).toBeVisible();
+      await expect(lines).toHaveCount(2);
+      await expect(lines).toContainText(["Still water", "Green tea"]);
+      await expect(search).toBeFocused();
+      await wedge(page, black.barcode);
+      await expect(lines).toContainText(["Still water", "Green tea", "Mint tea"]);
+      await expect(page.locator(".till-amounts")).toContainText("7.00");
+    }
+    await expect(lines).toHaveCount(3);
+    await expect(search).toBeFocused();
+    await expect(page.locator("#cash-received")).toBeEnabled();
+    expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  });
+}
 
 test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({ page, request }) => {
   const { stats } = await prepare(request, page);
