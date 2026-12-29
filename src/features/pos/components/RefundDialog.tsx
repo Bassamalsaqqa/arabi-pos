@@ -14,7 +14,7 @@ import { useMoney } from "@/hooks/useMoney";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { api } from "@/services/api";
 import type { CreateRefundInput } from "@/services/api/orders";
-import type { Order, RefundQuote, ReturnDisposition, ReturnMode, ReturnReasonCode } from "@/types";
+import { RETURN_DISPOSITIONS, type Order, type RefundQuote, type ReturnDisposition, type ReturnMode, type ReturnReasonCode } from "@/types";
 import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
 import { cents } from "../utils/cart";
 import { measuredRefundReview, receiptCustomer } from "../utils/receipt";
@@ -72,8 +72,12 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
     const remaining = (Math.round(item.quantity * 1000) - Math.round(already * 1000)) / 1000;
     const draft = drafts[item.id] ?? remainingQuantityDraft(item.unit, remaining);
     const quantity = draft.text ? readQuantityDraft(draft) : 0;
-    return { item, already, remaining, quantity, draft, invalid: quantity == null || !fitsReturnQuantity(quantity, item) || quantity > remaining };
-  }), [order, returned.data, drafts]);
+    // Legacy lines lack a snapshot. The server checks their original sale movements.
+    const options: readonly ReturnDisposition[] = item.stockTracked === false ? ["no_restock", "damaged", "waste"] : RETURN_DISPOSITIONS;
+    const disposition = options.find(value => value === dispositions[item.id]) ?? options[0];
+    return { item, already, remaining, quantity, draft, options, disposition,
+      invalid: quantity == null || !fitsReturnQuantity(quantity, item) || quantity > remaining };
+  }), [order, returned.data, drafts, dispositions]);
   const detail = useDebouncedValue(reason.trim());
   const needsCustomer = method === "store_credit" && !order.customerId;
   const account = useTicketCustomer(needsCustomer ? customerId : undefined);
@@ -81,8 +85,8 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   const input = useMemo<CreateRefundInput | null>(() => {
     if (receiptCheck || !sessionId || !cashierId || !returned.isSuccess || returned.fetchStatus !== "idle" || rows.some(row => row.invalid)
       || (mode === "exchange" && !replacement) || (needsCustomer && !customer)) return null;
-    const lines = rows.flatMap(({ item, quantity }) => quantity ? [{
-      orderItemId: item.id, quantity, disposition: dispositions[item.id] ?? "restock",
+    const lines = rows.flatMap(({ item, quantity, disposition }) => quantity ? [{
+      orderItemId: item.id, quantity, disposition,
     }] : []);
     return lines.length ? {
       originalOrderId: order.id, cashierId, cashSessionId: sessionId, lines,
@@ -90,7 +94,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
       customerId: order.customerId ?? (needsCustomer ? customer?.id : undefined),
       exchangeOrderId: mode === "exchange" ? replacement?.id : undefined,
     } : null;
-  }, [receiptCheck, sessionId, cashierId, returned.isSuccess, returned.fetchStatus, rows, method, mode, customer, needsCustomer, replacement, dispositions, order, detail, reasonCode]);
+  }, [receiptCheck, sessionId, cashierId, returned.isSuccess, returned.fetchStatus, rows, method, mode, customer, needsCustomer, replacement, order, detail, reasonCode]);
   const settled = useDebouncedValue(input, 120);
   const quote = useQuery({
     queryKey: ["orders", "refund-quote", order.storeId, settled],
@@ -135,7 +139,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
           {returned.isError ? <Button variant="outline" onClick={() => void returned.refetch()}>{t("orders.refundDialog.reload")}</Button>
             : returned.isPending ? <p role="status">{t("common.loading")}</p>
             : <div className="divide-y border-y">
-              {rows.map(({ item, already, remaining, quantity, draft, invalid }) => {
+              {rows.map(({ item, already, remaining, quantity, draft, invalid, options, disposition }) => {
                 const modifiers = item.modifiers.map(m => catalogName(m, locale)).join(" · ");
                 const discountReason = item.discount && t(`discount.reason.${item.discount.reasonCode}`);
                 const note = item.discount?.reasonCode === "other" ? item.discount.reasonNote : undefined;
@@ -176,11 +180,11 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                       onClick={() => set(quantityDraft(item.unit, remaining, draft.small))}>{t("orders.maxReturn")}</Button>
                     {!!quantity && <div className="min-w-0 space-y-1 max-sm:col-span-full">
                       <Label htmlFor={"disposition-" + item.id}>{t("orders.disposition")}</Label>
-                      <Select value={dispositions[item.id] ?? "restock"}
+                      <Select value={disposition}
                         onValueChange={value => setDispositions(old => ({ ...old, [item.id]: value as ReturnDisposition }))}>
                         <SelectTrigger id={"disposition-" + item.id} aria-label={t("orders.disposition") + " · " + name}
                           className="h-auto min-h-11 [&>span]:line-clamp-none"><SelectValue /></SelectTrigger>
-                        <SelectContent>{(["restock", "damaged", "waste", "no_restock"] as const).map(key =>
+                        <SelectContent>{options.map(key =>
                           <SelectItem key={key} value={key}>{t(`orders.return.disposition.${key}`)}</SelectItem>)}</SelectContent>
                       </Select>
                     </div>}
