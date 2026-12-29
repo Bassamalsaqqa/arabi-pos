@@ -814,8 +814,9 @@ it.each([
     expect(readDraft(localStorage.getItem(acceptedKey(scope)))).toMatchObject(protectedCash);
     expect(root.querySelector(".pos-action-primary")).toBeDisabled();
     expect(screen.queryByTestId("change-due")).toBeNull();
-    expect(screen.getByRole("button", { name: /Use .*\.00/ })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /Keep .*\.00/ })).toBeEnabled();
+    const choices = within(root).getByRole("group", { name: "How much cash did you receive?" });
+    expect(within(choices).getByRole("button", { name: /Use .*\.00/ })).toBeEnabled();
+    expect(within(choices).getByRole("button", { name: /Keep .*\.00/ })).toBeEnabled();
     expect(api.orders.checkout).not.toHaveBeenCalled();
   };
   check(container);
