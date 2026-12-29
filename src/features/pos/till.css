@@ -428,6 +428,7 @@
     grid-template-rows: auto;
     .till-ticket { overflow: visible; }
     .till-payment { min-height: 100cqh; align-content: space-evenly; }
+    .till-amounts { row-gap: 1px; }
     .till-amounts small { line-height: 1.15; }
     .till-amounts > div { flex-basis: 0; }
     .till-amounts > div + div { flex-grow: 1.2; }
@@ -440,7 +441,7 @@
     }
     label svg { display: none; }
     #cash-received {
-      min-height: max(48px, 1.65rem);
+      min-height: max(48px, 1.625rem);
       line-height: 1.15;
       padding: 0 6px;
       outline-offset: -3px;
