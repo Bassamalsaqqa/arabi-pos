@@ -127,10 +127,17 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     const observer = new ResizeObserver(fit);
     observer.observe(till);
     observer.observe(pay);
-    viewport?.addEventListener("resize", fit);
+    const fitKeyboard = () => {
+      fit();
+      const field = document.activeElement;
+      if (till.style.maxHeight && field?.id === "cash-received" && till.contains(field)) {
+        field.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    };
+    viewport?.addEventListener("resize", fitKeyboard);
     return () => {
       observer.disconnect();
-      viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("resize", fitKeyboard);
     };
   }, [restricted]);
   const cart = usePosCart(scope, session?.id, store?.settings?.payments);

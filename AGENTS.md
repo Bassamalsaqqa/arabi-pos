@@ -25,6 +25,10 @@ process is required. Mock mode remains demo/test-only and must be explicitly sel
 - Financial/inventory workflows must use database transactions and idempotency
   where retries could duplicate a write.
 - Do not commit secrets, tokens, production `.env` files, or customer data.
+- For process diagnostics, select only the PID, parent PID, executable name,
+  resource counters and elapsed time (for example, `ps -o pid,ppid,comm,nlwp,etime`).
+  Never capture full arguments or environments. Filter integration diagnostics
+  to known safe fields before output, including errors and tool results.
 
 ## Production Workflow
 

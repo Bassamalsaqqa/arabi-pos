@@ -43,6 +43,17 @@ async function setScale(page: Page, scale: number) {
   }, scale);
 }
 
+// Model a keyboard that covers the bottom of the layout without resizing it.
+// Playwright's touch emulation does not open the OS keyboard.
+async function keyboardInset(page: Page, pixels: number) {
+  await page.evaluate(inset => {
+    const view = window.visualViewport!;
+    if (inset) Object.defineProperty(view, "height", { configurable: true, value: innerHeight - inset });
+    else Reflect.deleteProperty(view, "height");
+    view.dispatchEvent(new Event("resize"));
+  }, pixels);
+}
+
 for (const locale of ["ar", "en"] as const) {
   test(`large till totals, discounts and change stay intact at enlarged text · ${locale}`, async ({ page, request, browserName }) => {
     test.setTimeout(60000);
@@ -173,7 +184,7 @@ test.describe("touch checkout", () => {
       }
     });
 
-    for (const [width, height] of [[320, 568], [600, 360], [640, 360]]) {
+    for (const [width, height] of [[320, 568], [568, 320], [600, 360], [640, 360]]) {
       test(`discounted sale by touch at 200% · ${locale} ${width}×${height}`, async ({ page, request, browserName }) => {
         const stats = await startTill(page, request, locale, 100);
         await page.locator(".till-grid button").first().tap();
@@ -210,12 +221,21 @@ test.describe("touch checkout", () => {
         await expect(page.getByTestId("change-due")).toContainText("10.00");
         await expect(finish).toBeEnabled();
         expect(await offsets()).toEqual(before);
-        await amounts.scrollIntoViewIfNeeded();
+        if (width === 568 || width === 320) {
+          await keyboardInset(page, width === 568 ? 150 : 230);
+          await expect(cash).toBeFocused();
+          await expect(cash).toBeInViewport({ ratio: 1 });
+          expect(await cash.evaluate(el => el.getBoundingClientRect().bottom <= window.visualViewport!.height)).toBe(true);
+          await keyboardInset(page, 0);
+          await expect(cash).toBeFocused();
+          expect(await offsets()).toEqual(before);
+        }
         await expect(amounts).toBeInViewport({ ratio: 1 });
         if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
           path: process.env.POS_EVIDENCE_DIR + "/sale-" + browserName + "-" + locale + "-" + width + ".png",
         });
-        const panel = (await page.locator(".till-ticket").boundingBox())!;
+        const ticket = page.locator(".pos-canvas");
+        const panel = (await ticket.boundingBox())!;
         // Swipe beside the focused number input. A drag on the input can select digits instead.
         const x = locale === "ar" ? panel.x + 22 : panel.x + panel.width - 22;
         const button = (await finish.boundingBox())!;
@@ -224,10 +244,9 @@ test.describe("touch checkout", () => {
             const touch = await page.context().newCDPSession(page);
             try {
               const point = (f: number) => [{ x, y: panel.y + panel.height * f }];
-              // A wrapped change caption can put Finish more than one swipe away.
-              const ticket = page.locator(".till-ticket");
+              // Portrait can wrap the change caption. Landscape needs at most one swipe.
               const top = await ticket.evaluate(el => el.scrollTop);
-              for (let swipe = 0; swipe < 2; swipe++) {
+              for (let swipe = 0; swipe < (width > height ? 1 : 2); swipe++) {
                 await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(.9) });
                 for (const f of [.75, .6, .45, .3, .15]) {
                   await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(f) });
@@ -244,6 +263,10 @@ test.describe("touch checkout", () => {
           }
         }
         await expect(finish).toBeInViewport({ ratio: 1 });
+        const review = page.locator(".till-amounts > div, .till-cash label, #cash-received");
+        await expect(review).toHaveCount(4);
+        for (const part of await review.all()) await expect(part).toBeInViewport({ ratio: 1 });
+        await expect(cash).toHaveValue("100");
         await expect(page.getByTestId("counter-identity")).toBeInViewport({ ratio: 1 });
         expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
         expect(await readableAmounts(page, ".cash-chip bdi")).toEqual([]);
