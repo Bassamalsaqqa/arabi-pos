@@ -32,9 +32,9 @@ for (const { width, height, hasTouch, font, delay } of sizes) {
   test.describe(`${width}×${height} ${hasTouch ? "touch" : "keyboard"} ${font}%`, () => {
     test.use({ viewport, hasTouch });
 
-    async function prepare(page: Page, locale: "ar" | "en") {
+    async function prepare(page: Page, locale?: "ar" | "en") {
       await page.addInitScript(({ locale, font }) => {
-        localStorage.setItem("pos.locale", locale);
+        if (locale) localStorage.setItem("pos.locale", locale);
         document.addEventListener("DOMContentLoaded", () => {
           document.documentElement.style.fontSize = font + "%";
         });
@@ -144,8 +144,17 @@ for (const { width, height, hasTouch, font, delay } of sizes) {
 
         const owner = await browser.newPage({ baseURL: pos, viewport, hasTouch });
         try {
-          await prepare(owner, locale);
+          const firstEnglishVisit = !ar && width === 768;
+          await prepare(owner, firstEnglishVisit ? undefined : locale);
           await owner.goto(link.href);
+          if (firstEnglishVisit) {
+            await expect(owner.locator("html")).toHaveAttribute("lang", "ar");
+            expect(await owner.evaluate(() => localStorage.getItem("pos.locale"))).toBeNull();
+            await activate(owner.getByRole("button", { name: "English", exact: true }));
+            await expect(owner.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+            await expect(owner.locator("html")).toHaveAttribute("dir", "ltr");
+            expect(copied).toMatch(/Arabic.*tap English/);
+          }
           await expect(owner.locator("#companyCode")).toHaveValue(code);
           await expect(owner.locator("#username")).toHaveValue("owner");
           await expect(owner.locator("#password")).toBeEmpty();

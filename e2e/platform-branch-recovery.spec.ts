@@ -1,17 +1,51 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 import { platform } from "./platform";
-import { base, bearer, shop } from "./shop";
+import { base, bearer, practiceShop, shop } from "./shop";
+
+async function selectBranch(request: APIRequestContext, headers: ReturnType<typeof bearer>, storeId: string) {
+  const selected = await request.post(base + "/auth/select-store", { headers, data: { storeId } });
+  expect(selected.ok()).toBe(true);
+  const session = (await selected.json()).data;
+  expect(session.selectedStore.id).toBe(storeId);
+  return bearer(session.token);
+}
+
+for (const locale of ["en", "ar"] as const) {
+  test("a real branch starts empty with no sample choices · " + locale, async ({ page, request }) => {
+    const ar = locale === "ar";
+    const { tenant, headers } = await shop(request, "blank");
+    const path = "/tenants/" + tenant.id;
+    if (ar) await page.setViewportSize({ width: 360, height: 740 });
+    const { get } = await platform(page, request, "/tenants?tenant=" + tenant.id + "&tab=branches", locale);
+    const main = page.getByRole("main");
+    await main.getByRole("button", { name: ar ? "إضافة فرع" : "Add branch" }).click();
+    await main.locator("#branchName").fill("Jenin");
+    await expect(main.locator("#preset")).toHaveCount(0);
+    await expect(main.getByText(ar ? "يبدأ فارغًا" : "Starts empty")).toBeVisible();
+    const creating = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith(path + "/stores"));
+    await main.getByRole("button", { name: ar ? "حفظ الفرع" : "Save branch" }).click();
+    const response = await creating;
+    expect(response.status()).toBe(201);
+    expect(response.request().postDataJSON().preset ?? "blank").toBe("blank");
+    await expect(main.locator("#branchName")).toHaveCount(0);
+    const branch = (await response.json()).data;
+    const company = await get(path);
+    expect(company.tenant).toMatchObject({ isPractice: false, storesCount: 2, productsCount: 0 });
+    expect(company.stores).toContainEqual(expect.objectContaining({ id: branch.id, name: "Jenin" }));
+    const access = await selectBranch(request, headers, branch.id);
+    for (const resource of ["/categories", "/products?active=all"]) {
+      const result = await request.get(base + resource, { headers: access });
+      expect(result.status()).toBe(200);
+      expect((await result.json()).data).toEqual([]);
+    }
+  });
+}
 
 for (const scenario of ["lost receipt", "never sent", "owner edited after lost receipt"]) {
   test("recover a bakery after navigation and reload · " + scenario, async ({ page, request }) => {
     const committed = scenario !== "never sent";
     const edited = scenario === "owner edited after lost receipt";
-    const { tenant, headers } = await shop(request, "blank");
-    const selectBranch = async (storeId: string) => {
-      const selected = await request.post(base + "/auth/select-store", { headers, data: { storeId } });
-      expect(selected.ok()).toBe(true);
-      return bearer((await selected.json()).data.token);
-    };
+    const { tenant, headers } = await practiceShop(request, "cafe");
     let createdId: string | undefined;
     const path = "/tenants/" + tenant.id;
     await page.setViewportSize({ width: 360, height: 740 });
@@ -39,6 +73,7 @@ for (const scenario of ["lost receipt", "never sent", "owner edited after lost r
     await add.click();
     await name.fill("Bakery");
     await main.locator("#branchAddress").fill("نابلس");
+    await expect(preset).toHaveValue("blank");
     await preset.selectOption("bakery");
     await save.click();
     await expect(main.getByRole("alert")).toBeVisible();
@@ -65,7 +100,7 @@ for (const scenario of ["lost receipt", "never sent", "owner edited after lost r
     let ownerAccess: ReturnType<typeof bearer> | undefined;
     if (edited) {
       if (!createdId) throw new Error("Missing branch ID in the lost response");
-      ownerAccess = await selectBranch(createdId);
+      ownerAccess = await selectBranch(request, headers, createdId);
       const update = await request.patch(base + "/store", { headers: ownerAccess, data: edits });
       expect(update.ok()).toBe(true);
       expect((await update.json()).data).toMatchObject({ id: createdId, ...edits });
@@ -89,7 +124,7 @@ for (const scenario of ["lost receipt", "never sent", "owner edited after lost r
     expect(events[0].after).toMatchObject({ name: "Bakery" });
     expect(JSON.stringify(events)).not.toContain(attempts[0].key);
     expect(JSON.stringify(events)).not.toContain("نابلس");
-    const access = ownerAccess ?? await selectBranch(branch.id);
+    const access = ownerAccess ?? await selectBranch(request, headers, branch.id);
     const products = (await (await request.get(base + "/products", { headers: access })).json()).data;
     const openings = { "BKY-001": 30, "BKY-100": 24, "BKY-101": 18, "BKY-200": 6 };
     expect(products).toHaveLength(Object.keys(openings).length);

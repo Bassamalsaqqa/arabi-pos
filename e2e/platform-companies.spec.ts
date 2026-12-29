@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { capture, platform } from "./platform";
-import { base, shop, visit } from "./shop";
+import { base, practiceShop, shop, visit } from "./shop";
 
 const password = "test-market-owner-2456";
 async function setup(page: Page, locale: string) {
@@ -57,7 +57,7 @@ for (const locale of ["ar", "en"] as const) {
     const created = (await get("/tenants")).filter((t: { companyCode: string }) => t.companyCode === code);
     expect(created).toHaveLength(1);
     const company = await get("/tenants/" + created[0].id);
-    expect(company.tenant).toMatchObject({ status: "trial", plan: "trial", productsCount: 0, city: null });
+    expect(company.tenant).toMatchObject({ status: "trial", plan: "trial", isPractice: false, productsCount: 0, city: null });
     expect(company.stores).toHaveLength(1);
     expect(company.users).toHaveLength(1);
     expect((await get("/subscriptions")).filter((x: { tenantId: string }) => x.tenantId === created[0].id)).toHaveLength(1);
@@ -218,7 +218,7 @@ test("lock is unavailable while an operator still needs to count a drawer", asyn
 });
 
 test("interrupted branch creation freezes its payload and never doubles a bakery opening", async ({ page, request }) => {
-  const { tenant, headers } = await shop(request);
+  const { tenant, headers } = await practiceShop(request, "market");
   const { get } = await platform(page, request, "/tenants?tenant=" + tenant.id + "&tab=branches");
   const attempts: string[] = [];
   await page.route("**/admin/tenants/*/stores", async route => {
