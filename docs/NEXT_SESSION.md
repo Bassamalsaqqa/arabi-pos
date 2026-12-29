@@ -9,8 +9,9 @@ Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMA
 - At 200% text, let the tabs scroll away on short screens. Keep the [cash summary and completion action](studio/README.md#payment-at-200-text) together. An untouched cash field shows the amount due once. The amount due, cash received and change must all remain visible at completion.
 - Keep [Pay stable during loading and font changes](studio/README.md#restored-payments-and-long-tickets), including a 30-line ticket and long totals. Preserve the single removal action at quantity one and complete Arabic and English labels.
 - Keep the [cash recovery instructions](studio/README.md#busy-tills-and-payment-recovery) visible. Review a ticket before retrying a confirmed rejection. Reconcile an uncertain outcome before attempting another payment.
+- On short screens, preserve the focus outline inside the scrolling catalog. On [measured returns](studio/README.md#measured-returns-on-a-small-phone), keep the reason, refund method and settlement actions visible together after one deliberate swipe.
 
-The [operator and physical device trials](UI_BILINGUAL_ACCEPTANCE.md) are required before deployment. This software milestone includes no release, deployment or migration.
+The Studio candidate changes the POS, menu and Laravel’s default color palette. It requires no database migration. Use the [release gates](PRODUCTION_CHECKLIST.md) and [cutover and recovery procedure](HOSTINGER_DEPLOYMENT.md). The [operator and physical device trials](UI_BILINGUAL_ACCEPTANCE.md) remain pending. Browser results alone cannot certify a live till.
 
 ## Private practice shops
 

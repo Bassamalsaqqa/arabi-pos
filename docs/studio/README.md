@@ -1,6 +1,6 @@
 # Arabi POS Studio review
 
-This gallery compares the baseline at `42956428d3755e9ed371feae69a663b83aad5ada` with the Studio redesign. The 200% touch checkout uses `7f805b77`. The 30-line tickets, enlarged amounts and search examples use `329bb420062f`. The six checkout comparisons in each language and busy catalogs use `1bcc9eb47753`. Other comparison panels use `28d684445d36`. All shops, staff, menus, payments and stock movements shown here are disposable local fixtures. No migration or deployment is included.
+This gallery compares the baseline at `42956428d3755e9ed371feae69a663b83aad5ada` with the Studio redesign. The 200% touch checkout uses `7f805b77`. Search and measured returns use `b3853131`. The 30-line tickets and enlarged amounts use `329bb420062f`. The six checkout comparisons in each language and busy catalogs use `1bcc9eb47753`. Other comparison panels use `28d684445d36`. All shops, staff, menus, payments and stock movements shown here are disposable local fixtures. No migration or deployment is included.
 
 [Touch checkout and navigation](#touch-checkout-and-navigation) · [Busy supermarket and restaurant](#busy-tills-and-payment-recovery) · [Enlarged monetary amounts](#enlarged-amounts) · [Cash recovery](#browser-checks-after-the-first-hosted-run) · [Remaining acceptance work](#review-and-remaining-work)
 
@@ -102,6 +102,19 @@ Both engines exercise Arabic and English at 100%, 112%, 125%, 150% and 200% text
 | --- | --- | --- | --- |
 | Arabic | [Desktop](busy/catalog-ar-1366.webp) | [Landscape](busy/catalog-ar-640.webp) | [Portrait](busy/catalog-ar-320.webp) |
 | English | [Desktop](busy/catalog-en-1366.webp) | [Landscape](busy/catalog-en-640.webp) | [Portrait](busy/catalog-en-320.webp) |
+
+At 640 × 360 with 200% Arabic text, [the WebKit run on `3708bee2`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52606559608/job/162785664256) clipped 0.47 CSS pixels from the search field. The scrolling pane now leaves room for the focus outline on fractional rail widths. Compare the full field and both actions in [Arabic](busy/catalog-webkit-ar-640.webp) and [English](busy/catalog-webkit-en-640.webp) in WebKit.
+
+### Measured returns on a small phone
+
+In that run the Arabic return passed only on retry. A fast fling could leave the reason above the visible portion of the form. The [return test](../../e2e/catalog.spec.ts) now uses one timed touch drag over the same 80% of the form, with a pause before lifting. It checks that the reason and refund method are entirely visible together and both actions remain reachable. The small sheet keeps the receipt reference together and leaves more room for the selections.
+
+| 320 × 568 | Enter 25 g | After one swipe |
+| --- | --- | --- |
+| Arabic | [Quantity](busy/return-kg-ar.webp) | [Reason and method](busy/refund-ar-320.webp) |
+| English | [Quantity](busy/return-kg-en.webp) | [Reason and method](busy/refund-en-320.webp) |
+
+The test sells 150 g at ₪20.00/kg from an initial 3 kg, then returns 25 g to stock. It checks the 0.025 kg request, −₪0.50 credit, 25 g receipt and 2.875 kg final stock. All amounts and stock movements use disposable data.
 
 ## Enlarged amounts
 
