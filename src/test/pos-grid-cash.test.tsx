@@ -2014,14 +2014,22 @@ it("renders only new or changed Arabic tiles and keeps all 192 idle during cash 
   expect(tiles).not.toHaveBeenCalled();
   expect(tilePrices()).toBe(0);
   const cash = ticket.getByLabelText(dictionaries.ar["pos.cashTender"]);
-  const changeDue = ticket.getByTestId("change-due");
-  for (const [value, stored, balance] of [["١", "1", 6], ["١٠", "10", 3], ["١٠٠", "100", 93]] as const) {
+  expect(ticket.getByText(dictionaries.ar["pos.saleDue"])).toBeVisible();
+  expect(ticket.queryByTestId("change-due")).toBeNull();
+  for (const [value, stored, label, balance] of [
+    ["١", "1", "pos.stillDue", 6],
+    ["١٠", "10", "pos.changeBack", 3],
+    ["١٠٠", "100", "pos.changeBack", 93],
+  ] as const) {
     resetWork();
     expect(cash).toBeEnabled();
     fireEvent.change(cash, { target: { value } });
     expect(tiles).not.toHaveBeenCalled();
     expect(tilePrices()).toBe(0);
     expect(saved()?.cashText).toBe(stored);
+    const changeDue = ticket.getByTestId("change-due");
+    expect(changeDue).toBeVisible();
+    expect(ticket.getByText(dictionaries.ar[label])).toBeVisible();
     expect(changeDue.textContent).toBe(i18n.formatMoney(balance, "ILS", "ar"));
   }
 
