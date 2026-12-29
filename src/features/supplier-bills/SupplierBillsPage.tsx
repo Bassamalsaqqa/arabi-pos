@@ -90,10 +90,10 @@ export default function SupplierBillsPage() {
           {[false, true].map(only => <Button key={String(only)} variant="choice" className="min-h-11 min-w-11 scroll-my-2 whitespace-normal rounded-lg px-3.5 aria-pressed:shadow-xs"
             aria-pressed={unpaid === only} onClick={() => setUnpaid(only)}>{t(only ? "bills.open" : "common.all")}</Button>)}
         </div>
-        <Button variant="outline" className="ms-auto whitespace-normal rounded-xl xl:hidden" onClick={() => {
+        {suppliers.isSuccess && !!vendors?.length && <Button variant="outline" className="ms-auto whitespace-normal rounded-xl xl:hidden" onClick={() => {
           supplierList.current?.focus({ preventScroll: true });
           supplierList.current?.scrollIntoView({ block: "start" });
-        }}><Users />{t("suppliers.title")}</Button>
+        }}><Users />{t("suppliers.title")}</Button>}
       </div>
       <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_21rem] xl:gap-6">
         <section ref={billList} tabIndex={-1} aria-label={t("bills.title")} className="min-w-0">

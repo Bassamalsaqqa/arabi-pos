@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Check, RefreshCw, ScanBarcode } from "lucide-react";
+import { ArrowRight, Check, RefreshCw, ScanBarcode, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { PageHeader } from "@/components/PageHeader";
@@ -41,6 +41,8 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
   const { save, drafts, dirty, conflict, clear } = edits;
   const resetSave = save.reset;
   const editing = count.status === "counting";
+  const SearchIcon = editing ? ScanBarcode : Search;
+  const searchLabel = editing ? t("count.scan") : locale === "ar" ? "ابحث عن صنف" : "Find an item";
   const reviewing = count.status === "review";
   const action = useMutation({
     mutationFn: async (next: Action) => {
@@ -132,6 +134,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     edits.scan(row, key);
   };
   useEffect(() => {
+    if (!editing) return;
     const input = scanner.current;
     const receive = (event: Event) => scan((event as CustomEvent<string>).detail);
     input?.addEventListener(scanEvent, receive);
@@ -166,9 +169,9 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     {editing && <p id="count-scan-hint" className="mb-3 text-sm text-muted-foreground">{t("count.scanHint")}</p>}
     {(editing || count.items.length > 5) && <div className="mb-3 grid min-w-0 gap-2 rounded-2xl bg-card p-3 sm:grid-cols-[minmax(0,1fr)_14rem]">
       <div className="relative min-w-0">
-        <ScanBarcode aria-hidden className="pointer-events-none absolute start-3 top-3 size-5 text-muted-foreground" />
-        <Input ref={scanner} className="min-h-11 scroll-mt-2 ps-10 md:text-base" aria-describedby={editing ? "count-scan-hint" : undefined} data-barcode="" disabled={busy} value={search} autoComplete="off"
-          aria-label={t("count.scan")} placeholder={t("count.scan")} onChange={e => { setSearch(e.target.value); setLimit(40); }}
+        <SearchIcon aria-hidden className="pointer-events-none absolute start-3 top-3 size-5 text-muted-foreground" />
+        <Input ref={scanner} className="min-h-11 scroll-mt-2 ps-10 md:text-base" aria-describedby={editing ? "count-scan-hint" : undefined} data-barcode={editing ? "" : undefined} disabled={busy} value={search} autoComplete="off"
+          aria-label={searchLabel} placeholder={searchLabel} onChange={e => { setSearch(e.target.value); setLimit(40); }}
           onKeyDown={e => {
             if (editing && e.key === "Enter") {
               e.preventDefault();

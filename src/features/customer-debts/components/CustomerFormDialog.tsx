@@ -40,7 +40,9 @@ export function CustomerFormDialog({ open, customer, pending, canManageTerms, on
   const paymentTermsDays = Number(form.paymentTermsDays);
   const daysHint = useId();
   const invalidDays = !/^\d{1,3}$/.test(form.paymentTermsDays) || paymentTermsDays > 365;
-  const invalidTerms = canManageTerms && ((form.creditLimit !== "" && creditLimit === null) || invalidDays);
+  const invalidCredit = form.creditLimit !== "" && creditLimit === null;
+  const invalidTerms = canManageTerms && (invalidCredit || invalidDays);
+  const daysMessage = locale === "ar" ? "أدخل عدد الأيام من 0 إلى 365." : "Enter 0 to 365 days.";
   const submit = () => onSubmit({
     name: form.name.trim(),
     phone: form.phone.trim() || undefined,
@@ -67,7 +69,13 @@ export function CustomerFormDialog({ open, customer, pending, canManageTerms, on
         </p>}
         <details open={!!customer || undefined} className="group rounded-xl bg-muted/40 px-3.5 py-1">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
-            <span>{t("debts.profile")}{canManageTerms && <> · {t("debts.creditLimit")}</>}</span>
+            <span>
+              {t("debts.profile")}{canManageTerms && <> · {t("debts.creditLimit")}</>}
+              {invalidTerms && <span className="block text-destructive group-open:hidden">
+                {invalidCredit && <span className="block">{locale === "ar" ? "صحّح حد الائتمان، مثلاً 100.00." : "Correct the credit limit, e.g. 100.00."}</span>}
+                {invalidDays && <span className="block">{t("debts.paymentTerms")} · {daysMessage}</span>}
+              </span>}
+            </span>
             <span aria-hidden className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground shadow-xs">
               <Plus className="size-4 group-open:hidden" />
               <Minus className="hidden size-4 group-open:block" />
@@ -88,7 +96,7 @@ export function CustomerFormDialog({ open, customer, pending, canManageTerms, on
                 />
               </Field>
               <p id={daysHint} className={invalidDays ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
-                {locale === "ar" ? "أدخل عدد الأيام من 0 إلى 365." : "Enter 0 to 365 days."}
+                {daysMessage}
               </p>
             </div>
           </>}

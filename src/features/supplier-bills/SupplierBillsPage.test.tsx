@@ -1,6 +1,6 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { dictionaries } from "@/i18n/dictionaries";
@@ -129,6 +129,14 @@ it.each(["ar", "en"] as const)("renders supplier bills and vendor rows without c
 
   const pendingRow = (await screen.findByText("INV-102")).closest("li")!;
   expect(within(pendingRow).getByRole("button", { name: text["bills.reviewPayment"] })).toBeEnabled();
+
+  const shortcut = { name: text["suppliers.title"] };
+  expect(screen.getByRole("button", shortcut)).toBeEnabled();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "INV-101" } });
+  expect(screen.getByText(text["suppliers.none"])).toBeInTheDocument();
+  expect(screen.queryByRole("button", shortcut)).toBeNull();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
+  expect(screen.getByRole("button", shortcut)).toBeEnabled();
 
   const vendorButton = screen.getByRole("button", { name: /^مطاحن البلد/ });
   expect(vendorButton.getAttribute("aria-current")).toBe("false");

@@ -288,7 +288,7 @@ export function DrawerReadinessCard({ zone }: { zone?: string }) {
           onClick={() => navigate("/cash-sessions")}
         >
           <Wallet aria-hidden />
-          {ar ? "إدارة الصندوق" : "Open drawer"}
+          {ar ? "إدارة الصندوق" : "Manage drawer"}
         </Button>
       )}
     </section>
