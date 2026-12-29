@@ -14,6 +14,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { DiscountInput, DiscountReasonCode, DiscountType } from "@/types";
+import { useMoney } from "@/hooks/useMoney";
+import { cents, discountAmount } from "../utils/cart";
 import { readMoney } from "@/utils/numbers";
 
 const reasons: DiscountReasonCode[] = ["promotion", "loyalty", "complaint", "damaged", "staff", "other"];
@@ -29,6 +31,7 @@ interface DiscountDialogProps {
 
 export function DiscountDialog({ open, title, current, maximumFixed, onClose, onApply }: DiscountDialogProps) {
   const { locale } = useI18n();
+  const money = useMoney();
   const ar = locale === "ar";
   const [type, setType] = useState<DiscountType>("fixed");
   const [value, setValue] = useState("");
@@ -49,6 +52,8 @@ export function DiscountDialog({ open, title, current, maximumFixed, onClose, on
     || (type === "percentage" ? amount > 100 : amount > maximumFixed)
     || (reasonCode === "other" && !reasonNote.trim());
 
+  const reduction = invalid ? 0 : discountAmount(maximumFixed, { type, value: amount, reasonCode });
+
   const labels = ar
     ? {
         type: "نوع الخصم", fixed: "مبلغ ثابت", percentage: "نسبة مئوية",
@@ -67,11 +72,19 @@ export function DiscountDialog({ open, title, current, maximumFixed, onClose, on
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="grid-rows-[auto_minmax(6rem,1fr)_auto]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Percent className="h-5 w-5" />{title}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
+        <div className="space-y-4 overflow-y-auto p-1">
+          {Number.isFinite(maximumFixed) && <div className="grid gap-1 rounded-xl bg-muted p-3" aria-live="polite">
+            <div className="flex flex-wrap justify-between gap-2">
+              {ar ? "قبل الخصم" : "Before discount"} <bdi dir="ltr">{money(maximumFixed)}</bdi>
+            </div>
+            {!invalid && <div className="flex flex-wrap justify-between gap-2 font-bold">
+              {ar ? "بعد الخصم" : "After discount"} <bdi dir="ltr">{money((cents(maximumFixed) - cents(reduction)) / 100)}</bdi>
+            </div>}
+          </div>}
           <div className="space-y-2">
             <Label htmlFor="discount-type">{labels.type}</Label>
             <Select value={type} onValueChange={(next) => setType(next as DiscountType)}>
@@ -105,7 +118,7 @@ export function DiscountDialog({ open, title, current, maximumFixed, onClose, on
             <div className="space-y-2">
               <Label htmlFor="controlled-discount-note">{labels.note}</Label>
               <Input
-                id="controlled-discount-note"
+                dir="auto" id="controlled-discount-note"
                 value={reasonNote}
                 maxLength={500}
                 onChange={(event) => setReasonNote(event.target.value)}

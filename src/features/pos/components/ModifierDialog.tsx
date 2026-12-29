@@ -6,7 +6,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { ModifierGroup, OrderItemModifier, Product } from "@/types";
-import { catalogName } from "@/utils/catalog";
+import { ProductThumbnail } from "@/components/ProductThumbnail";
+import { catalogImage, catalogName } from "@/utils/catalog";
 import { QuantityInput } from "@/components/QuantityInput";
 import { formatQuantity, measuredUnit, quantityDraft, readQuantityDraft } from "@/utils/numbers";
 import type { CartLine } from "../types";
@@ -27,6 +28,7 @@ interface ModifierDialogProps {
 export function ModifierDialog({ product, groups, groupStatus, onRetry, onClose, onConfirm, available, editing, disabled }: ModifierDialogProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
+  const image = catalogImage(product.imageUrl);
   const [draft, setDraft] = useState(() => quantityDraft(product.unit));
   const measured = measuredUnit(product.unit);
   const quantity = editing?.quantity ?? (measured ? readQuantityDraft(draft) : 1);
@@ -70,6 +72,7 @@ export function ModifierDialog({ product, groups, groupStatus, onRetry, onClose,
           {groupStatus && <p role={groupStatus === "error" ? "alert" : "status"}>
             {t(groupStatus === "error" ? "common.loadError" : "common.loading")}
           </p>}
+          {image && !editing && <ProductThumbnail src={image} className="mx-auto h-28 w-full object-contain [@media(max-height:544px)]:hidden" />}
           {editing && <div className="space-y-1 text-sm">
             <p>{t("pos.optionsChanged")} · <bdi>{formatQuantity(editing.quantity, product.unit, locale)}</bdi></p>
             <s className="text-muted-foreground">
@@ -106,7 +109,7 @@ export function ModifierDialog({ product, groups, groupStatus, onRetry, onClose,
                   return (
                     <button type="button" key={option.id} onClick={() => toggle(group, option.id)} aria-pressed={chosen}
                       disabled={!chosen && group.selectionType !== "single" && current.length >= maximum(group)}
-                      className="flex min-h-12 items-center gap-2 rounded-xl border px-3 py-2 text-start hover:border-primary/40 disabled:opacity-60 aria-pressed:border-primary aria-pressed:bg-primary-soft">
+                      className="flex min-h-12 items-center gap-2 rounded-xl border border-transparent bg-muted px-3 py-2 text-start hover:border-primary/40 disabled:opacity-60 aria-pressed:border-primary aria-pressed:bg-primary-soft">
                       <span className="flex-1 font-medium [overflow-wrap:anywhere]">{catalogName(option, locale)}</span>
                       {option.priceDelta !== 0 && <bdi className="num text-sm">{option.priceDelta > 0 ? "+" : ""}{money(option.priceDelta)}</bdi>}
                       {chosen && <Check aria-hidden className="size-5 text-primary" />}

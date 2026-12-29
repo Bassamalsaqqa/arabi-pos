@@ -71,7 +71,7 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
         onPointerDownOutside={e => e.preventDefault()} onEscapeKeyDown={e => e.preventDefault()}>
         <DialogHeader className="pe-0">
           <DialogTitle className="leading-snug">{t(corrupt ? "pos.unreadableSale" : "pos.pendingSale")}</DialogTitle>
-          <DialogDescription id={descriptionId} className="text-base text-foreground">
+          <DialogDescription id={descriptionId} className="rounded-xl bg-[hsl(var(--arabi-honey))] p-3 text-base font-semibold text-[hsl(var(--arabi-warn))]">
             {t(corrupt ? "pos.unreadableNote" : "pos.pendingNote")}
           </DialogDescription>
         </DialogHeader>
@@ -89,15 +89,15 @@ export function RecoveryDialog({ checkout }: { checkout: ReturnType<typeof usePo
               <span>{stockLabel(catalogName(item, locale), item)}</span><bdi>{formatQuantity(item.quantity, item.unit, locale)}</bdi>
             </div>)}
           </div>
-          {pending.payments.map((part, i) => <div key={i} className="space-y-1">
+          {pending.payments.map((part, i) => <div key={i} className="space-y-1 rounded-xl bg-muted p-3">
             <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-              {t(part.method === "cash" ? "access.cashApplied" : `receipt.method.${part.method}`)} <bdi>{money(part.amount)}</bdi>
+              {t(part.method === "cash" ? "access.cashApplied" : `receipt.method.${part.method}`)} <bdi dir="ltr" className="num font-bold">{money(part.amount)}</bdi>
             </div>
             {part.method === "cash" && part.tenderedAmount != null && <div className="flex flex-wrap justify-between gap-2">
-              {t("access.returned")} <bdi>{money(part.tenderedAmount)}</bdi>
+              {t("access.returned")} <bdi dir="ltr" className="num font-bold">{money(part.tenderedAmount)}</bdi>
             </div>}
             {part.method === "cash" && part.changeAmount != null && <div className="flex flex-wrap justify-between gap-2">
-              {t("access.change")} <bdi>{money(part.changeAmount)}</bdi>
+              {t("access.change")} <bdi dir="ltr" className="num font-bold">{money(part.changeAmount)}</bdi>
             </div>}
             {part.method === "card" && part.terminalReference && <div className="flex flex-wrap justify-between gap-2">
               {t("ledger.referenceTerminal")} <bdi dir="ltr">{part.terminalReference}</bdi>

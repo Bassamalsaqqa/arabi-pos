@@ -28,18 +28,18 @@ export function HeldCartsDialog({ claims }: { claims: ReturnType<typeof useHeldO
 
   return (
     <Dialog open onOpenChange={open => { if (!pending) claims.setOpen(open); }}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-[46rem] grid-rows-[auto_minmax(6rem,1fr)_auto]">
         <DialogHeader><DialogTitle>{t("pos.heldCarts")}</DialogTitle></DialogHeader>
-        <div className="max-h-[55dvh] divide-y overflow-y-auto scroll-soft">
+        <div className="scroll-soft grid max-h-[65dvh] gap-3 overflow-y-auto">
           {held.isPending && <p role="status">{t("common.loading")}</p>}
           {held.isSuccess && !tickets.length && <p className="py-6 text-center text-muted-foreground">{t("pos.held.empty")}</p>}
           {tickets.map(ticket => (
-            <article key={ticket.id} className="space-y-1 py-3 [overflow-wrap:anywhere]">
+            <article key={ticket.id} className="space-y-1 rounded-2xl bg-muted p-3 [overflow-wrap:anywhere]">
               <div className="flex flex-wrap items-baseline justify-between gap-2 font-bold">
-                <bdi>{ticket.ticketLabel}</bdi><bdi className="num text-lg">{money(ticket.total)}</bdi>
+                <bdi>{ticket.ticketLabel}</bdi><bdi dir="ltr" className="num text-lg">{money(ticket.total)}</bdi>
               </div>
               <time className="text-sm text-muted-foreground" dateTime={ticket.heldAt}>{date(ticket.heldAt)}</time>
-              <p className="line-clamp-2">{ticket.items.map(i => stockLabel(catalogName(i, locale), i)).join(" · ")}</p>
+              <p>{ticket.items.map(i => stockLabel(catalogName(i, locale), i)).join(" · ")}</p>
               {ticket.note && <p dir="auto" className="text-sm text-muted-foreground">{ticket.note}</p>}
               {ticket.claim && <p className="text-sm font-medium">
                 {t("pos.claim.inUse")} <bdi>{ticket.claim.operator}</bdi>

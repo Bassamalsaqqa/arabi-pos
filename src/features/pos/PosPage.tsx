@@ -2,7 +2,7 @@ import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } f
 import { flushSync } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ReceiptText, Wallet, PauseCircle } from "lucide-react";
+import { ReceiptText, Wallet, PauseCircle, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
@@ -25,7 +25,7 @@ import { catalogName, stockLabel } from "@/utils/catalog";
 import type { Order, Product } from "@/types";
 import { TicketFeedback } from "./components/TicketFeedback";
 import { CartPanel } from "./components/CartPanel";
-import { CategoryRail } from "./components/CategoryRail";
+import { TicketQuantities } from "./ticketQuantities";
 import { HeldCartsDialog } from "./components/HeldCartsDialog";
 import { ModifierDialog } from "./components/ModifierDialog";
 import { OpenSessionDialog } from "./components/OpenSessionDialog";
@@ -108,6 +108,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const ticketButton = useRef<HTMLButtonElement>(null);
   const payButton = useRef<HTMLButtonElement>(null);
+  const compactMethods = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const till = canvas.current;
@@ -118,10 +119,14 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     const fit = () => {
       till.style.maxHeight = viewport && viewport.scale === 1 && viewport.height < window.innerHeight
         ? `calc(100% - ${window.innerHeight - viewport.height}px)` : "";
+      // The rail changes width at 864px. A portrait tablet has no rail,
+      // so available width alone cannot distinguish it from a desktop.
+      till.dataset.single = String(window.innerWidth < 864 || till.clientHeight < 472);
       setSeparatePayment(pay.offsetWidth > 0);
     };
     fit();
     const observer = new ResizeObserver(fit);
+    observer.observe(till);
     observer.observe(pay);
     viewport?.addEventListener("resize", fit);
     return () => {
@@ -130,6 +135,11 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     };
   }, [restricted]);
   const cart = usePosCart(scope, session?.id, store?.settings?.payments);
+  const quantities = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const { product, quantity } of cart.lines) totals.set(product.id, (totals.get(product.id) ?? 0) + quantity);
+    return totals;
+  }, [cart.lines]);
   const focusSearch = () => {
     setPane("products");
     requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
@@ -428,13 +438,16 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     <div ref={canvas} className="pos-canvas" data-scan-ready={!!scanSession}>
       <PosTopBarActions open={!!session} />
       <RecoveryDialog checkout={checkout} />
-      <div className="till-switch" role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
-        <button type="button" aria-pressed={activePane === "products"} onClick={focusSearch}>{t("nav.products")}</button>
+      <div className="till-switch" data-pane={activePane} role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
+        <button type="button" aria-pressed={activePane === "products"} onClick={focusSearch} aria-label={t("nav.products")}>
+          {activePane === "pay" ? <X aria-hidden /> : t("nav.products")}
+        </button>
         <button type="button" ref={ticketButton} aria-pressed={activePane === "ticket"} onClick={() => setPane("ticket")} data-testid="show-ticket">
-          {locale === "ar" ? "الفاتورة" : "Ticket"} ({cart.lines.length}) · <bdi>{money(cart.total)}</bdi>
+          {locale === "ar" ? "الفاتورة" : "Ticket"} ({cart.lines.length}) {activePane !== "pay" && <bdi dir="ltr">{money(cart.total)}</bdi>}
         </button>
         <button type="button" ref={payButton} className="till-pay" data-testid="show-pay"
           aria-pressed={activePane === "pay"} onClick={openPayment}>{locale === "ar" ? "الدفع" : "Pay"}</button>
+        <div ref={compactMethods} className="empty:hidden" />
       </div>
       <TicketFeedback cart={cart} />
       {scans > 0 && <div className="sr-only" role="status">{t("pos.scan.lookup")}</div>}
@@ -501,12 +514,14 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           {session && session.id === openedId && t("session.opened")}
         </div>
         <div className={ready ? "contents" : "hidden"}>
-          <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
-          <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={products}
-            searchIndex={catalog.search} clearSearchRef={clearSearch} onProductClick={chooseProduct}
-            onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
+          <TicketQuantities.Provider value={quantities}>
+            <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} products={products}
+              categories={categoryQuery.data ?? []} categoryId={activeCategoryId} onCategory={setCategory}
+              searchIndex={catalog.search} clearSearchRef={clearSearch} onProductClick={chooseProduct}
+              onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
+          </TicketQuantities.Provider>
         </div>
-        <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} cashReturn={cashReturn} productsById={catalog.byId}
+        <CartPanel compactMethods={activePane === "pay" ? compactMethods.current : null} storeReady={!!store} cart={{ ...cart, canComplete }} cashReturn={cashReturn} productsById={catalog.byId}
           reviewRequired={reviewRequired} acceptTender={!blocked && validTicket} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
           onHold={() => {
             if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;

@@ -22,7 +22,8 @@ import { TerminalConfirmation } from "./TerminalConfirmation";
 
 const icons = { cash: Banknote, card: CreditCard, debt: UserRound, store_credit: Wallet };
 
-export function PaymentDialog({ cart, close, acceptTender, cardApproval, retryRead }: {
+export function PaymentDialog({ start, cart, close, acceptTender, cardApproval, retryRead }: {
+  start?: "card" | "customer";
   cardApproval?: CardApproval;
   cart: PosCart;
   close: () => void;
@@ -33,11 +34,11 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval, retryRe
   const money = useMoney();
   const offline = useNetworkStatus().status === "offline";
   const [selectedId, setSelectedId] = useState<string>();
-  const [linking, setLinking] = useState(false);
+  const [linking, setLinking] = useState(start === "customer");
   const accountId = cart.customerId ?? selectedId;
   const customer = useTicketCustomer(accountId);
   const selected = customer.isSuccess && !customer.isFetching && customer.data?.id === accountId ? customer.data : null;
-  const [method, setMethod] = useState<PaymentMethod>(cart.enabled.find(m => m !== "cash") ?? "cash");
+  const [method, setMethod] = useState<PaymentMethod>(start === "card" ? "card" : cart.enabled.find(m => m !== "cash") ?? "cash");
   const [terminal, setTerminal] = useState(unconfirmed);
   const [draft, setDraft] = useState(cart.remainingDue.toFixed(2));
   const remove = cart.pendingRemoval;
@@ -98,7 +99,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval, retryRe
     <Dialog open onOpenChange={next => { if (!next && !confirmed && remove === undefined) close(); }}>
       <DialogContent className="max-h-[94dvh] grid-rows-[auto_minmax(6rem,1fr)_auto] gap-3 [overflow-wrap:anywhere]">
         <DialogHeader className="pe-8">
-          <DialogTitle>{t("pos.otherMethods")}</DialogTitle>
+          <DialogTitle>{t(linking ? "pos.linkCustomer" : "pos.otherMethods")}</DialogTitle>
           <DialogDescription className="flex flex-wrap items-baseline gap-x-2 text-base">
             {t("pos.split.remaining")} <bdi className="num text-xl font-bold text-foreground">{money(cart.remainingDue)}</bdi>
           </DialogDescription>
@@ -127,7 +128,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval, retryRe
           </p>}
           {failed && !retryRead && <p role="alert" className="text-sm text-destructive">{t(failed === "storage" ? "pos.storageFailed" : "pos.checkPayment")}</p>}
           {cart.remainingDue > 0 && <fieldset disabled={!acceptTender || !exclusive || confirmed} className="min-w-0 space-y-4">
-            <div role="group" aria-label={t("pos.split.method")} className="grid grid-cols-2 gap-2">
+            {!(linking && start === "customer") && <div role="group" aria-label={t("pos.split.method")} className="grid grid-cols-2 gap-2">
               {cart.enabled.map(key => {
                 const Icon = icons[key];
                 return <Button key={key} variant="outline" aria-pressed={method === key}
@@ -136,7 +137,7 @@ export function PaymentDialog({ cart, close, acceptTender, cardApproval, retryRe
                   <Icon />{t(`receipt.method.${key}`)}
                 </Button>;
               })}
-            </div>
+            </div>}
             {!customerMethod && !cart.customerId && !cart.locked && !linking &&
               <Button variant="ghost" className="min-h-11" onClick={() => setLinking(true)}><UserRound />{t("pos.linkCustomer")}</Button>}
             {(customerMethod || linking || !!cart.customerId) && (accountId && !selected

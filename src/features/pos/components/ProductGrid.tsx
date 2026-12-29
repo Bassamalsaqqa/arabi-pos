@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
-import { Barcode, Clock3, LayoutGrid, Rows3, Search, Star, X } from "lucide-react";
+import { useContext, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
+import { Barcode, Plus, SlidersHorizontal, Clock3, LayoutGrid, Rows3, Search, Star, X } from "lucide-react";
 import { searchKey } from "@/utils/searchKey";
 import { formatQuantity } from "@/utils/numbers";
 import { Input } from "@/components/ui/input";
@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button";
 import { ProductThumbnail } from "@/components/ProductThumbnail";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
-import type { Product } from "@/types";
+import { TicketQuantities } from "../ticketQuantities";
+import { CategoryRail } from "./CategoryRail";
+import type { Category, Product } from "@/types";
 import { BarcodeScanDialog } from "./BarcodeScanDialog";
 import { scopedPreferenceKey } from "@/services/preferences";
 import { catalogImage, catalogName, stockLabel } from "@/utils/catalog";
@@ -18,7 +20,9 @@ export type ClearProductSearch = () => (unmatchedCode: string) => void;
 interface ProductGridProps {
   catalogReady: boolean;
   products: Product[];
-  categoryId?: string | null;
+  categories: Category[];
+  onCategory: (id: string | null) => void;
+  categoryId: string | null;
   searchIndex: ReadonlyMap<string, string>;
   clearSearchRef: RefObject<ClearProductSearch>;
   unavailable?: boolean;
@@ -78,6 +82,16 @@ function getStockState(product: Product): { state: StockState; qty?: number } {
   return { state: "in", qty };
 }
 
+function QuantityBadge({ product }: { product: Product }) {
+  const quantity = useContext(TicketQuantities).get(product.id);
+  const { locale } = useI18n();
+  if (!quantity) return null;
+  return <bdi className="till-quantity">
+    <span className="sr-only">{locale === "ar" ? "في الفاتورة " : "On ticket "}</span>
+    {formatQuantity(quantity, product.unit, locale)}
+  </bdi>;
+}
+
 interface ProductTileProps extends Pick<ProductGridProps, "money" | "unavailable"> {
   product: Product;
   list: boolean;
@@ -93,28 +107,34 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
   const stock = getStockState(product);
   const out = stock.state === "out";
   const low = stock.state === "low";
-  const stockStatus = out ? t("pos.stock.out") : low ? t("pos.stock.low") + " · " + formatQuantity(stock.qty!, product.unit, locale) : "";
+  const stockStatus = out ? t("pos.stock.out") : low ? t("pos.stock.low") + " · " + formatQuantity(stock.qty!, product.unit, locale) : list && stock.qty != null ? t("products.available") + " · " + formatQuantity(stock.qty, product.unit, locale) : "";
+  const Cue = product.modifierGroupIds.length || product.unit === "kg" || product.unit === "liter" ? SlidersHorizontal : Plus;
   return (
     <div className="relative min-w-0">
       <button type="button" disabled={unavailable || out} onClick={() => onChoose(product)}
         className={cn("flex h-full w-full bg-card text-start [overflow-wrap:anywhere] enabled:hover:bg-primary/[0.05]",
-          list ? "min-h-16 items-center gap-2 px-3 py-2 pe-14" : "min-h-28 flex-col items-stretch gap-1 rounded-xl border px-3 py-2 enabled:hover:border-primary")}
+          list ? "min-h-16 items-center gap-2 px-3 py-2 pe-14" : "min-h-28 flex-col items-stretch gap-1 rounded-2xl p-3")}
       >
         {image && <ProductThumbnail src={image} key={image}
-          className={cn("rounded-lg object-cover", list ? "size-11 shrink-0" : "h-24 w-full")} />}
+          className={cn("rounded-lg object-contain", list ? "size-11 shrink-0" : "h-24 w-full px-4")} />}
         {/* A failed thumbnail unmounts. Leave room for the pin beside the name. */}
         <div className={cn("min-w-0 flex-1", !list && image && "first:pe-9")}>
-          <div className="font-semibold leading-snug"><bdi>{name}</bdi></div>
-          {(list || image) && <bdi className="block text-sm text-muted-foreground">{product.sku || product.barcode}</bdi>}
+          <div className="text-[1.0625rem] font-bold leading-snug"><bdi>{name}</bdi></div>
+          {(list || image) && <bdi className={list ? "block text-sm text-muted-foreground" : "sr-only"}>{product.sku || product.barcode}</bdi>}
           {stockStatus && <span className={cn("block text-sm font-medium", out ? "text-destructive" : "text-foreground")}>{stockStatus}</span>}
         </div>
+        {list && <QuantityBadge product={product} />}
         {!list && !image && <div className="order-first flex min-h-9 flex-wrap items-center gap-x-1 pe-9 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          <QuantityBadge product={product} />
           <bdi>{product.sku || product.barcode}</bdi>
-          {!!product.modifierGroupIds.length && <span>{locale === "ar" ? "خيارات" : "Options"}</span>}
         </div>}
-        <bdi className={cn("num font-bold text-primary", list ? "max-w-[45%] text-lg" : "text-xl")}>{money(product.price)}
+        <div className={cn("flex flex-wrap items-center justify-between gap-1", list && "max-w-[42%]")}>
+          <bdi dir="ltr" className="num text-lg font-bold text-[hsl(var(--arabi-green))]">{money(product.price)}
           {(product.unit === "kg" || product.unit === "liter") && <small> / {t(product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}</small>}
-        </bdi>
+          </bdi>
+          {!list && <Cue aria-hidden className="size-7 rounded-lg bg-muted p-1" />}
+        </div>
+        {!list && image && <QuantityBadge product={product} />}
       </button>
       <button type="button" aria-pressed={pinned} aria-label={t(pinned ? "pos.unpin" : "pos.pin") + " " + stockLabel(name, product)}
         onClick={() => onTogglePin(product.id)}
@@ -128,7 +148,7 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
   );
 });
 
-export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products: catalog, categoryId, searchIndex, clearSearchRef, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
+export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products: catalog, categories, onCategory, categoryId, searchIndex, clearSearchRef, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   // Only scans and shortcuts need to replace the query from outside the grid.
   const [{ search, limit }, setPage] = useState({ search: "", limit: PAGE_SIZE });
@@ -242,30 +262,38 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
     }
   }, [recent]);
 
+  const selectCategory = useCallback((id: string | null) => {
+    setSearch("");
+    setView("all");
+    onCategory(id);
+  }, [onCategory, setSearch]);
+
   const list = layout === "list";
   const [scanOpen, setScanOpen] = useState(false);
 
   const filters = useMemo(() => (
-    <div className="till-filters flex min-w-0 flex-auto items-center gap-1 sm:flex-none">
+    <div className="till-filters flex shrink-0 items-center gap-1 rounded-xl bg-card p-0.5">
       <Button variant="ghost" className="h-11 min-w-11 shrink-0 gap-1.5 px-2 aria-pressed:bg-primary/10" aria-pressed={view === "favorites"}
         onClick={() => setView(view === "favorites" ? "all" : "favorites")} aria-label={t("pos.favoritesOnly")}>
-        <Star className={view === "favorites" ? "fill-current" : ""} /><span className="sm:hidden 2xl:inline">{t("pos.favorites")}</span>
+        <Star className={view === "favorites" ? "fill-current" : ""} /><span className="hidden 2xl:inline">{t("pos.favorites")}</span>
       </Button>
       <Button variant="ghost" className="min-w-11 gap-1.5 whitespace-normal px-2 aria-pressed:bg-primary/10" aria-pressed={view === "recent"}
         onClick={() => setView(view === "recent" ? "all" : "recent")} aria-label={t("pos.recent")}>
-        <Clock3 /><span className="sm:hidden 2xl:inline">{t("pos.recent")}</span>
+        <Clock3 /><span className="hidden 2xl:inline">{t("pos.recent")}</span>
       </Button>
-      <Button variant="outline" size="icon" className="ms-auto size-11 shrink-0" aria-label={list ? t("pos.layout.grid") : t("pos.layout.masonry")}
-        onClick={() => setLayout(list ? "grid" : "list")}>{list ? <LayoutGrid /> : <Rows3 />}</Button>
+      {(["grid", "list"] as const).map(mode =>
+        <Button key={mode} variant="ghost" size="icon" className="size-11 aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+          aria-label={t(mode === "grid" ? "pos.layout.grid" : "pos.layout.masonry")} aria-pressed={layout === mode}
+          onClick={() => setLayout(mode)}>{mode === "grid" ? <LayoutGrid /> : <Rows3 />}</Button>)}
     </div>
-  ), [view, list, t]);
+  ), [view, layout, t]);
 
   return (
-    <section className="till-products flex flex-col min-w-0 min-h-0 gap-2">
-      <div className="till-search flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 flex-1 basis-60">
+    <section className="till-products">
+      <div className="till-search flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
           <label className="form-control block h-12 cursor-text rounded-xl px-12 py-0 focus-within:outline focus-within:outline-2 focus-within:outline-ring focus-within:-outline-offset-1">
-            <Input data-barcode="" ref={searchInputRef} value={search} onChange={e => setSearch(e.target.value)}
+            <Input dir="auto" data-barcode="" ref={searchInputRef} value={search} onChange={e => setSearch(e.target.value)}
               onKeyDown={event => {
                 if (event.key !== "Enter" || event.repeat || event.nativeEvent.isComposing || !onScanCode) return;
                 const code = event.currentTarget.value.trim();
@@ -284,7 +312,8 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
         </div>
         {filters}
       </div>
-      <div ref={pane} className="scroll-soft min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <CategoryRail categories={categories} products={catalog} activeCategoryId={categoryId} onSelect={selectCategory} />
+      <div ref={pane} className="till-results scroll-soft min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {catalogReady && !orderedProducts.length && <div className="flex flex-col items-center gap-3 rounded-xl border bg-card p-8 text-center">
           <Search className="size-6 text-muted-foreground" />
           <p>{t(search.trim() || categoryId || view !== "all" ? "catalog.none" : "pos.emptyProducts")}</p>
