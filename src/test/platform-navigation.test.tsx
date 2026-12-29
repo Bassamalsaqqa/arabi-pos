@@ -9,6 +9,7 @@ import { nextAccessCheck } from "@/features/admin/queries";
 import AdminDashboardPage from "@/features/admin/AdminDashboardPage";
 import AdminOverviewPage from "@/features/admin/AdminOverviewPage";
 import AdminPlansPage from "@/features/admin/AdminPlansPage";
+import AdminSubscriptionsPage from "@/features/admin/AdminSubscriptionsPage";
 import type { FollowUp } from "@/types/platform";
 
 const data = vi.hoisted(() => ({ listTenants: vi.fn(), listSubscriptions: vi.fn(), listPlans: vi.fn(), overview: vi.fn() }));
@@ -19,10 +20,10 @@ vi.mock("@/app/ColorModeProvider", () => ({ useColorMode: () => ({ resolved: "li
 const company = { id: "shop", name: "Cedar", nameAr: "الأرز", companyCode: "cedar", plan: "pro", status: "active" };
 const pro = { id: "plan_pro", code: "pro", name: "Pro", nameAr: "احترافية", active: true, capabilities: { onlineMenu: true } };
 
-function mount(path: "tenants" | "plans" | "overview", locale: "en" | "ar") {
+function mount(path: "tenants" | "plans" | "overview" | "subscriptions", locale: "en" | "ar") {
   localStorage.setItem("pos.locale", locale);
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
-  const Page = { tenants: AdminDashboardPage, plans: AdminPlansPage, overview: AdminOverviewPage }[path];
+  const Page = { tenants: AdminDashboardPage, plans: AdminPlansPage, overview: AdminOverviewPage, subscriptions: AdminSubscriptionsPage }[path];
   render(<MemoryRouter initialEntries={[path === "overview" ? "/admin" : "/admin/" + path]}>
     <I18nProvider><QueryClientProvider client={client}>
       <AdminPlansContext.Provider value={{ canManagePlans: true, deny: vi.fn(), keep: vi.fn() }}>
@@ -163,6 +164,19 @@ it("rechecks the next trading boundary against server time and allows for an ext
   expect(nextAccessCheck([{ access: grace }, { access }], 2000)).toBe(3000);
   expect(nextAccessCheck([{ access: grace }], 5000)).toBe(7200000);
   expect(nextAccessCheck([{ access: { ...access, mode: "restricted" } }], 0)).toBe(false);
+});
+
+it.each(["ar", "en"] as const)("distinguishes trading access from the reason for reviewing legacy terms · %s", async locale => {
+  const ar = locale === "ar";
+  data.listSubscriptions.mockResolvedValue([{
+    tenantId: company.id, planId: pro.id, status: "active", rate: null, billingInterval: null,
+    access: { mode: "review", reason: "legacy_terms", endsAt: null },
+  }]);
+  const row = await mount("subscriptions", locale).findByRole("link", { name: /cedar/ });
+  expect(row).toHaveTextContent(ar ? "البيع متاح" : "Can sell");
+  expect(within(row).getByText(ar ? "شروط تحتاج تأكيدًا" : "Confirm terms")).toBeVisible();
+  expect(row).toHaveTextContent(ar ? "موعد الانتهاء غير مؤكّد" : "Expiry unconfirmed");
+  expect(row.querySelector("time")).toBeNull();
 });
 
 it.each(["ar", "en"] as const)("shows who can sell and filters only explicit practice records · %s", async locale => {

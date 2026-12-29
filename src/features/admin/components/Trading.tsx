@@ -12,7 +12,7 @@ export function Trading({ tenant, sub }: { tenant: Tenant; sub?: Subscription })
   return <>
     <span className={stopped ? "font-semibold text-destructive" : "font-medium"}>
       {text(stopped ? "restricted" : access ? "trading" : "checkTrading")}
-      {reason && <> · {text(reason)}</>}
+      {reason && <> · <span>{text(reason)}</span></>}
     </span>
     {end ? <span className="text-muted-foreground">
       {text(grace ? "graceUntil" : sub?.status === "trialing" ? "trialEnd" : "validTo")}{" "}
