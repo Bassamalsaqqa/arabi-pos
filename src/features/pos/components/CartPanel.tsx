@@ -282,15 +282,14 @@ export function CartPanel({ compactPayment, storeReady, cart, productsById, cash
             {previousAmount ? <div>
               <span>{locale === "ar" ? "المبلغ السابق" : "Previous entry"}</span>
               <bdi className="num">{previousAmount}</bdi>
-            </div> : awaitingCash && outstanding > 0 ? (
-              // Reserve the result slot without announcing the same amount twice or moving the cash field.
-              <div className="invisible" aria-hidden="true">
-                <span>{t("pos.changeBack")}</span>
-                <bdi>&nbsp;</bdi>
-              </div>
-            ) : (outstanding > 0 || cart.paidCash) && <div className={validCash && !outstanding ? "till-change" : cart.cashText ? "till-short" : "text-muted-foreground"}>
-              <span>{t(outstanding > 0 ? "pos.stillDue" : "pos.changeBack")}</span>
-              <bdi className="num" data-testid="change-due">{cart.cashText && !validCash ? "—" : money(outstanding || cart.changeDue)}</bdi>
+            </div> : (outstanding > 0 || cart.paidCash) && <div aria-hidden={awaitingCash || undefined}
+              className={awaitingCash ? "invisible" : validCash && !outstanding ? "till-change" : cart.cashText ? "till-short" : "text-muted-foreground"}>
+              <span className="till-result-label" data-alternate={t(outstanding > 0 ? "pos.changeBack" : "pos.stillDue")}>
+                <span>{t(outstanding > 0 ? "pos.stillDue" : "pos.changeBack")}</span>
+              </span>
+              <bdi className="num" data-testid={awaitingCash ? undefined : "change-due"}>
+                {awaitingCash ? "\u00a0" : cart.cashText && !validCash ? "—" : money(outstanding || cart.changeDue)}
+              </bdi>
             </div>}
           </>}
         </div>

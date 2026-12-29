@@ -177,6 +177,10 @@
   line-height: 1.25;
 }
 .till-amounts > div + div { padding-inline: 8px; border-radius: 12px; }
+/* Reserve both localized captions so entering a partial payment cannot move the controls. */
+.till-result-label { display: grid; }
+.till-result-label::before { content: attr(data-alternate); visibility: hidden; }
+.till-result-label::before, .till-result-label > span { grid-area: 1 / 1; }
 .till-change { background: hsl(var(--arabi-mint)); color: hsl(var(--arabi-green)); }
 .till-short { background: hsl(var(--arabi-honey)); color: hsl(var(--arabi-warn)); }
 .till-amounts > div > bdi {
@@ -290,6 +294,10 @@
   .till-category-label { max-width: 50cqi; white-space: normal; overflow-wrap: break-word; }
   .till-category-strip .num { flex: none; font-size: .875em; }
   .till-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .till-grid > div > button[aria-pressed] { width: 44px; height: 44px; }
+}
+@container catalog (width < 14rem) {
+  .till-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @container till (height < 540px) {
   .pos-canvas[data-single=true] .till-switch { padding: 2px 4px; gap: 4px; }
@@ -315,9 +323,18 @@
     gap: 0;
     padding: 0 1px;
     font-size: 1rem;
-    min-height: max(44px, 2lh);
+    min-height: max(44px, 2.5em);
   }
   .till-switch button { line-height: 1.08; padding-block: 0; }
+  .till-switch button:first-child { min-width: max-content; padding-inline: 3px; }
+  @container till (width < 14rem) {
+    .pos-canvas[data-single=true] .till-switch[data-pane]:not([data-pane=pay]) { grid-template-columns: 1fr 1fr; }
+    .pos-canvas[data-single=true] .till-switch:not([data-pane=pay]) [data-testid=show-ticket] {
+      grid-area: 1 / 1 / 2 / -1;
+      flex-direction: row;
+      gap: 4px;
+    }
+  }
   .till-workspace[data-loading=true] .till-payment,
   .till-workspace[data-separate=true][data-pane=ticket] .till-payment { display: none; }
   .till-workspace[data-pane=pay] .till-ticket { grid-template-rows: auto auto; align-content: safe center; }
@@ -329,6 +346,7 @@
   .till-notes .cash-chip { flex-basis: 0; }
 }
 @container till (height < 360px) {
+  .till-amounts { gap: 3px; }
   .till-workspace[data-pane=products] { padding-block-start: 2px; }
   .till-products { gap: 4px; }
   .till-switch { padding-inline: 4px; }

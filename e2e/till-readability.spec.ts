@@ -44,7 +44,7 @@ async function setScale(page: Page, scale: number) {
 }
 
 for (const locale of ["ar", "en"] as const) {
-  test(`large till totals, discounts and change stay intact at enlarged text · ${locale}`, async ({ page, request }) => {
+  test(`large till totals, discounts and change stay intact at enlarged text · ${locale}`, async ({ page, request, browserName }) => {
     test.setTimeout(60000);
     await startTill(page, request, locale, 5678901234.25);
     await page.locator(".till-grid button").first().click();
@@ -84,7 +84,7 @@ for (const locale of ["ar", "en"] as const) {
           panel.scrollTop += el.getBoundingClientRect().top - panel.getBoundingClientRect().top;
         });
         await expect(amounts).toBeInViewport({ ratio: 1 });
-        if (process.env.POS_EVIDENCE_DIR) {
+        if (process.env.POS_EVIDENCE_DIR && browserName === "chromium") {
           await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/money-" + key + ".png", animations: "disabled" });
         }
         await cash.evaluate(el => {
@@ -92,7 +92,7 @@ for (const locale of ["ar", "en"] as const) {
           panel.scrollTop += el.getBoundingClientRect().top - panel.getBoundingClientRect().top - 10;
         });
         await expect(cash).toBeInViewport({ ratio: 1 });
-        if (process.env.POS_EVIDENCE_DIR && width === 640) {
+        if (process.env.POS_EVIDENCE_DIR && browserName === "chromium" && width === 640) {
           await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/entry-" + key + ".png", animations: "disabled" });
         }
         await expect(page.locator(".pos-action-primary")).toBeEnabled();
@@ -123,6 +123,9 @@ test.describe("touch checkout", () => {
             for (const task of await tasks.all()) {
               await task.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
               await expectWholeWords(task, (await task.textContent())!.trim());
+            }
+            for (const tab of await page.locator(".till-switch button:visible").all()) {
+              await expectWholeWords(tab, (await tab.innerText()).trim());
             }
             expect(await page.locator(".till-results").evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(44);
             const all = page.locator(".till-category-strip button").first();
@@ -164,7 +167,7 @@ test.describe("touch checkout", () => {
       }
     });
 
-    for (const [width, height] of [[320, 568], [640, 360]]) {
+    for (const [width, height] of [[320, 568], [600, 360], [640, 360]]) {
       test(`discounted sale by touch at 200% · ${locale} ${width}×${height}`, async ({ page, request, browserName }) => {
         const stats = await startTill(page, request, locale, 100);
         await page.locator(".till-grid button").first().tap();
@@ -197,6 +200,8 @@ test.describe("touch checkout", () => {
         await expect(page.getByTestId("change-due")).toContainText("10.00");
         await expect(finish).toBeEnabled();
         expect(await offsets()).toEqual(before);
+        await amounts.scrollIntoViewIfNeeded();
+        await expect(amounts).toBeInViewport({ ratio: 1 });
         if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
           path: process.env.POS_EVIDENCE_DIR + "/sale-" + browserName + "-" + locale + "-" + width + ".png",
         });
@@ -222,6 +227,10 @@ test.describe("touch checkout", () => {
           }
         }
         await expect(finish).toBeInViewport({ ratio: 1 });
+        expect(await readableAmounts(page, ".cash-chip bdi")).toEqual([]);
+        if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
+          path: process.env.POS_EVIDENCE_DIR + "/finish-" + browserName + "-" + locale + "-" + width + ".png",
+        });
         const target = await finish.evaluate(button => {
           const box = button.getBoundingClientRect();
           const xs = [box.left + 8, box.left + box.width / 2, box.right - 8];
@@ -229,10 +238,6 @@ test.describe("touch checkout", () => {
           if (box.width < 44 || box.height < 48 ||
             !xs.every(x => ys.every(y => button.contains(document.elementFromPoint(x, y))))) throw Error("Obstructed Finish");
           return { x: xs[1], y: ys[1] };
-        });
-        expect(await readableAmounts(page, ".cash-chip bdi")).toEqual([]);
-        if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
-          path: process.env.POS_EVIDENCE_DIR + "/finish-" + browserName + "-" + locale + "-" + width + ".png",
         });
         const posted = page.waitForResponse(r => r.url().endsWith("/orders") && r.request().method() === "POST");
         await page.touchscreen.tap(target.x, target.y);
