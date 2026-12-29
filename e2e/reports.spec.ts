@@ -139,10 +139,16 @@ function watchReversals(page: Page) {
   return { approvals, reservations, writes };
 }
 
+// Store midnight can move the fixture sale out of Today during sign-in.
+async function visitSale(page: Page, token: string, sale: { id: string; receiptNumber: string }, locale: "ar" | "en" = "en") {
+  await visit(page, token, "/orders?id=" + encodeURIComponent(sale.id), locale);
+  await expect(page.getByRole("main")).toContainText(sale.receiptNumber);
+}
+
 test("voiding a split receipt requires terminal confirmation and restores the drawer only once", async ({ page, request }) => {
   const { session, headers, drawer, sale } = await tradingDay(request);
   const { reservations, writes } = watchReversals(page);
-  await visit(page, session.token, "/orders");
+  await visitSale(page, session.token, sale);
   await page.getByRole("button", { name: "Void", exact: true }).click();
   const dialog = page.getByRole("dialog");
   const confirm = dialog.getByRole("button", { name: "Confirm void" });
@@ -298,7 +304,9 @@ async function reviewDay(request: APIRequestContext, page: Page, route: string, 
   if (manager) await day.post("/users", { name: "Team lead", username: "lead", role: "manager", password, pin: "4848" });
   const login = await request.post(base + "/auth/login", { data: { companyCode: day.owner.companyCode, username: "till", password } });
   expect(login.ok(), await login.text()).toBeTruthy();
-  await visit(page, (await login.json()).data.token, route, locale);
+  const { token } = (await login.json()).data;
+  if (route === "/orders") await visitSale(page, token, day.sale, locale);
+  else await visit(page, token, route, locale);
   return day;
 }
 
