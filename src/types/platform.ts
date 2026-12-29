@@ -184,7 +184,7 @@ export interface CollectionRow extends Pick<InvoiceEvent, "id" | "date" | "recor
 }
 
 export interface CollectionPage {
-  company: { id: string; name: string; nameAr?: string | null; companyCode?: string | null } | null;
+  company: { id: string; name: string; nameAr?: string | null; companyCode?: string | null; isPractice?: boolean } | null;
   asOf: string;
   from: string;
   to: string;
