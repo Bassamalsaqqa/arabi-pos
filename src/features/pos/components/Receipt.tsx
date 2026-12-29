@@ -97,7 +97,9 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
             <tr key={it.id} className="align-top">
               <td className="text-start py-0.5">
                 <div><bdi>{catalogName(it, locale)}</bdi></div>
-                {(it.sku || it.barcode) && <bdi className="block text-[11px] [overflow-wrap:anywhere]">{stockCodes(it)}</bdi>}
+                {(it.sku || it.barcode) && <div className="text-[11px] [overflow-wrap:anywhere]">
+                  <bdi className="print:block">{stockCodes(it)}</bdi>
+                </div>}
                 {it.modifiers.length > 0 && (
                   <div className="text-[11px]">
                     {it.modifiers.map((m, index) => (

@@ -9,6 +9,7 @@ import LoginPage from "@/features/auth/LoginPage";
 import { ShiftReportDialog } from "@/features/cash-sessions/components/ShiftReportDialog";
 import { CustomerPaymentReceiptDialog } from "@/features/customer-debts/components/CustomerPaymentReceiptDialog";
 import { Receipt } from "@/features/pos/components/Receipt";
+import { ReceiptDialog } from "@/features/pos/components/ReceiptDialog";
 import { OnlineMenuSettings } from "@/features/settings/components/OnlineMenuSettings";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
@@ -104,6 +105,24 @@ it("preserves a published showcase and an unmarked trial's receipts", async () =
   mount(<><AccessNotice /><Receipt order={order} /><OnlineMenuSettings onDirty={vi.fn()} /></>);
   expect(await screen.findByRole("link")).toHaveAttribute("href", published.publicUrl);
   expect(screen.queryByText("Practice only")).toBeNull();
+});
+
+it("pages a long receipt without scrolling the print controls or adding the cue to the paper", () => {
+  const item = { id: "i", productId: "p", name: "Water", nameAr: "مياه", sku: "MKT-100", quantity: 1, unitPrice: 8, lineTotal: 8, modifiers: [] };
+  mount(<ReceiptDialog order={{ ...order, items: [item] }} onClose={vi.fn()} />, "ar");
+  const region = screen.getByRole("region");
+  expect(screen.queryByRole("button", { name: "المزيد" })).toBeNull();
+  expect(screen.getByText("MKT-100").matches("td > div > bdi")).toBe(true);
+  Object.defineProperties(region, { clientHeight: { value: 300 }, scrollHeight: { value: 556 } });
+  fireEvent.scroll(region);
+  expect(region).not.toContainElement(screen.getByRole("button", { name: "طباعة الإيصال" }));
+  const more = screen.getByRole("button", { name: "المزيد" });
+  expect(region).not.toContainElement(more);
+  fireEvent.click(more);
+  expect(region.scrollTop).toBe(256);
+  fireEvent.scroll(region);
+  fireEvent.click(screen.getByRole("button", { name: "للأعلى" }));
+  expect(region.scrollTop).toBe(0);
 });
 
 it.each([false, true])("marks the printable customer payment with copy=%s and retains copy auditing", async copy => {

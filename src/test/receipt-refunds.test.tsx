@@ -66,6 +66,7 @@ async function approve(kind: "refund" | "void" = "refund") {
 
 beforeEach(() => {
   vi.stubGlobal("React", React);
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   authTokens.set("merchant", "login-A");
   network.status = "online";
   localStorage.setItem("pos.locale", "en");

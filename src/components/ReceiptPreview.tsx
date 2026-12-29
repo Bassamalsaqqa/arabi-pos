@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Printer } from "lucide-react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronUp, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -16,12 +16,39 @@ interface ReceiptPreviewProps {
 }
 
 export function ReceiptPreview({ title, onClose, printer, recordCopy, ready = true, controls, children }: ReceiptPreviewProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const [region, setRegion] = useState<HTMLDivElement | null>(null);
+  const [jump, setJump] = useState<"more" | "top">();
+  useLayoutEffect(() => {
+    if (!region) return;
+    const update = () => {
+      const end = region.scrollHeight - region.clientHeight;
+      setJump(end <= 1 ? undefined : region.scrollTop < end - 1 ? "more" : "top");
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(region);
+    if (region.firstElementChild) observer.observe(region.firstElementChild);
+    region.addEventListener("scroll", update);
+    update();
+    return () => {
+      observer.disconnect();
+      region.removeEventListener("scroll", update);
+    };
+  }, [region]);
+  const scroll = () => {
+    if (region) region.scrollTop = jump === "more" ? region.scrollTop + Math.max(44, region.clientHeight - 44) : 0;
+  };
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
-      <DialogContent className="max-w-md grid-rows-[auto_minmax(5rem,1fr)_auto] gap-3">
-        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
-        <div className="scroll-soft overflow-y-auto rounded-lg border bg-muted p-1.5" tabIndex={0} role="region" aria-label={title}>
+      <DialogContent className="receipt-preview max-w-md grid-rows-[auto_minmax(5rem,1fr)_auto] gap-3">
+        <DialogHeader className="flex-row items-center justify-between pe-10">
+          <DialogTitle>{title}</DialogTitle>
+          {jump && <Button variant="ghost" size="sm" className="shrink-0 gap-1 px-2 text-primary" onClick={scroll}>
+            {jump === "more" ? <>{t("nav.more")}<ChevronDown aria-hidden /></>
+              : <>{locale === "ar" ? "للأعلى" : "Top"}<ChevronUp aria-hidden /></>}
+          </Button>}
+        </DialogHeader>
+        <div ref={setRegion} className="scroll-soft overflow-y-auto rounded-lg border bg-muted p-1.5" tabIndex={0} role="region" aria-label={title}>
           {children}
         </div>
         <div className="space-y-2">
