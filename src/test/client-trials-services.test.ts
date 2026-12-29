@@ -2,7 +2,7 @@ import { webcrypto } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/services/api";
 import { remoteAdminApi } from "@/services/api/admin.remote";
-import { stockMovements } from "@/services/api/mockData";
+import { auditLogs, categories, products, stockMovements, stores, subscriptions, tenants, users } from "@/services/api/mockData";
 import { authTokens } from "@/services/authTokens";
 import * as http from "@/services/http";
 import type { CompanyInput } from "@/types/platform";
@@ -23,10 +23,34 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-it("keeps legacy presets independent and prevents practice publication even on a menu plan", async () => {
-  const input = { ...shop("demo-corner"), preset: "market" } as const;
-  const legacy = await api.admin.createTenant(input);
-  expect(legacy.tenant).toMatchObject({ isPractice: false, productsCount: 5 });
+it("rejects new sample stock for real and unmarked shops without changing old inventory, access or history", async () => {
+  const real = await api.admin.createTenant({ ...shop("real"), isPractice: false });
+  const legacy = await api.admin.company("t_demo_cafe");
+  expect(legacy.tenant.isPractice).toBe(false);
+  expect(legacy.tenant.productsCount).toBeGreaterThan(0);
+  const state = { tenants, subscriptions, stores, users, categories, products, stockMovements, auditLogs };
+  const before = structuredClone(state);
+  for (const preset of ["market", "cafe", "bakery"] as const) {
+    const input = { ...shop("unmarked"), preset };
+    await expect(api.admin.createTenant(input)).rejects.toMatchObject({ field: "preset" });
+    await expect(api.admin.createTenant({ ...input, isPractice: false })).rejects.toMatchObject({ field: "preset" });
+    for (const id of [real.tenant.id, legacy.tenant.id]) {
+      const branch = { name: "Second", preset, isPractice: true };
+      await expect(api.admin.createTenantStore(id, branch)).rejects.toMatchObject({ field: "preset" });
+    }
+  }
+  expect(state).toEqual(before);
+  const branch = await api.admin.createTenantStore(legacy.tenant.id, { name: "Market", businessType: "grocery" });
+  for (const rows of [categories, products, stockMovements]) expect(rows.some(row => row.storeId === branch.id)).toBe(false);
+  expect((await api.admin.company(legacy.tenant.id)).tenant).toMatchObject({
+    isPractice: false, productsCount: legacy.tenant.productsCount, storesCount: legacy.tenant.storesCount + 1,
+  });
+});
+
+it("prevents practice publication even on a menu plan", async () => {
+  const input = shop("demo-corner");
+  const real = await api.admin.createTenant(input);
+  expect(real.tenant).toMatchObject({ isPractice: false, productsCount: 0 });
   await api.auth.login(input.companyCode, "owner", input.ownerPassword);
   expect((await api.store.getOnlineMenu()).available).toBe(true);
   await api.auth.logout();
@@ -44,7 +68,7 @@ it("keeps legacy presets independent and prevents practice publication even on a
     .rejects.toThrow("unavailable");
   const impact = await api.platform.retirementImpact("plan_trial");
   expect(impact.companies.find(c => c.id === practice.tenant.id)?.menuStops).toBe(false);
-  expect(impact.companies.find(c => c.id === legacy.tenant.id)?.menuStops).toBe(true);
+  expect(impact.companies.find(c => c.id === real.tenant.id)?.menuStops).toBe(true);
   const sub = (await api.platform.getSubscriptionByTenant(practice.tenant.id))!;
   await api.platform.changeSubscription(practice.tenant.id, sub.id, { operation: "pause", revision: sub.revision, reason: "Break" });
   expect((await api.admin.overview()).attention.find(row => row.tenantId === practice.tenant.id))

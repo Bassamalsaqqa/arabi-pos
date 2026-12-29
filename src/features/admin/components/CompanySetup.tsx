@@ -100,7 +100,7 @@ function SetupForm({ source, draft, plans, policy, done, reloadPolicy, reload, u
   useEffect(() => {
     if (rejectedPassword) void reloadPolicy();
   }, [rejectedPassword, reloadPolicy]);
-  const stale = !rejectedPassword && !!field && ["plan", "planRevision", "rate", "expectedTrialDurationDays", "ownerPassword", "practiceSourceId"].includes(field);
+  const stale = !rejectedPassword && !!field && ["plan", "planRevision", "rate", "expectedTrialDurationDays", "ownerPassword", "practiceSourceId", "preset"].includes(field);
   const interrupted = save.interrupted;
   const login = useRef<HTMLDetailsElement>(null);
   const options = useRef<HTMLDetailsElement>(null);

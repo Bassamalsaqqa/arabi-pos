@@ -44,12 +44,14 @@ function company(id: string): CompanyDetails {
   };
 }
 
-function newBranch(tenantId: string, input: BranchInput, first = false) {
-  const store = makeStore(uid("s"), tenantId, required(input.name, "name"), {
+function newBranch(tenant: Tenant, input: BranchInput, first = false) {
+  const preset = input.preset === undefined ? "blank" : input.preset;
+  if (!STARTER_PRESETS.includes(preset) || (preset !== "blank" && tenant.isPractice !== true)) throw new ValidationError("preset");
+  const store = makeStore(uid("s"), tenant.id, required(input.name, "name"), {
     nameAr: input.nameAr, branchType: first ? "main" : "other", businessType: input.businessType ?? "",
     address: input.address ?? "", phone: input.phone ?? "",
   });
-  const seed = buildPresetSeed(input.preset ?? "blank", store.id);
+  const seed = buildPresetSeed(preset, store.id);
   stores.push(store);
   categories.push(...seed.categories);
   products.push(...seed.products);
@@ -68,7 +70,6 @@ function practiceSource(input: CompanyInput) {
   const { isPractice, preset, practiceSourceId, practiceReviewed } = input;
   if ("realTenantId" in input) throw new ValidationError("realTenantId");
   if (isPractice !== undefined && typeof isPractice !== "boolean") throw new ValidationError("isPractice");
-  if (preset !== undefined && !STARTER_PRESETS.includes(preset)) throw new ValidationError("preset");
   if (practiceSourceId === undefined) {
     if (isPractice && (!preset || preset === "blank")) throw new ValidationError("preset");
     if (practiceReviewed !== undefined) throw new ValidationError("practiceReviewed");
@@ -77,7 +78,6 @@ function practiceSource(input: CompanyInput) {
   const source = tenants.find(t => t.id === practiceSourceId);
   if (!source?.isPractice || source.realTenantId) throw new ValidationError("practiceSourceId");
   if (isPractice) throw new ValidationError("isPractice");
-  if (preset !== undefined && preset !== "blank") throw new ValidationError("preset");
   if (practiceReviewed !== true) throw new ValidationError("practiceReviewed");
   return source;
 }
@@ -137,7 +137,7 @@ export const adminApi = {
       createdAt: new Date().toISOString(), storesCount: 1, usersCount: 1,
     };
     const username = required(input.ownerUsername, "ownerUsername").toLowerCase();
-    const store = newBranch(tenant.id, { ...input, name: input.branchName, nameAr: input.branchNameAr, address: input.address || input.city }, true);
+    const store = newBranch(tenant, { ...input, name: input.branchName, nameAr: input.branchNameAr, address: input.address || input.city }, true);
     const owner: User = {
       id: uid("u"), tenantId: tenant.id, storeId: store.id, storeIds: [store.id],
       name: tenant.ownerName, username, role: "owner", active: true, createdAt: tenant.createdAt,
@@ -190,7 +190,9 @@ export const adminApi = {
   createTenantStore: async (id: string, input: BranchInput) => {
     const owner = users.find(u => u.tenantId === id && u.active && (u.storeIds ?? [u.storeId]).some(s => branchRole(u, s) === "owner"));
     if (!owner) throw new ValidationError("owner");
-    const branch = newBranch(id, input);
+    const tenant = tenants.find(t => t.id === id);
+    if (!tenant) throw new ValidationError("tenantId");
+    const branch = newBranch(tenant, input);
     owner.storeIds = [...(owner.storeIds ?? [owner.storeId]), branch.id];
     owner.rolesByStore = { ...owner.rolesByStore, [branch.id]: "owner" };
     appendAuditLog({ action: "branch.created", targetType: "branch", targetId: branch.id, tenantId: id, after: branch, message: branch.name });

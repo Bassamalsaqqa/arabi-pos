@@ -1626,7 +1626,7 @@ const ar = {
   "admin.ownerEmail": "بريد المالك",
   "admin.address": "العنوان",
   "branch.empty.title": "لا توجد منتجات بعد",
-  "branch.empty.hint": "هذا الفرع فارغ. أضف منتجاتك أو اختر محتوى ابتدائي عند إنشاء الفرع.",
+  "branch.empty.hint": "أضف منتجاتك لتظهر في شاشة الكاشير.",
   "branch.empty.cta": "إضافة منتج",
   "branch.empty.setupCard": "اكتمل إنشاء الفرع. ابدأ بإضافة المنتجات لتظهر في شاشة الكاشير.",
 
@@ -3262,7 +3262,7 @@ const en: Record<TranslationKey, string> = {
   "admin.ownerEmail": "Owner email",
   "admin.address": "Address",
   "branch.empty.title": "No products yet",
-  "branch.empty.hint": "This branch has no products yet. Add products or pick a starter preset when creating the branch.",
+  "branch.empty.hint": "Add products to show them on the cashier screen.",
   "branch.empty.cta": "Add product",
   "branch.empty.setupCard": "Branch ready. Add products so they appear on the cashier screen.",
 

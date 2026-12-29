@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import { Download, FileUp, Printer, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useCsvFilename } from "@/hooks/useCsvFilename";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Category, Product } from "@/types";
 import { downloadCsv, productsToCsv } from "../utils/catalogCsv";
@@ -18,6 +19,7 @@ interface CatalogToolsProps {
 
 export function CatalogTools({ products, categories, selected, onChanged }: CatalogToolsProps) {
   const { t } = useI18n();
+  const csvFilename = useCsvFilename();
   const [dialog, setDialog] = useState<"import" | "bulk" | "labels">();
   const close = () => setDialog(undefined);
   return <>
@@ -31,7 +33,7 @@ export function CatalogTools({ products, categories, selected, onChanged }: Cata
           <span className="sm:hidden">{t("file.import")}</span>
         </Button>
         {!!products.length && <Button size="sm" variant="secondary" className="max-sm:px-2" aria-label={t("products.export")} title={t("products.export")}
-          onClick={() => downloadCsv(productsToCsv(products, categories), "catalog.csv")}>
+          onClick={() => downloadCsv(productsToCsv(products, categories), csvFilename("catalog.csv"))}>
           <Download className="hidden sm:block" /><span className="hidden sm:inline">{t("products.export")}</span>
           <span className="sm:hidden">{t("file.export")}</span>
         </Button>}

@@ -92,7 +92,7 @@ it("retains an uncertain branch on a mismatched receipt, malformed store or unve
   }
 });
 
-it("keeps ambiguous failures but releases a rejected branch when the owner must be corrected", async () => {
+it.each(["owner", "preset"])("keeps ambiguous failures but releases a branch after definitive %s rejection", async field => {
   const post = send();
   await identify(post, "first", 1);
   const rejection = (field: string) => new http.ApiError(422, "validation_failed", "Rejected", { [field]: ["Changed"] });
@@ -100,7 +100,7 @@ it("keeps ambiguous failures but releases a rejected branch when the owner must 
     .mockRejectedValueOnce(new http.ApiError(403, "forbidden", "Forbidden"))
     .mockRejectedValueOnce(rejection("idempotencyKey"))
     .mockResolvedValueOnce({ ...branch, tenantId: "wrong" })
-    .mockRejectedValueOnce(rejection("owner"));
+    .mockRejectedValueOnce(rejection(field));
   await expect(admin.createTenantStore("company", bakery)).rejects.toThrow("lost");
   const key = new Headers(post.mock.calls[0][1]?.headers).get("Idempotency-Key")!;
   const retry = () => admin.createTenantStore("company", bakery, key);

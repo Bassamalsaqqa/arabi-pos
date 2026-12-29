@@ -90,6 +90,8 @@ export const platformText = {
   "setupOptions": ["الخطة وتفاصيل الفرع", "Plan and branch details"],
   "shopStart": ["كيف بدك تبدأ؟", "How do you want to start?"],
   "startEmpty": ["بداية فارغة", "Start empty"],
+  "startsEmpty": ["يبدأ فارغًا", "Starts empty"],
+  "samplesRestricted": ["النماذج للمتاجر التجريبية فقط. حدّث البيانات وراجع اختياراتك.", "Samples are for practice shops only. Refresh and review your choices."],
   "startPractice": ["تجربة ببيانات وهمية", "Practice with samples"],
   "practiceOnly": ["تجربة فقط", "Practice only"],
   "sampleChoice": ["اختر نموذجًا", "Choose samples"],

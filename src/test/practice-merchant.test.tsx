@@ -10,6 +10,8 @@ import { ShiftReportDialog } from "@/features/cash-sessions/components/ShiftRepo
 import { CustomerPaymentReceiptDialog } from "@/features/customer-debts/components/CustomerPaymentReceiptDialog";
 import { Receipt } from "@/features/pos/components/Receipt";
 import { ReceiptDialog } from "@/features/pos/components/ReceiptDialog";
+import { CatalogTools } from "@/features/products/components/CatalogTools";
+import { productsToCsv } from "@/features/products/utils/catalogCsv";
 import { OnlineMenuSettings } from "@/features/settings/components/OnlineMenuSettings";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
@@ -184,4 +186,27 @@ it.each([true, false])("keeps CSV data intact and marks the filename only for pr
   expect(createObjectURL.mock.calls[0][0]).toBe(content);
   vi.advanceTimersByTime(1000);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:fixture");
+});
+
+it.each([true, false, undefined])("names catalog exports by authenticated practice status (%s) without changing exact costs", async practice => {
+  tenant.isPractice = practice;
+  const products = [{ id: "p", storeId: "shop", name: "Coffee", categoryId: "c", price: 3, active: true,
+    modifierGroupIds: [], cost: 0, costBasis: { amount: 4, quantity: 1000 } }];
+  const categories = [{ id: "c", storeId: "shop", name: "Drinks", active: true, sortOrder: 1, color: "" }];
+  const createObjectURL = vi.fn<(data: Blob) => string>(() => "blob:catalog");
+  vi.stubGlobal("URL", class extends URL { static createObjectURL = createObjectURL; static revokeObjectURL = vi.fn(); });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  mount(<CatalogTools products={products} categories={categories} selected={[]} onChanged={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+  expect(click).toHaveBeenCalledOnce();
+  expect(click.mock.contexts[0]).toHaveProperty("download", practice ? "practice-only-catalog.csv" : "catalog.csv");
+  const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.readAsArrayBuffer(createObjectURL.mock.calls[0][0]);
+  });
+  const csv = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+  expect(csv).toBe(productsToCsv(products, categories));
+  expect(csv).toContain("4.00,1000");
 });
