@@ -115,7 +115,7 @@ function ShopLinks({ onClose, children }: { onClose: () => void; children: React
       <div className="flex min-w-0 flex-wrap items-center gap-2 pe-9">
         <DialogTitle>{t("nav.sidebar")}</DialogTitle>
         <HeaderBranchSwitcher />
-        <div className="ms-auto flex"><LangSwitch /><SunMoonSwitch /></div>
+        <div className="ms-auto flex"><LangSwitch className="w-28" /><SunMoonSwitch /></div>
       </div>
       <nav className="scroll-soft grid min-h-0 gap-4 overflow-y-auto overscroll-contain p-1.5"
         aria-label={t("nav.sidebar")}>

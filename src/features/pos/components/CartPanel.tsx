@@ -146,6 +146,7 @@ export function CartPanel({ compactPayment, storeReady, cart, productsById, cash
   const retryHandback = cashReturn.retryRead ?? (cashReturn.probeFailed ? cashReturn.retryProbe : undefined);
   const unsavedCash = cart.failedCash?.kind === "entry" ? cart.failedCash.cashText : undefined;
   const checkEntry = cashAction === "check";
+  const showCash = (hasCash && cart.remainingDue > 0) || !!cart.cashText || cart.unconfirmedCash || !!cart.priorCashText || !!cart.failedCash || checkEntry;
   const previous = cart.priorCashText ? readMoney(cart.priorCashText)
     : unsavedCash !== undefined && cart.paidCash ? cart.cashReceived : undefined;
   const previousAmount = previous ? money(previous) : undefined;
@@ -282,6 +283,8 @@ export function CartPanel({ compactPayment, storeReady, cart, productsById, cash
             </div>}
           </>}
         </div>
+        {showCash && cashAction === "return" &&
+          <Button variant="outline" className="till-return-cash h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
         {!compactPayment && <div className="till-methods till-actions">
           {hasCash && <button type="button" className="till-cash-method" disabled={!takeCash} onClick={() => document.getElementById("cash-received")?.focus()}>
             <Banknote />{t("receipt.method.cash")}
@@ -295,7 +298,7 @@ export function CartPanel({ compactPayment, storeReady, cart, productsById, cash
           {t("common.retry")}
         </Button>}
         {storeReady && disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
-        {((hasCash && cart.remainingDue > 0) || !!cart.cashText || cart.unconfirmedCash || !!cart.priorCashText || !!cart.failedCash || checkEntry) && <>
+        {showCash && <>
           <div className="till-cash">
             <label htmlFor="cash-received" className="inline-flex items-center gap-1.5 font-semibold">
               <Banknote className="size-5" />{t("pos.cashTender")}
@@ -308,8 +311,6 @@ export function CartPanel({ compactPayment, storeReady, cart, productsById, cash
               }} />
             <NumericKeypad disabled={!takeCash} value={cart.cashText} onChange={setCash} triggerClassName="size-11" />
           </div>
-          {cashAction === "return" &&
-            <Button variant="outline" className="till-return-cash h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
           {unsavedCash !== undefined ? <>
             <p role="alert" className="text-destructive">{t("pos.keepCashOpen")}</p>
             <Button variant="outline" className="min-h-11" disabled={!cashReturn.canRetry}
@@ -348,7 +349,7 @@ export function CartPanel({ compactPayment, storeReady, cart, productsById, cash
           close();
         }} />}
       {(dialog === "quantity" || dialog === "note") && <Dialog open onOpenChange={open => { if (!open) close(); }}>
-        <DialogContent className="max-w-sm" onCloseAutoFocus={event => {
+        <DialogContent className="max-w-sm max-sm:w-[calc(100%-1rem)] max-sm:bottom-2 max-sm:rounded-b-3xl" onCloseAutoFocus={event => {
           if (dialog === "quantity" && quantityButton.current?.isConnected) {
             event.preventDefault();
             quantityButton.current.focus();

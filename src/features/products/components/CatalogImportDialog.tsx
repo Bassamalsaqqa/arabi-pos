@@ -94,7 +94,7 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
   };
 
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <DialogContent className="max-w-2xl rounded-3xl [@media(min-height:32rem)]:grid-rows-[auto_minmax(8rem,1fr)_auto]" aria-busy={pending}>
+    <DialogContent className="max-w-2xl rounded-3xl [@media(max-height:32rem)]:gap-2 [@media(max-height:32rem)]:p-3 [@media(min-height:32rem)]:grid-rows-[auto_minmax(8rem,1fr)_auto]" aria-busy={pending}>
       <DialogHeader>
         <DialogTitle>{t(batch ? "products.import.preview" : "products.import")}</DialogTitle>
         <DialogDescription className="[overflow-wrap:anywhere]">

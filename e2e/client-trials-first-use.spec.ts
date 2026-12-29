@@ -90,11 +90,9 @@ for (const { width, height, hasTouch, font, delay } of sizes) {
         await expect(page.locator("#startPractice")).toBeChecked();
         const preset = page.locator("#preset");
         await expect(preset).toHaveValue("");
-        if (hasTouch) await preset.selectOption("market");
-        else {
-          await tabTo(preset);
-          await page.keyboard.press("ArrowDown");
-        }
+        const grocery = page.getByRole("button", { name: ar ? "بقالة · 5 منتجات" : "Grocery · 5 products" });
+        await activate(grocery);
+        await expect(grocery).toHaveAttribute("aria-pressed", "true");
         await expect(preset).toHaveValue("market");
         await show(page, "sample-choice");
         await enter(page.locator("#companyName"), name);

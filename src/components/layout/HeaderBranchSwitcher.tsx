@@ -69,7 +69,8 @@ export function HeaderBranchSwitcher() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" className="min-w-0 px-2" disabled={switching}
-          title={t("branch.switch")} aria-label={`${branchName} · ${t("branch.switch")}`}>
+          title={t("branch.switch")}>
+          <span className="sr-only">{t("branch.switch")}</span>
           {identity}
           <Repeat2 aria-hidden className="text-muted-foreground" />
         </Button>

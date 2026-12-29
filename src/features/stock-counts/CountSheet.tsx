@@ -90,6 +90,12 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     target?.focus({ preventScroll: focusTarget.center });
     if (focusTarget.center) target?.scrollIntoView({ block: "center" });
   }, [focusTarget]);
+  // The last scan moves to the first row. Keep the scanner and its result together.
+  useLayoutEffect(() => {
+    if (first && scanner.current === document.activeElement) {
+      scanner.current?.scrollIntoView({ block: "start" });
+    }
+  }, [first, drafts]);
   const reveal = useCallback((id: string, recount: boolean) => {
     setFilter("all");
     setSearch("");
@@ -157,10 +163,11 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
       </div>
     </div>
     {count.notes && <p className="mb-3 rounded-xl bg-muted/50 px-3.5 py-2.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">{count.notes}</p>}
+    {editing && <p id="count-scan-hint" className="mb-3 text-sm text-muted-foreground">{t("count.scanHint")}</p>}
     {(editing || count.items.length > 5) && <div className="mb-3 grid min-w-0 gap-2 rounded-2xl bg-card p-3 sm:grid-cols-[minmax(0,1fr)_14rem]">
       <div className="relative min-w-0">
         <ScanBarcode aria-hidden className="pointer-events-none absolute start-3 top-3 size-5 text-muted-foreground" />
-        <Input ref={scanner} className="min-h-11 ps-10 md:text-base" data-barcode="" disabled={busy} value={search} autoComplete="off"
+        <Input ref={scanner} className="min-h-11 scroll-mt-2 ps-10 md:text-base" aria-describedby={editing ? "count-scan-hint" : undefined} data-barcode="" disabled={busy} value={search} autoComplete="off"
           aria-label={t("count.scan")} placeholder={t("count.scan")} onChange={e => { setSearch(e.target.value); setLimit(40); }}
           onKeyDown={e => {
             if (editing && e.key === "Enter") {
@@ -176,7 +183,6 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
         <option value="delta">{t("count.onlyChanged")}</option>
       </NativeSelect>
     </div>}
-    {editing && <p className="mb-3 text-sm text-muted-foreground">{t("count.scanHint")}</p>}
     <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
       {rows.slice(0, limit).map(({ item }) => <CountRow key={item.id} row={item} draft={editing ? drafts[item.id] : undefined}
         busy={busy} status={count.status} onChange={edits.update} onRecount={recount} />)}

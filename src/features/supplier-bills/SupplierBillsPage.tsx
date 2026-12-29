@@ -87,7 +87,7 @@ export default function SupplierBillsPage() {
           <Input type="search" aria-label={t("bills.search")} className="min-h-12 rounded-xl bg-card ps-10 shadow-xs" placeholder={t("bills.searchHint")} value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <div className="flex min-w-0 max-w-full flex-wrap gap-1 rounded-xl bg-muted p-1">
-          {[false, true].map(only => <Button key={String(only)} variant="choice" className="min-h-11 min-w-11 whitespace-normal rounded-lg px-3.5 aria-pressed:shadow-xs"
+          {[false, true].map(only => <Button key={String(only)} variant="choice" className="min-h-11 min-w-11 scroll-my-2 whitespace-normal rounded-lg px-3.5 aria-pressed:shadow-xs"
             aria-pressed={unpaid === only} onClick={() => setUnpaid(only)}>{t(only ? "bills.open" : "common.all")}</Button>)}
         </div>
         <Button variant="outline" className="ms-auto whitespace-normal rounded-xl xl:hidden" onClick={() => {

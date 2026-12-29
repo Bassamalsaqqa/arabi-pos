@@ -53,6 +53,20 @@ Read each image from left to right. The first panel shows main, the second shows
 - Local results across development and focused reruns comprised 199 distinct passing Chromium cases in 21 browser specs. This count uses the latest result per spec and test title. It is not a single run of the entire release matrix. The separate evidence harness is excluded.
 - TypeScript, lint, 1,288 Vitest cases and 63 Node tests passed. Laravel on SQLite passed 571 tests with 14,267 assertions and 74 database-specific skips. Pint passed for the changed PHP default. Both remote builds, the explicit demo build and local shared-host package assembly were exercised. See PR checks for the independent hosted runs.
 
+## Browser checks after the first hosted run
+
+[The hosted run at e2380ee](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52520836039) passed the frontend, Laravel and MySQL jobs. Its browser job reported 747 passes, 16 failures and one flaky result. The local follow-up exercised all failed and flaky cases with retries disabled. The first group passed 23 cases across Chromium and WebKit. After independent review, nine Chromium cases checked the revised scan behavior, practice setup by touch and both cashier resize sequences. Three repeated cases are included in those nine. The latest hosted result belongs to the current PR head.
+
+- The ticket now puts the full cash handback and its confirmation action together ahead of disabled tender controls. Rejection, cancel, reload and confirmed return left zero orders and zero expected cash. The resize test waits for the till to finish changing panes.
+- The stock-count scanner and the count stay visible after eight scans. The test also checks the quantity during save, review after another sale and a final stock balance of seven. Review of the first fix caught a hidden focus indicator.
+- Browser checks covered CSV file selection at 150% type, measured quantities through partial refund, full category and supplier filter targets, accessible branch switching during a transfer, and WebKit language changes during phone rotation. Practice setup now activates the displayed sample button with the keyboard or touch and verifies the underlying value.
+- The original comparison panels and timing samples predate this follow-up. The captures below show the revised recovery and count flows at 320 × 568.
+
+| Workflow | Arabic | English |
+| --- | --- | --- |
+| Rejected sale, ₪10.00 to return | [Cash action](recovery/last-unit-phone-ar.png) | [Cash action](recovery/last-unit-phone-en.png) |
+| Eight scans, before saving | [Scanner and count](recovery/count-ar.png) | [Scanner and count](recovery/count-en-320.png) |
+
 ## Timings and output sizes
 
 Chromium 151.0.7922.34 on one Linux worker, English, 1366 × 768, five-item market catalog, one operator, open drawer, local Laravel and SQLite. Each build received 12 fresh browser contexts, each followed by a warm navigation. Timings include Playwright dispatch and visibility checks. Readiness includes font loading. The modal measurement follows a warm-up. Scanner timing starts at Enter. The final three rows start at the same click. Nearest-rank p95 is the maximum in this small sample. Treat tail changes as observations, not predictions for a shop terminal.

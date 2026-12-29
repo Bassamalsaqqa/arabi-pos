@@ -66,6 +66,7 @@ for (const [locale, width] of [["ar", 320], ["en", 1280], ["en", 320]] as const)
     }
     await expect(quantity).toHaveValue("8");
     await expect(scanner).toBeFocused();
+    await expect(scanner).toBeInViewport({ ratio: 1 });
     const checkFooter = async (saving: boolean) => {
       const last = saving ? button(ar ? "جارٍ التحميل…" : "Loading…") : save;
       const clear = button(ar ? "مسح المسودات" : "Clear drafts");

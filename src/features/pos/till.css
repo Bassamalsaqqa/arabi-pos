@@ -52,7 +52,7 @@
 .till-search :is(label, input) { background: hsl(var(--arabi-paper)); border: none; }
 .till-categories { grid-area: categories; min-width: 0; display: flex; gap: 8px; }
 .till-category-strip { scrollbar-width: thin; padding: 1px; }
-.till-category-strip button { min-width: 44px; }
+.till-category-strip button { min-width: 44px; scroll-margin-inline: 2px; }
 .till-results { grid-area: results; container: products / inline-size; }
 .till-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 100%), 1fr));
