@@ -2,7 +2,7 @@ import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } f
 import { flushSync } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ReceiptText, Wallet, PauseCircle, X } from "lucide-react";
+import { ReceiptText, Wallet, PauseCircle } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
@@ -438,8 +438,8 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       <PosTopBarActions open={!!session} />
       <RecoveryDialog checkout={checkout} />
       <div className="till-switch" data-wide={cart.total >= 10000 || undefined} data-pane={activePane} role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
-        <button type="button" aria-pressed={activePane === "products"} onClick={focusSearch} aria-label={t("nav.products")}>
-          {activePane === "pay" ? <X aria-hidden /> : t("nav.products")}
+        <button type="button" aria-pressed={activePane === "products"} onClick={focusSearch}>
+          {t("nav.products")}
         </button>
         <button type="button" ref={ticketButton} aria-pressed={activePane === "ticket"} onClick={() => setPane("ticket")} data-testid="show-ticket">
           {locale === "ar" ? "الفاتورة" : "Ticket"} ({cart.lines.length}) {activePane !== "pay" && <bdi dir="ltr">{money(cart.total)}</bdi>}

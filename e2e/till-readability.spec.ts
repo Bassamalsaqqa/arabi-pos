@@ -73,7 +73,13 @@ for (const locale of ["ar", "en"] as const) {
         const lines = ".till-line .num, .till-line-name [dir=ltr], .till-switch bdi, .till-grid .till-price";
         await expect(page.locator(".till-line")).toBeVisible();
         expect.soft(await readableAmounts(page, lines), key).toEqual([]);
-        if (await page.getByTestId("show-pay").isVisible()) await page.getByTestId("show-pay").click();
+        const pay = page.getByTestId("show-pay");
+        if (await pay.isVisible()) {
+          const before = await pay.boundingBox();
+          await pay.click();
+          await expect(pay).toHaveAttribute("aria-pressed", "true");
+          expect(await pay.boundingBox()).toEqual(before);
+        }
         await expect(cash).toBeVisible();
         const money = ".till-amounts bdi";
         const issues = await readableAmounts(page, money);
@@ -176,7 +182,11 @@ test.describe("touch checkout", () => {
         await page.getByRole("button", { name: /تطبيق الخصم|Apply discount/ }).tap();
         await page.setViewportSize({ width, height });
         await setScale(page, 200);
-        await page.getByTestId("show-pay").tap();
+        const pay = page.getByTestId("show-pay");
+        const buttonBefore = await pay.boundingBox();
+        await pay.tap();
+        await expect(pay).toHaveAttribute("aria-pressed", "true");
+        expect(await pay.boundingBox()).toEqual(buttonBefore);
         const cash = page.locator("#cash-received");
         const finish = page.locator(".pos-action-primary");
         const amounts = page.locator(".till-amounts");

@@ -87,9 +87,9 @@
   .till-grid > div > button:first-child { padding: 8px; }
   .till-grid img { height: 5rem; }
 }
+/* Keep each screen-reader label inside the pane that scrolls with its button. */
+.till-ticket, .till-lines { position: relative; }
 .till-ticket {
-  /* Keep absolutely positioned screen-reader labels inside the scrolling ticket. */
-  position: relative;
   grid-area: ticket;
   display: grid;
   container: ticket / inline-size;
@@ -316,25 +316,29 @@
 }
 @container till (height < 440px) or ((width < 34rem) and (height < max(472px, 26rem))) {
   .till-switch .till-pay { display: inline-flex; }
-  .pos-canvas[data-single=true] .till-switch[data-pane] { order: 0; display: grid; grid-template-columns: 1fr 1.5fr 1fr; }
+  /* Keep Pay in place when the total disappears or the webfont loads. */
+  .pos-canvas[data-single=true] .till-switch[data-pane] { order: 0; display: grid; grid-template-columns: 1fr 1fr; }
   .pos-canvas[data-single=true] .till-switch[data-pane=products] > button:first-child { display: inline-flex; }
-  /* Reserve both lines even on Pay so a restored ticket cannot shift the touch target. */
+  .till-switch button { line-height: 1.08; padding-block: 0; }
+  .till-switch button:first-child { padding-inline: 3px; }
   .pos-canvas[data-single=true] .till-switch [data-testid=show-ticket] {
-    flex-direction: column;
+    grid-area: 2 / 1 / 3 / -1;
     justify-content: center;
-    gap: 0;
+    gap: 4px;
     padding: 0 1px;
     font-size: 1rem;
-    min-height: max(44px, 2.5em);
+    min-height: 44px;
   }
-  .till-switch button { line-height: 1.08; padding-block: 0; }
-  .till-switch button:first-child { min-width: max-content; padding-inline: 3px; }
-  @container till (width < 14rem) {
-    .pos-canvas[data-single=true] .till-switch[data-pane]:not([data-pane=pay]) { grid-template-columns: 1fr 1fr; }
-    .pos-canvas[data-single=true] .till-switch:not([data-pane=pay]) [data-testid=show-ticket] {
-      grid-area: 1 / 1 / 2 / -1;
-      flex-direction: row;
-      gap: 4px;
+  @container till (width >= 14rem) {
+    /* A single row needs room for Products and two lines of ticket text. */
+    .pos-canvas[data-single=true] .till-switch[data-pane]:not([data-wide]) {
+      grid-template-columns: minmax(5rem, 1fr) 1.5fr 1fr;
+    }
+    .pos-canvas[data-single=true] .till-switch:not([data-wide]) [data-testid=show-ticket] {
+      grid-area: auto;
+      flex-direction: column;
+      gap: 0;
+      min-height: max(44px, 2.5em);
     }
   }
   .till-workspace[data-loading=true] .till-payment,
@@ -355,7 +359,7 @@
   .till-payment { padding: 2px 6px; gap: 4px; }
   .till-methods { padding: 0; }
   .till-payment .till-amounts > div > bdi { font-size: min(1.25rem, 8cqi); }
-  .till-amounts > div > span { font-size: .9375rem; line-height: 1.35; }
+  .till-amounts > div > span { line-height: 1.2; }
   .till-cash { padding-block: 0; }
   .till-cash #cash-received { height: 44px; }
   .till-methods button { padding-block: 0; }
@@ -414,11 +418,3 @@
 }
 .till-switch [data-testid=show-ticket] { flex-wrap: wrap; }
 .till-switch bdi { font-size: min(1em, 7.5cqi); }
-@container till (height < 440px) or ((width < 34rem) and (height < max(472px, 26rem))) {
-  .pos-canvas[data-single=true] .till-switch[data-wide]:not([data-pane=pay]) { grid-template-columns: 1fr 1fr; }
-  .pos-canvas[data-single=true] .till-switch[data-wide]:not([data-pane=pay]) [data-testid=show-ticket] {
-    grid-area: 1 / 1 / 2 / -1;
-    flex-direction: row;
-    gap: 4px;
-  }
-}

@@ -73,12 +73,22 @@ test.describe("touch tender", () => {
         await expect(page.locator(".till-switch ~ p[role=status]").first()).toBeVisible();
         await expect(page.locator(".till-workspace")).toHaveAttribute("data-separate", "true");
         await expect(pay).toBeInViewport({ ratio: 1 });
+        // Exercise a fallback-to-webfont swap even if the browser cached the font before reload.
+        const fallback = width === 320 && locale === "en"
+          ? await page.addStyleTag({ content: ".till-switch button { font-family: system-ui; }" })
+          : null;
         before = await pay.boundingBox();
         if (earlyTap) {
           await tap(page, pay);
           await expect(pay).toHaveAttribute("aria-pressed", "true");
+          expect(await pay.boundingBox()).toEqual(before);
           await expect(loading.first()).toBeInViewport({ ratio: 1 });
           await expect(page.locator(".till-payment")).toBeHidden();
+        }
+        if (fallback) {
+          await fallback.evaluate(el => el.remove());
+          await page.evaluate(() => document.fonts.ready);
+          expect(await pay.boundingBox()).toEqual(before);
         }
       } finally {
         store.release();
