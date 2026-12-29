@@ -1,6 +1,6 @@
 # Arabi POS Studio review
 
-This draft compares main at `42956428d3755e9ed371feae69a663b83aad5ada` with the Studio redesign. The six checkout comparisons in each language, busy catalogs, enlarged amounts and touch examples use `1bcc9eb47753`. The other screens use the earlier application at `28d684445d36`. All shops, staff, menus, payments and stock movements shown here are disposable local fixtures. No migration or deployment is included.
+This draft compares main at `42956428d3755e9ed371feae69a663b83aad5ada` with the Studio redesign. The 30-line tickets, enlarged amounts, search and touch examples use `329bb420062f`. The six checkout comparisons in each language and busy catalogs use `1bcc9eb47753`. Other comparison panels use `28d684445d36`. All shops, staff, menus, payments and stock movements shown here are disposable local fixtures. No migration or deployment is included.
 
 [Touch checkout and navigation](#touch-checkout-and-navigation) · [Busy supermarket and restaurant](#busy-tills-and-payment-recovery) · [Enlarged monetary amounts](#enlarged-amounts) · [Cash recovery](#browser-checks-after-the-first-hosted-run) · [Remaining acceptance work](#review-and-remaining-work)
 
@@ -66,6 +66,14 @@ The [rejection test](../../e2e/checkout-stock.spec.ts) also covers a race in whi
 The [checkout tests](../../e2e/till-readability.spec.ts) use disposable local shops in Chromium and WebKit. The ordinary sale starts with a ₪100.00 item. Its ₪10.00 discount has a separate row above the ₪90.00 due. Before cash entry the summary shows ₪90.00 once. Receiving ₪50.00 leaves ₪40.00 outstanding and keeps Finish disabled. Receiving ₪100.00 gives ₪10.00 change.
 
 An independent reviewer flagged a possible shift when the shortage caption replaces the change caption. At 600 × 360 in English with 200% text, the input moved by 40 pixels and Finish moved by 41. The browser now checks their positions across all three states. The result area now reserves the height of the longer caption in the active language. The test checks that the whole Finish button is visible and unobstructed at nine points, then taps its center. Each sale must produce one receipt and increase expected drawer cash by exactly ₪90.00. After scrolling, the operator header must remain in view and the page must stay within the viewport. Chromium uses touch swipes when needed. WebKit uses a wheel scroll because Playwright lacks a WebKit swipe API. Both use touch events for the final tap.
+
+### Restored payments and long tickets
+
+The [browser job on `c3cb8b78`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52567668897/job/162651312150) had 786 passes and four failures. Both languages exposed the same scrolling problem on a 30-line ticket. At 1024 × 576, the hidden Edit labels positioned themselves relative to the outer ticket, outside the list that scrolls. The list now contains those labels. The [counter test](../../e2e/counter.spec.ts) checks the full payment controls through rotation and verifies the ₪90.75 receipt with ₪9.25 change. See the [Arabic](busy/reflow-ar-1024x576.webp) and [English](busy/reflow-en-1024x576.webp) tickets at the affected size.
+
+In both browsers, English Pay moved by about three pixels at 320 × 568 and 125% text when Products changed into an icon. The till now keeps the Products label visible and reserves space for it. On narrow screens and tickets of ₪10,000 or more, the ticket gets a separate row below Products and Pay. The [restore test](../../e2e/keypad.spec.ts) compares the entire Pay button before the tap, while the store loads and after it returns. The English phone case also switches from the system font to the application font. The [amount and touch checks](../../e2e/till-readability.spec.ts) compare the button before and after opening payment with both large and ordinary totals.
+
+On `329bb420` the focused local run passed 44 of 46 cases. The English 640 × 360 Chromium sale and Arabic 568 × 320 WebKit restore timed out during heavy host memory pressure. The first trace ended before the final tap. The second stalled during initial page setup. Each case then passed on its own with the same build, assertions and timeouts. All runs disabled automatic retries. The hosted suite remains the full cross-check.
 
 ### Payment at 200% text
 
@@ -180,7 +188,7 @@ E2E_BUILD=1 npm run test:e2e -- studio.spec --workers=1 --retries=0
 To capture the larger catalogs, amount matrix and recovery states, use the same environment on the draft revision and run the following.
 
 ```sh
-E2E_BUILD=1 E2E_WEBKIT=1 npm run test:e2e -- busy-till.spec till-readability.spec checkout-stock.spec stock-counts.spec --workers=1 --retries=0
+E2E_BUILD=1 E2E_WEBKIT=1 npm run test:e2e -- counter.spec keypad.spec busy-till.spec till-readability.spec checkout-stock.spec stock-counts.spec --workers=1 --retries=0
 ```
 
 The runner creates a separate database and loopback origins. The capture script uses synthetic products and the local API. Delete the temporary spec from the checkout after the run. [Raw timing samples](timings.json) retain the browser version and measurements without session data.

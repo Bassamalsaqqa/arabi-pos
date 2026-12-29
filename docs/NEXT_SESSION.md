@@ -8,6 +8,8 @@ Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMA
 
 The [touch checkout follow-up](studio/README.md#touch-checkout-and-navigation) checks separate discount and due amounts, stable cash controls and settlement at 200% text in Arabic and English. Search and navigation checks include the intermediate 112% and 125% text settings.
 
+The [restore and rotation checks](studio/README.md#restored-payments-and-long-tickets) cover the Pay target through loading and a font change, plus scrolling a 30-line ticket without moving the payment panel. Keep the compact Products label and the second row for large totals when revisiting the till.
+
 The earlier draft pass adds a [busy-catalog checkout and cash recovery gallery](studio/README.md#busy-tills-and-payment-recovery) and [30 enlarged-text views](studio/README.md#enlarged-amounts). The cashier now has a single delete action at quantity one. A rejected stock check keeps one recovery instruction on screen. If stock is restored before refresh, review the ticket before submitting again. Uncertain payment outcomes still require reconciliation. Keep this PR in draft pending the [physical-device and operator trials](UI_BILINGUAL_ACCEPTANCE.md).
 
 ## Private practice shops
