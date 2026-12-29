@@ -167,8 +167,9 @@ test.describe("touch checkout", () => {
                 });
               })).toBe(true);
             }
-            if (scale === 200 && process.env.POS_EVIDENCE_DIR && browserName === "chromium") {
-              await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/catalog-" + locale + "-" + width + ".png" });
+            if (scale === 200 && process.env.POS_EVIDENCE_DIR && (browserName === "chromium" || width === 640)) {
+              const prefix = browserName === "webkit" ? "catalog-webkit-" : "catalog-";
+              await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/" + prefix + locale + "-" + width + ".png" });
             }
             await field.locator("button").first().tap();
             await expect(input).toHaveValue("");

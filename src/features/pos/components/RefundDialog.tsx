@@ -129,12 +129,12 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   </Dialog>;
   return (
     <Dialog open onOpenChange={open => { if (!open && !submitting) onClose(); }}>
-      <DialogContent className="max-w-2xl grid-rows-[auto_minmax(6rem,1fr)_auto] gap-3 [overflow-wrap:anywhere] sm:p-5 [@media(max-height:30rem)]:grid-rows-none">
+      <DialogContent className="max-w-2xl grid-rows-[auto_minmax(6rem,1fr)_auto] gap-2 [overflow-wrap:anywhere] sm:gap-3 sm:p-5 [@media(max-height:30rem)]:grid-rows-none">
         <DialogHeader className="pe-9">
-          <DialogTitle>{t("orders.refundDialog.title")} · <bdi dir="ltr" className="num">{order.receiptNumber}</bdi></DialogTitle>
+          <DialogTitle>{t("orders.refundDialog.title")} · <bdi dir="ltr" className="num inline-block max-w-full">{order.receiptNumber}</bdi></DialogTitle>
           <DialogDescription>{t("orders.refundDialog.selectItems")}</DialogDescription>
         </DialogHeader>
-        <fieldset disabled={submitting} className="scroll-soft min-w-0 space-y-4 overflow-y-auto scroll-py-3 px-1 pb-3 [&_[role=combobox]]:scroll-my-2 [@media(max-height:30rem)]:overflow-visible">
+        <fieldset disabled={submitting} className="scroll-soft min-w-0 space-y-3 overflow-y-auto scroll-py-3 px-1 pb-3 sm:space-y-4 [&_[role=combobox]]:scroll-my-2 [@media(max-height:30rem)]:overflow-visible">
           {!sessionId && <p role="alert">{t("orders.refundDialog.requireSession")}</p>}
           {returned.isError ? <Button variant="outline" onClick={() => void returned.refetch()}>{t("orders.refundDialog.reload")}</Button>
             : returned.isPending ? <p role="status">{t("common.loading")}</p>
@@ -150,7 +150,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                 const name = [stockLabel(catalogName(item, locale), item), modifiers, discountReason, note, soldLabel + " " + original].filter(Boolean).join(" · ");
                 const line = result?.lines.find(l => l.orderItemId === item.id);
                 const set = (value: QuantityDraft) => setDrafts(old => ({ ...old, [item.id]: value }));
-                return <article key={item.id} className="space-y-3 py-3 first:pt-1">
+                return <article key={item.id} className="space-y-3 py-3 first:pt-1 max-sm:last:pb-1">
                   <div className="flex flex-wrap items-start justify-between gap-x-3">
                     <div className="min-w-0 [overflow-wrap:anywhere]">
                       <div className="text-lg font-bold"><bdi>{catalogName(item, locale)}</bdi></div>

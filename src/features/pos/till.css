@@ -454,6 +454,10 @@
    results. Adding an item must not collapse the next touch target. */
 @container till (height < 12rem) and (width >= 400px) {
   .till-workspace[data-pane=products] .till-products {
+    /* Leave room inside the scroll clip for the search focus outline,
+       even when the navigation rail has a fractional width. */
+    margin: -2px -2px 0;
+    padding: 2px 2px 0;
     grid-template-rows: auto auto max-content;
     align-content: start;
     overflow-y: auto;
