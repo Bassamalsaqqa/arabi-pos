@@ -28,7 +28,9 @@ final class PlatformInvoiceController extends Controller
     public function index(Request $request): JsonResponse
     {
         $today = BillingCalendar::today()->toDateString();
-        $query = PlatformInvoice::withExists(['events as recorded_payment' => fn ($q) => $q->where('kind', 'payment')])->orderByDesc('issued_at')->orderByDesc('id');
+        $query = PlatformInvoice::with('tenant:id,is_practice')
+            ->withExists(['events as recorded_payment' => fn ($q) => $q->where('kind', 'payment')])
+            ->orderByDesc('issued_at')->orderByDesc('id');
         $conflicts = InvoiceLedger::conflicts();
         $status = $request->query('status');
         if (in_array($status, InvoiceLedger::RECEIVABLES, true)) {
@@ -137,7 +139,7 @@ final class PlatformInvoiceController extends Controller
 
         return [
             'id' => $invoice->id, 'tenantId' => $invoice->tenant_id, 'subscriptionId' => $invoice->subscription_id,
-            'invoiceNumber' => $invoice->invoice_number, 'revision' => $invoice->revision,
+            'invoiceNumber' => $invoice->invoice_number, 'revision' => $invoice->revision, 'isPractice' => $invoice->tenant->is_practice,
             'amount' => (float) $invoice->amount, 'currency' => $invoice->currency, 'status' => $status,
             'periodStart' => $invoice->service_from, 'periodEnd' => $invoice->service_until, 'dueDate' => $invoice->due_on,
             'asOf' => $today, 'issueDate' => BillingCalendar::date($invoice->issued_at),
@@ -158,7 +160,7 @@ final class PlatformInvoiceController extends Controller
 
     private function detailSnapshot(string $id): array
     {
-        $invoice = PlatformInvoice::with('events')->findOrFail($id);
+        $invoice = PlatformInvoice::with(['events', 'tenant:id,is_practice'])->findOrFail($id);
         $events = $invoice->events->map(fn (PlatformInvoiceEvent $event) => [
             'id' => $event->id, 'kind' => $event->kind, 'amount' => (float) $event->amount, 'currency' => $event->currency,
             'date' => $event->effective_date->toDateString(), 'recordedAt' => $event->recorded_at->toISOString(),

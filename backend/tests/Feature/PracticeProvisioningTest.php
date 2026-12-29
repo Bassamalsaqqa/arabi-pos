@@ -6,10 +6,12 @@ use App\Models\PlatformAdmin;
 use App\Models\PlatformAuditLog;
 use App\Models\Store;
 use App\Models\Tenant;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -98,6 +100,38 @@ class PracticeProvisioningTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Preserve practice restrictions');
         $migration->down();
+    }
+
+    public function test_downgrade_resumes_after_each_drop_and_preserves_legacy_shops(): void
+    {
+        // Keep DDL out of the shared test transaction, including when the suite runs on MySQL.
+        config(['database.connections.rehearsal' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+        DB::usingConnection('rehearsal', function (): void {
+            Schema::create('tenants', fn (Blueprint $table) => $table->ulid('id')->primary());
+            DB::table('tenants')->insert(['id' => 'legacy']);
+            $migration = require database_path('migrations/2026_12_29_080000_mark_practice_tenants.php');
+            $drops = [
+                fn (Blueprint $table) => $table->dropForeign(['practice_source_id']),
+                fn (Blueprint $table) => $table->dropUnique(['practice_source_id']),
+                fn (Blueprint $table) => $table->dropColumn('practice_source_id'),
+                fn (Blueprint $table) => $table->dropColumn('is_practice'),
+            ];
+            for ($completed = 0; $completed <= count($drops); $completed++) {
+                $migration->up();
+                foreach (array_slice($drops, 0, $completed) as $drop) {
+                    Schema::table('tenants', $drop);
+                }
+                $migration->down();
+                $this->assertSame(['id'], Schema::getColumnListing('tenants'));
+                $this->assertSame('legacy', DB::table('tenants')->sole()->id);
+            }
+            $migration->up();
+            Schema::table('tenants', fn (Blueprint $table) => $table->dropColumn('is_practice'));
+            DB::table('tenants')->insert(['id' => 'real', 'practice_source_id' => 'legacy']);
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('Preserve practice restrictions');
+            $migration->down();
+        });
     }
 
     public function test_clean_start_requires_fresh_credentials_review_and_current_terms_before_any_write_survives(): void

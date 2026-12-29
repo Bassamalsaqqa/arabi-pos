@@ -154,10 +154,11 @@ class PlatformInvoiceTest extends TestCase
         $other = $this->company('basic');
         $terms = app(PlatformBillingService::class)->initialSubscription($other);
         $real = $this->invoice(['tenantId' => $other->id, 'subscriptionId' => $terms->id, 'rate' => 49, 'amount' => 49], 'real')
-            ->assertCreated()->json('data.id');
-        $this->pay($real, ['amount' => 49, 'paymentReference' => 'REAL'], 'real-payment')->assertOk();
-        $demo = $this->invoice()->assertCreated()->json('data.id');
-        $this->pay($demo)->assertOk();
+            ->assertCreated()->assertJsonPath('data.isPractice', false)->json('data.id');
+        $this->pay($real, ['amount' => 49, 'paymentReference' => 'REAL'], 'real-payment')->assertOk()->assertJsonPath('data.isPractice', false);
+        $demo = $this->invoice()->assertCreated()->assertJsonPath('data.isPractice', true)->json('data.id');
+        $this->pay($demo)->assertOk()->assertJsonPath('data.isPractice', true);
+        $this->getJson(self::API.'invoices/'.$demo)->assertOk()->assertJsonPath('data.isPractice', true);
         $this->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.companies', 2)
             ->assertJsonPath('data.activeSubscriptions', 1)->assertJsonPath('data.monthlyEstimate', 49)
             ->assertJsonPath('data.issuedCount', 1)->assertJsonPath('data.issued', 49)->assertJsonPath('data.collected', 49);
@@ -172,6 +173,30 @@ class PlatformInvoiceTest extends TestCase
         $this->invoice(['periodStart' => '2028-02-29', 'periodEnd' => '2028-03-31'], 'next')->assertCreated();
         $this->travelTo(CarbonImmutable::parse('2028-02-06 08:00 UTC'));
         $this->getJson(self::API.'overview')->assertOk()->assertJsonPath('data.overdue', 0)->assertJsonPath('data.overdueCount', 0);
+    }
+
+    public function test_invoice_list_loads_practice_flags_in_bulk_even_for_archived_shops(): void
+    {
+        $demo = $this->company('basic');
+        $demo->update(['is_practice' => true]);
+        $terms = app(PlatformBillingService::class)->initialSubscription($demo);
+        $id = $this->invoice(['tenantId' => $demo->id, 'subscriptionId' => $terms->id, 'rate' => 49, 'amount' => 49], 'demo')
+            ->assertCreated()->json('data.id');
+        $this->invoice()->assertCreated();
+        $demo->delete();
+
+        $reads = 0;
+        DB::listen(function ($query) use (&$reads): void {
+            if (str_contains($query->sql, 'tenants')) {
+                $reads++;
+            }
+        });
+        $rows = $this->getJson(self::API.'invoices?status=issued')->assertOk()->assertJsonCount(2, 'data')->json('data');
+        $flags = array_column($rows, 'isPractice', 'tenantId');
+        $this->assertTrue($flags[$demo->id]);
+        $this->assertFalse($flags[$this->shop->id]);
+        $this->assertSame(1, $reads);
+        $this->getJson(self::API.'invoices/'.$id)->assertOk()->assertJsonPath('data.isPractice', true);
     }
 
     public function test_annual_billing_preserves_leap_day_and_actual_collection_month(): void
