@@ -5,16 +5,18 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import AdminDashboardPage from "@/features/admin/AdminDashboardPage";
 import AdminPlansPage from "@/features/admin/AdminPlansPage";
 import AdminProtectedRoute from "@/features/admin/AdminProtectedRoute";
+import AdminInvoicesPage from "@/features/admin/AdminInvoicesPage";
 import AdminLoginPage from "@/features/admin/AdminLoginPage";
 import LoginPage from "@/features/auth/LoginPage";
 import { InvoiceEntry } from "@/features/admin/components/InvoiceEntry";
-import { formatDate, I18nProvider } from "@/i18n/I18nProvider";
+import presets from "../../backend/resources/catalog-presets.json";
+import { formatDate, formatDateTime, I18nProvider } from "@/i18n/I18nProvider";
 import { ApiError } from "@/services/http";
 import type { Tenant } from "@/types";
 import type { InvoiceDetails } from "@/types/platform";
 
 const api = vi.hoisted(() => ({
-  createTenant: vi.fn(), updatePlan: vi.fn(), retirementImpact: vi.fn(),
+  invoice: vi.fn(), listInvoices: vi.fn(), collections: vi.fn(), company: vi.fn(), getSubscriptionByTenant: vi.fn(), createTenant: vi.fn(), updatePlan: vi.fn(), retirementImpact: vi.fn(),
   listTenants: vi.fn(), listPlans: vi.fn(), getSecuritySettings: vi.fn(), current: vi.fn(), changeInvoice: vi.fn(),
 }));
 vi.mock("@/services/api", () => ({ api: { admin: api, platform: api, auth: { rememberedCompanyCode: () => null } } }));
@@ -32,9 +34,9 @@ const row: InvoiceDetails = { id: "bill", tenantId: "t", invoiceNumber: "B-1", s
   amount: 82.75, currency: "ILS", asOf: "2026-12-20", issueDate: "2026-12-01", issuedAt: "", dueDate: null,
   periodStart: null, periodEnd: null, status: "issued", conflict: false, collectionReview: false, events: [] };
 
-function mount(locale: "en" | "ar", page?: React.ReactNode) {
+function mount(locale: "en" | "ar", page?: React.ReactNode, url = "/admin/tenants?new=1") {
   localStorage.setItem("pos.locale", locale);
-  render(<MemoryRouter initialEntries={["/admin/tenants?new=1"]}><I18nProvider>
+  render(<MemoryRouter initialEntries={[url]}><I18nProvider>
     {page ? <AdminProtectedRoute>{page}</AdminProtectedRoute> : <Routes>
       <Route path="/admin/tenants" element={<AdminProtectedRoute><AdminDashboardPage /></AdminProtectedRoute>} />
       <Route path="/admin/plans" element={<AdminProtectedRoute><AdminPlansPage /></AdminProtectedRoute>} />
@@ -67,8 +69,233 @@ function enterShop() {
   fill("ownerPassword", "test-only");
 }
 
+const practice = { ...tenant, id: "practice", isPractice: true, companyCode: "demo-shop", city: "Practice city",
+  ownerName: "Practice name", ownerEmail: "practice@example.test" };
+const startReal = "/admin/tenants?new=1&practiceSourceId=practice";
+const end = "2027-01-03T22:00:00Z";
+
+it.each([true, false])("warns only about menu access that can actually be lost (practice %s)", async isPractice => {
+  api.company.mockResolvedValue({ tenant: { ...tenant, isPractice } });
+  api.listPlans.mockResolvedValue([plan, { ...plan, id: "plan_basic", code: "basic", name: "Basic", capabilities: { onlineMenu: false } }]);
+  api.getSubscriptionByTenant.mockResolvedValue({
+    id: "contract", planId: plan.id, status: "active", billingInterval: "monthly", currency: "ILS", rate: 99,
+    access: { mode: "full", endsAt: end, serverTime: "2026-12-20T00:00:00Z" },
+  });
+  mount("en", undefined, "/admin/tenants?tenant=t");
+  fireEvent.click(await screen.findByTestId("action-change-plan"));
+  fill("termsPlan", "plan_basic");
+  const preview = screen.getByTestId("terms-preview");
+  expect(preview).toHaveTextContent("Branch, user and product limits are advisory");
+  if (isPractice) {
+    expect(preview).toHaveTextContent("Publishing off for practice");
+    expect(preview).not.toHaveTextContent("The online menu stops immediately");
+  } else expect(preview).toHaveTextContent("The online menu stops immediately");
+});
+
+it("keeps practice bills in history and out of month totals", async () => {
+  api.listTenants.mockResolvedValue([tenant, practice]);
+  api.listInvoices.mockResolvedValue([row, { ...row, id: "test", invoiceNumber: "P-1", tenantId: practice.id }]);
+  mount("en", <AdminInvoicesPage />, "/admin/invoices?view=month");
+  expect(await screen.findByText("B-1")).toBeVisible();
+  expect(screen.queryByText("P-1")).toBeNull();
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "all" } });
+  expect(await screen.findByRole("link", { name: /Practice only.*P-1/ })).toBeVisible();
+});
+
+it.each(["month", "overdue", "review"])("keeps marked invoices out of %s even when the directory misses the shop", async view => {
+  const marked = { ...row, id: "sample", tenantId: "missing", isPractice: true, invoiceNumber: "P-2", status: "overdue" };
+  api.listTenants.mockResolvedValue([tenant]);
+  api.listInvoices.mockResolvedValue([{ ...row, status: "overdue" }, marked]);
+  api.invoice.mockResolvedValue(marked);
+  mount("en", <AdminInvoicesPage />, "/admin/invoices?view=" + view);
+  expect(await screen.findByText("B-1")).toBeVisible();
+  expect(screen.queryByText("P-2")).toBeNull();
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "all" } });
+  fireEvent.click(await screen.findByRole("link", { name: /Practice only.*P-2/ }));
+  const detail = await screen.findByTestId("bill-details");
+  expect(within(detail).getByTestId("practice-badge")).toBeVisible();
+  expect(detail).toHaveTextContent("excluded from platform revenue");
+  expect(within(detail).getByTestId("bill-history")).toBeVisible();
+});
+
+it("routes a direct practice statement back to invoice history without showing a zero total", async () => {
+  api.collections.mockResolvedValue({ company: practice, count: 0, rows: [], collected: 0 });
+  mount("en", <AdminInvoicesPage />, "/admin/invoices?view=collections&tenant=practice");
+  expect(await screen.findByText(/excluded from platform revenue/)).toBeVisible();
+  expect(screen.queryByTestId("statement-net")).toBeNull();
+  expect(within(screen.getByRole("main")).getByRole("link")).toHaveAttribute("href", "/admin/tenants?tenant=practice&tab=invoices");
+  expect(api.listTenants).not.toHaveBeenCalled();
+});
+
+it.each([8, 15])("allows direct password correction after checking the latest minimum (%i)", async minimum => {
+  api.company.mockResolvedValue({ tenant: practice });
+  api.listPlans.mockResolvedValue([plan]);
+  api.getSecuritySettings.mockResolvedValueOnce({ minimumPasswordLength: 8, trialDurationDays: 14 })
+    .mockResolvedValue({ minimumPasswordLength: minimum, trialDurationDays: 14 });
+  api.createTenant.mockRejectedValueOnce(new ApiError(422, "validation_failed", "password", { ownerPassword: ["invalid"] }))
+    .mockResolvedValue({ tenant: { ...tenant, companyCode: "real-shop" }, owner: { username: "owner" } });
+  api.getSubscriptionByTenant.mockResolvedValue({ status: "active", access: { mode: "full", endsAt: end } });
+  mount("en", undefined, startReal);
+  const save = await screen.findByTestId("create-company");
+  enterShop();
+  fill("companyCode", "real-shop");
+  fill("startAs", "active");
+  fill("startPlan", "pro");
+  fireEvent.click(document.getElementById("practiceReviewed")!);
+  const confirmation = document.getElementById("confirmTerms")!;
+  fireEvent.click(confirmation);
+  fireEvent.click(save);
+  await waitFor(() => expect(api.getSecuritySettings).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(minimum === 8 ? "differs from the practice password" : "minimum password length"));
+  expect(screen.queryByRole("button", { name: "Reload latest" })).toBeNull();
+  expect(save).toBeDisabled();
+  fill("ownerPassword", "another-test");
+  expect(confirmation).toBeChecked();
+  if (minimum > 12) {
+    expect(save).toBeDisabled();
+    fill("ownerPassword", "another-test-longer");
+  }
+  await waitFor(() => expect(save).toBeEnabled());
+  fireEvent.click(save);
+  expect(await screen.findByTestId("owner-link")).toBeVisible();
+  expect(api.createTenant).toHaveBeenCalledTimes(2);
+});
+
+it("copies the effective grace deadline when recovering an invitation", async () => {
+  const graceEndsAt = "2027-01-13T22:00:00Z";
+  api.company.mockResolvedValue({ tenant: practice, stores: [], users: [
+    { id: "owner", name: "Owner", username: "owner", rolesByStore: { shop: "owner" }, active: true },
+  ] });
+  api.listPlans.mockResolvedValue([plan]);
+  api.getSubscriptionByTenant.mockResolvedValue({ status: "trialing", access: { mode: "grace", endsAt: end, graceEndsAt } });
+  mount("en", undefined, "/admin/tenants?tenant=practice&tab=access");
+  fireEvent.click(await screen.findByRole("button", { name: "Owner sign-in invitation" }));
+  fireEvent.click(await screen.findByTestId("copy-invite"));
+  const invitation = (await screen.findByRole("textbox") as HTMLTextAreaElement).value;
+  expect(invitation).toContain("Grace ends");
+  expect(invitation).toContain(formatDateTime(graceEndsAt, "en"));
+  expect(invitation).not.toContain(formatDateTime(end, "en"));
+});
+
+it.each([undefined, false])("rejects a direct clean start for an unmarked shop (%s)", async isPractice => {
+  api.company.mockResolvedValue({ tenant: { ...practice, status: "trial", isPractice } });
+  api.listPlans.mockResolvedValue([plan]);
+  mount("en", undefined, startReal);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Only a marked practice shop");
+  expect(screen.queryByTestId("create-company")).toBeNull();
+  expect(api.createTenant).not.toHaveBeenCalled();
+});
+
+it("recovers a linked shop instead of provisioning again, including after reloading setup", async () => {
+  api.company.mockResolvedValue({ tenant: { ...practice, realTenantId: "real" } });
+  api.listPlans.mockResolvedValue([plan]);
+  mount("en", undefined, startReal);
+  expect(await screen.findByTestId("real-shop-link")).toHaveAttribute("href", "/admin/tenants?tenant=real&tab=access");
+  expect(screen.getByTestId("retirement-checklist")).toHaveTextContent("demo-shop");
+  expect(screen.queryByTestId("create-company")).toBeNull();
+  expect(api.createTenant).not.toHaveBeenCalled();
+});
+
 for (const locale of ["ar", "en"] as const) {
   const ar = locale === "ar";
+  it("requires an explicit practice choice and quotes every catalog before sharing a safe invitation · " + locale, async () => {
+    api.listPlans.mockResolvedValue([{ ...trial, active: true }, plan]);
+    api.createTenant.mockResolvedValue({ tenant: practice, owner: { username: "private-user" } });
+    api.getSubscriptionByTenant.mockResolvedValue({ status: "trialing", access: { mode: "full", endsAt: end } });
+    mount(locale);
+    const save = await screen.findByTestId("create-company");
+    const summary = screen.getByTestId("setup-summary");
+    expect(document.getElementById("startEmpty")).toBeChecked();
+    expect(document.getElementById("preset")).toBeNull();
+    enterShop();
+    fill("ownerUsername", "private-user");
+    fill("companyCode", practice.companyCode);
+    expect(save).toBeEnabled();
+    fireEvent.click(screen.getByRole("radio", { name: ar ? "تجربة ببيانات وهمية" : "Practice with samples" }));
+    expect(save).toBeDisabled();
+    expect(document.getElementById("preset")).toHaveValue("");
+    for (const [key, catalog] of Object.entries(presets)) {
+      fill("preset", key);
+      const opening = catalog.products.reduce((sum, p) => sum + (p.trackStock ? p.stockQty : 0), 0);
+      const quantities = screen.getByRole("status").textContent?.match(/\d+/g)?.map(Number);
+      expect(quantities).toEqual(opening ? [catalog.products.length, opening] : [catalog.products.length]);
+      expect(summary).toHaveTextContent(screen.getByRole("status").textContent!);
+    }
+    fireEvent.click(document.getElementById("startEmpty")!);
+    expect(document.getElementById("preset")).toBeNull();
+    expect(summary).toHaveTextContent(ar ? "بدون منتجات" : "No products");
+    fireEvent.click(document.getElementById("startPractice")!);
+    expect(save).toBeDisabled();
+    fill("preset", "market");
+    expect(summary).toHaveTextContent(ar ? "بتوقيت الخليل" : "Hebron time");
+    expect(summary).toHaveTextContent(ar ? "النشر متوقّف" : "Publishing off");
+    expect(summary).toHaveTextContent(ar ? "لا توجد دفعة" : "No payment due");
+    fireEvent.click(save);
+    expect(await screen.findByTestId("owner-link")).toHaveAttribute("href", "/login?setup=demo-shop");
+    expect(api.createTenant).toHaveBeenCalledWith(expect.objectContaining({
+      isPractice: true, preset: "market", status: "trial", plan: "trial", rate: 0, billingInterval: "monthly",
+      planRevision: 1, expectedTrialDurationDays: 14,
+    }));
+    expect(screen.getByTestId("trial-deadline")).toHaveTextContent(formatDateTime(end, locale));
+    fireEvent.click(screen.getByTestId("copy-invite"));
+    const invitation = (await screen.findByRole("textbox") as HTMLTextAreaElement).value;
+    expect(invitation).toContain("/login?setup=demo-shop");
+    expect(invitation).toContain(ar ? "للتجربة فقط" : "Practice only");
+    expect(invitation).toContain(formatDateTime(end, locale));
+    expect(invitation).not.toMatch(/private-user|test-only|@example|owner=1/);
+  });
+
+  it("requires fresh identity, review and exact terms, then replays the clean start after a lost reply · " + locale, async () => {
+    api.company.mockResolvedValue({ tenant: practice, stores: [{ name: "private-store" }], users: [{ username: "private-user" }] });
+    api.listPlans.mockResolvedValue([{ ...trial, active: true }, plan]);
+    api.createTenant.mockRejectedValueOnce(new ApiError(502, "lost", "lost"))
+      .mockResolvedValue({ tenant: { ...tenant, companyCode: "real-shop" }, owner: { username: "owner" } });
+    api.getSubscriptionByTenant.mockResolvedValue({ status: "trialing", access: { mode: "full", endsAt: end } });
+    mount(locale, undefined, startReal);
+    const save = await screen.findByTestId("create-company");
+    expect(document.getElementById("startPractice")).toBeNull();
+    expect(document.getElementById("preset")).toBeNull();
+    for (const id of ["companyCode", "companyName", "ownerName", "ownerEmail", "ownerPassword", "city", "startAs", "startPlan"]) {
+      expect(document.getElementById(id)).toHaveValue("");
+    }
+    enterShop();
+    fill("companyCode", "real-shop");
+    fill("startAs", "trial");
+    fill("startPlan", "pro");
+    const check = document.getElementById("confirmTerms")!;
+    expect(check).toHaveAccessibleName(/99[.]00/);
+    fireEvent.click(check);
+    expect(save).toBeDisabled();
+    fireEvent.click(document.getElementById("practiceReviewed")!);
+    expect(save).toBeEnabled();
+    fill("interval", "yearly");
+    expect(check).not.toBeChecked();
+    expect(save).toBeDisabled();
+    fireEvent.click(check);
+    fill("companyCode", practice.companyCode);
+    expect(save).toBeDisabled();
+    fill("companyCode", "real-shop");
+    fill("ownerEmail", practice.ownerEmail.toUpperCase());
+    expect(save).toBeDisabled();
+    fill("ownerEmail", "shop@example.test");
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await screen.findByRole("alert");
+    expect(document.getElementById("ownerPassword")).toBeDisabled();
+    fireEvent.click(save);
+    expect(await screen.findByTestId("owner-link")).toHaveAttribute("href", "/login?setup=real-shop&owner=1");
+    expect(screen.getByTestId("retirement-checklist")).toHaveTextContent("demo-shop");
+    expect(api.createTenant).toHaveBeenCalledTimes(2);
+    const payload = api.createTenant.mock.calls[0][0];
+    expect(api.createTenant.mock.calls[1][0]).toBe(payload);
+    expect(payload).toMatchObject({
+      isPractice: false, preset: "blank", practiceSourceId: practice.id, practiceReviewed: true, status: "trial", plan: "pro",
+      billingInterval: "yearly", rate: 990, planRevision: 1, expectedTrialDurationDays: 14,
+      ownerUsername: "owner", ownerEmail: "shop@example.test", companyCode: "real-shop",
+    });
+    expect(JSON.stringify(payload)).not.toMatch(/private-|Practice |practice@|demo-shop/);
+  });
+
   it("distinguishes a pending or failed plan lookup from an unpriced interval · " + locale, async () => {
     let fail!: (error: Error) => void;
     api.listPlans.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }))

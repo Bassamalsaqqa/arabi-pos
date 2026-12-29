@@ -36,9 +36,9 @@ export default function AdminSubscriptionsPage() {
     setSearch("");
     setLimit(40);
   };
-  const companies = useQuery(companiesQuery);
+  const companies = useQuery({ ...companiesQuery, refetchOnWindowFocus: true });
   const plans = useQuery(plansQuery);
-  const subs = useQuery({ ...subscriptionsQuery, refetchOnWindowFocus: true });
+  const subs = useQuery(subscriptionsQuery);
   const rows = useMemo(() => {
     const byCompany = new Map(subs.data?.map(sub => [sub.tenantId, sub]));
     const match = searchKey(search);

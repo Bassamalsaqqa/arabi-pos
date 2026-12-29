@@ -17,6 +17,7 @@ export function Access({ data, reload }: { data: CompanyDetails; reload: () => v
   const { text, t, name } = usePlatform();
   const [selected, setSelected] = useState("");
   const [done, setDone] = useState("");
+  const [inviting, setInviting] = useState("");
   const demo = runtimeConfig.apiMode === "mock";
   return <div className="platform-split">
     <section className="space-y-4">
@@ -42,10 +43,11 @@ export function Access({ data, reload }: { data: CompanyDetails; reload: () => v
             })}
           </dl>
           {user.active && tenant.status !== "suspended" && Object.values(user.rolesByStore ?? {}).includes("owner") &&
-            <details>
-              <summary className="flex min-h-11 cursor-pointer items-center font-medium text-primary underline">{text("ownerInvitation")}</summary>
-              <OwnerLogin tenant={tenant} username={user.username} />
-            </details>}
+            <>
+              <Button variant="link" className="px-0" aria-expanded={inviting === user.id}
+                onClick={() => setInviting(inviting === user.id ? "" : user.id)}>{text("ownerInvitation")}</Button>
+              {inviting === user.id && <OwnerLogin tenant={tenant} username={user.username} />}
+            </>}
           {selected === user.id && <Reset tenant={tenant} user={user} close={success => {
             setSelected("");
             if (success) setDone(user.id);

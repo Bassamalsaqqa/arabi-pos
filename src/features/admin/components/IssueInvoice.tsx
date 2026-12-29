@@ -52,7 +52,7 @@ export function IssueInvoice({ companies, original }: { companies: Tenant[]; ori
     <fieldset disabled={locked} className="mb-4 min-w-0 max-w-2xl">
       <CompanyPicker companies={companies} value={tenant?.id ?? ""} pick={pick} fixed={!!original} />
     </fieldset>
-    {tenant?.isPractice && <p className="mb-4 text-sm">{text("practiceExcluded")}</p>}
+    {(tenant?.isPractice || original?.isPractice) && <p className="mb-4 text-sm">{text("practiceExcluded")}</p>}
     {!tenant ? <div className="max-w-xl space-y-4">
       {(id || original) && <p role="alert">{text("missingShop")}</p>}
       {!companies.length && <Button asChild><Link to="/admin/tenants?new=1">{text("newShop")}</Link></Button>}

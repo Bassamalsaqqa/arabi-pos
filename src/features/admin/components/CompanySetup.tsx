@@ -48,14 +48,14 @@ export function Setup({ sourceId }: { sourceId?: string }) {
     {policy.data && (!plans.data || plans.isError) && <QueryState query={plans} />}
     {plans.data && policy.data &&
       <SetupForm source={source} draft={draft} unavailable={policy.isError || plans.isError || original.isError} checkingPlans={plans.isFetching || policy.isFetching || original.isFetching}
-        plans={plans.data} policy={policy.data} done={setCreated} reload={async () => {
+        plans={plans.data} policy={policy.data} reloadPolicy={policy.refetch} done={setCreated} reload={async () => {
           await Promise.all([policy.refetch(), plans.refetch(), sourceId && original.refetch()]);
         }} />}
   </>;
 }
 
-function SetupForm({ source, draft, plans, policy, done, reload, unavailable, checkingPlans }: {
-  source?: Tenant; draft?: SetupDraft; unavailable: boolean; checkingPlans: boolean;
+function SetupForm({ source, draft, plans, policy, done, reloadPolicy, reload, unavailable, checkingPlans }: {
+  source?: Tenant; draft?: SetupDraft; reloadPolicy: () => Promise<unknown>; unavailable: boolean; checkingPlans: boolean;
   plans: PlanDefinition[]; policy: PlatformPolicy; done: (result: CompanySetup) => void; reload: () => Promise<void>;
 }) {
   const { text, t, name, amount } = usePlatform();
@@ -82,18 +82,25 @@ function SetupForm({ source, draft, plans, policy, done, reload, unavailable, ch
   useEffect(() => {
     if (choice.paid && !rate) setChoice({ code: choice.code, paid: false });
   }, [choice, rate]);
-  useEffect(() => setConfirmed(false), [plan?.code, plan?.revision, rate, interval, trial, policy.trialDurationDays]);
+  const trialDays = trial ? policy.trialDurationDays : undefined;
+  useEffect(() => setConfirmed(false), [plan?.code, plan?.revision, rate, interval, trial, trialDays]);
   const sample = practice && branch.preset && branch.preset !== "blank" ? branch.preset : undefined;
   const payload: CompanyInput = {
     ...branch, ...form, ownerPassword, companyCode, plan: plan?.code ?? "trial", planRevision: plan?.revision, rate, billingInterval: interval, status: trial ? "trial" : "active",
     isPractice: practice, preset: sample ?? "blank",
     ...(source && { practiceSourceId: source.id, practiceReviewed: reviewed }),
     branchName: branch.name.trim() || form.name.trim(), branchNameAr: branch.name.trim() ? undefined : form.nameAr.trim(),
-    expectedTrialDurationDays: trial ? policy.trialDurationDays : undefined,
+    expectedTrialDurationDays: trialDays,
   };
   const save = useAdminWrite(() => api.admin.createTenant(payload), done);
   const field = failedField(save.error);
-  const stale = !!field && ["plan", "planRevision", "rate", "expectedTrialDurationDays", "ownerPassword", "practiceSourceId"].includes(field);
+  // A clean start can reject a reused password under the same field as a
+  // policy change. Refresh the minimum without discarding the agreed terms.
+  const rejectedPassword = !!source && field === "ownerPassword";
+  useEffect(() => {
+    if (rejectedPassword) void reloadPolicy();
+  }, [rejectedPassword, reloadPolicy]);
+  const stale = !rejectedPassword && !!field && ["plan", "planRevision", "rate", "expectedTrialDurationDays", "ownerPassword", "practiceSourceId"].includes(field);
   const interrupted = save.interrupted;
   const login = useRef<HTMLDetailsElement>(null);
   const options = useRef<HTMLDetailsElement>(null);
@@ -105,7 +112,7 @@ function SetupForm({ source, draft, plans, policy, done, reload, unavailable, ch
     if ((source || field === "companyCode") && login.current) login.current.open = true;
     if (rate == null && options.current) options.current.open = true;
   }, [field, rate, source]);
-  const valid = interrupted || (!unavailable && !checkingPlans && (!practice || sample)
+  const valid = interrupted || (!rejectedPassword && !unavailable && !checkingPlans && (!practice || sample)
     && (!source || (reviewed && confirmed && trial !== undefined)) && form.name.trim() && form.ownerName.trim() && loginValid
     && emailValid && ownerPassword.trim().length >= policy.minimumPasswordLength
     && rate != null && !stale);
@@ -120,7 +127,7 @@ function SetupForm({ source, draft, plans, policy, done, reload, unavailable, ch
   const trialLabel = text("trial") + " · " + policy.trialDurationDays + " " + text("days");
   const needsPlan = !plan && !interrupted && !unavailable && !save.isPending && !checkingPlans;
   return <form className="platform-split"
-    onChange={() => { if (save.isError && !stale && !interrupted) save.reset(); }}
+    onChange={() => { if (save.isError && !stale && !interrupted && !rejectedPassword) save.reset(); }}
     onSubmit={event => {
       event.preventDefault();
       if (valid && !save.isPending) save.mutate();
@@ -147,7 +154,7 @@ function SetupForm({ source, draft, plans, policy, done, reload, unavailable, ch
         </label>
         <p>{text("realSetup")}</p>
       </section> : <fieldset className="grid min-w-0 gap-3 p-4 sm:p-6">
-        <legend className="sr-only">{text("shopStart")}</legend>
+        <legend className="float-start w-full text-sm font-semibold">{text("shopStart")}</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {(["startEmpty", "startPractice"] as const).map(mode => <Label key={mode}
             className="flex min-h-12 min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-input px-3 py-2 has-[:checked]:border-primary has-[:checked]:bg-primary-soft has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
@@ -163,7 +170,9 @@ function SetupForm({ source, draft, plans, policy, done, reload, unavailable, ch
           <Choice id="preset" label={text("preset")} required value={sample ?? ""}
             onChange={e => setBranch({ ...branch, preset: e.target.value as StarterPreset })}>
             <option value="" disabled>{text("sampleChoice")}</option>
-            {(["market", "cafe", "bakery"] as const).map(key => <option value={key} key={key}>{text(key)}</option>)}
+            {(["market", "cafe", "bakery"] as const).map(key => <option value={key} key={key}>
+              {text(key)} · {text(key === "market" ? "fiveProducts" : "fourProducts")}
+            </option>)}
           </Choice>
           {sample && <p role="status" className="text-sm font-medium">{text(`${sample}Stock`)}</p>}
           <p className="text-sm text-muted-foreground">{text("sampleHint")}</p>
@@ -175,7 +184,10 @@ function SetupForm({ source, draft, plans, policy, done, reload, unavailable, ch
         <Field id="ownerEmail" required label={t("admin.ownerEmail")} type="email" dir="ltr" maxLength={190} {...bind("ownerEmail")}
           aria-invalid={field === "ownerEmail" || (!!form.ownerEmail && !emailValid)}
           hint={sameEmail ? text("emailUsed") : form.ownerEmail && !emailValid ? text("checkEmail") : undefined} />
-        <Password minimum={policy.minimumPasswordLength} value={ownerPassword} update={setOwnerPassword} />
+        <Password minimum={policy.minimumPasswordLength} value={ownerPassword} update={value => {
+          setOwnerPassword(value);
+          if (rejectedPassword) save.reset();
+        }} />
       </div>
       <details ref={login} data-testid="setup-login" className="group px-4 sm:px-6">
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm">
@@ -190,7 +202,7 @@ function SetupForm({ source, draft, plans, policy, done, reload, unavailable, ch
         </summary>
         <div className="grid gap-4 pb-4 sm:grid-cols-2">
           <Field id="companyCode" label={t("login.companyCode")} hint={companyCode && source?.companyCode === companyCode ? text("codeUsed") : text("codeHint")} required maxLength={80}
-            dir="ltr" autoCapitalize="none" spellCheck={false} aria-invalid={field === "companyCode" || !codeValid}
+            dir="ltr" autoCapitalize="none" spellCheck={false} aria-invalid={field === "companyCode" || (!!companyCode && !codeValid)}
             value={companyCode} onChange={e => setCustom(toWesternDigits(e.target.value).toLowerCase().trim())} />
           <Field id="ownerUsername" required label={t("login.username")} autoCapitalize="none" spellCheck={false} maxLength={80}
             {...bind("ownerUsername")} aria-invalid={!form.ownerUsername.trim()} />
@@ -260,7 +272,9 @@ function SetupForm({ source, draft, plans, policy, done, reload, unavailable, ch
           options.current?.querySelector<HTMLSelectElement>("#startPlan")?.focus();
         }}>{text("selectPlan")}</Button>
       </div>}
-      <SaveError error={save.error} labels={{ ownerPassword: source ? "newRealPassword" : "passwordRule", practiceSourceId: "sourceChanged", practiceReviewed: "stopConversion" }} reload={stale ? async () => { setConfirmed(false); await reload(); save.reset(); } : undefined} />
+      <SaveError error={save.error} labels={{
+        ownerPassword: source && ownerPassword.trim().length >= policy.minimumPasswordLength ? "newRealPassword" : "passwordRule", practiceSourceId: "sourceChanged", practiceReviewed: "stopConversion",
+      }} reload={stale ? async () => { setConfirmed(false); await reload(); save.reset(); } : undefined} />
       <Button size="lg" className="w-full" type="submit" data-testid="create-company" disabled={!valid || save.isPending}>
         {save.isPending ? t("common.loading") : interrupted ? t("common.retry") : text("create")}
       </Button>

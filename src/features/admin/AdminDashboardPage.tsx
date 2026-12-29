@@ -33,9 +33,9 @@ export default function AdminDashboardPage() {
 
 function CompanyList() {
   const { text, t, name } = usePlatform();
-  const companies = useQuery(companiesQuery);
+  const companies = useQuery({ ...companiesQuery, refetchOnWindowFocus: true });
   const plans = useQuery(plansQuery);
-  const subscriptions = useQuery({ ...subscriptionsQuery, refetchOnWindowFocus: true });
+  const subscriptions = useQuery(subscriptionsQuery);
   const byTenant = useMemo(() => new Map(subscriptions.data?.map(sub => [sub.tenantId, sub])), [subscriptions.data]);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");

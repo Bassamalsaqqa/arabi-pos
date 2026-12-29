@@ -20,15 +20,16 @@ export function OwnerLogin({ tenant, username }: { tenant: Tenant; username: str
   const link = new URL(url, location.origin).href;
   const subscription = useQuery(subscriptionQuery(tenant.id));
   const sub = subscription.data;
-  const end = sub?.access.endsAt;
-  const deadline = end && [text(sub.status === "trialing" ? "trialEnd" : "validTo"), time(end), text("hebron")].join(" · ");
+  const grace = sub?.access.mode === "grace";
+  const end = grace ? sub.access.graceEndsAt : sub?.access.endsAt;
+  const deadline = end && [text(grace ? "graceUntil" : sub?.status === "trialing" ? "trialEnd" : "validTo"), time(end), text("hebron")].join(" · ");
   const invitation = [text(tenant.isPractice ? "practiceInvite" : "realInvite"), link, deadline, text("separatePassword")].filter(Boolean).join("\n");
   const [copy, setCopy] = useState<{ value: string; status: "done" | "manual" }>();
   const status = copy?.value === invitation && copy.status;
-  if (!subscription.isSuccess) return <QueryState query={subscription} />;
+  if (!subscription.isSuccess || !subscription.isFetchedAfterMount) return <QueryState query={subscription} />;
   return <div className="grid gap-3">
     {deadline && <p className="text-sm font-medium" data-testid="trial-deadline"><bdi>{deadline}</bdi></p>}
-    {!sub || sub.access.mode === "restricted" || (sub.status === "trialing" && !end)
+    {!sub || sub.access.mode === "restricted" || ((grace || sub.status === "trialing") && !end)
       ? <p role="status">{text(sub?.access.reason ?? "checkTrading")}</p> : <>
         <p className="text-sm">{text("shareSeparately")}</p>
         <Button data-testid="copy-invite" size="lg" onClick={async () => {
