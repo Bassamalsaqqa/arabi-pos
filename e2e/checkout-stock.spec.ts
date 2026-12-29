@@ -71,9 +71,13 @@ for (const locale of ["en", "ar"] as const) {
 
     const amounts = page.locator(".till-amounts");
     const clear = page.getByRole("button", { name: ar ? "أعد النقد للزبون وامسح المبلغ" : "Return cash and clear the amount" });
+    const review = page.getByRole("alert").filter({ hasText: ar ? "تغيّر السعر أو التوفّر" : "A price or availability changed" });
+    await expect(review).toContainText(ar ? "أعد النقد للزبون أولًا" : "Return the cash to the customer");
+    expect(await page.locator('[data-sonner-toast][data-type="error"]').count()).toBe(0);
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: width === 320 ? 568 : 720 });
       await expect(clear).toBeEnabled();
+      await expect(review).toBeInViewport({ ratio: 1 });
       await expect(amounts).toContainText(ar ? "أعد المبلغ كاملًا" : "Return the full amount");
       await expect(amounts).toContainText("10.00");
       await expect(amounts).not.toContainText(/7\.00|Change to give|Amount due|رجّع للزبون|المطلوب/);

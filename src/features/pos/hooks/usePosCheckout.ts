@@ -252,7 +252,10 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         if (fields?.cashSessionId) void qc.invalidateQueries({ queryKey: ["session"] });
         if (fields?.customerId || fields?.payments) void qc.invalidateQueries({ queryKey: ["customers"] });
         if (fields?.heldOrderId) void qc.invalidateQueries({ queryKey: ["held-orders"] });
-        toast.error(t(Object.keys(fields ?? {}).some(k => /\.(scannedCodes|chosenCodes|expectedUnit)$/.test(k)) ? "pos.rescan" : stale ? "pos.changedPrice" : fields?.heldOrderId ? "pos.claim.ended"
+        // TicketChanges owns catalogue recovery, including rescan and cash-return guidance.
+        // A toast here would cover that alert on short screens.
+        if (stale) return;
+        toast.error(t(fields?.heldOrderId ? "pos.claim.ended"
           : fields?.register ? "pos.checkRegister" : fields?.cashSessionId ? "orders.refundDialog.requireSession"
           : fields?.customerId ? "pos.checkCredit" : fields?.approval ? "pos.checkApproval" : "pos.checkPayment"));
         return;
