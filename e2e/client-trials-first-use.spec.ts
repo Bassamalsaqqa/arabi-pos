@@ -177,7 +177,7 @@ for (const { width, height, hasTouch, font, delay } of sizes) {
           await expect(receipt).toBeVisible();
           const end = await meter.evaluate(read => read());
           const sale = { ms: end.ms - ready.ms, taps: end.taps - ready.taps, keys: end.keys - ready.keys };
-          console.info("first-sale", JSON.stringify({ label, addedApiDelayMs: delay, passwordToReceipt: end, productToReceipt: sale }));
+          console.info("first-sale", JSON.stringify({ label, addedApiDelayMs: delay, passwordToReceipt: end, productReadyToReceipt: sale }));
           if (hasTouch) expect(end.taps).toBeGreaterThan(0);
           else expect(end.keys).toBeGreaterThan(0);
           await expect(receipt).toContainText(badge);
@@ -191,6 +191,25 @@ for (const { width, height, hasTouch, font, delay } of sizes) {
           await expect(stamp).toHaveText(badge);
           await expect(stamp).toBeInViewport({ ratio: 1 });
           await show(owner, "badge");
+          if (!hasTouch) {
+            // Separate second sale. The first measurement still includes tabbing to the product.
+            const start = await meter.evaluate(read => read());
+            await owner.keyboard.press("F2");
+            await expect(owner.locator(".till-products [data-barcode]")).toBeFocused();
+            await owner.keyboard.type("6281007030011");
+            await owner.keyboard.press("Enter");
+            await expect(owner.locator(".till-lines article")).toHaveText([/Bottled water|مياه معبأة/]);
+            await tabTo(owner.locator("#cash-received"));
+            await owner.keyboard.press("4");
+            await expect(owner.getByTestId("change-due")).toContainText("0.00");
+            await owner.keyboard.press("F8");
+            await expect(receipt).toBeVisible();
+            const finish = await meter.evaluate(read => read());
+            console.info("shortcut-sale", JSON.stringify({ label, keys: finish.keys - start.keys, ms: finish.ms - start.ms }));
+            await expect(receipt).toContainText("R-000002");
+            await expect(receipt).toContainText(badge);
+            await expect(receipt).toContainText("4.00");
+          }
         } finally { await owner.context().close(); }
 
         await page.goto("/admin/tenants");

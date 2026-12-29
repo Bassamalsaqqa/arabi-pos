@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { Order, Product, StockMovement, Subscription } from "../src/types";
+import type { Order, PlanDefinition, Product, StockMovement, Subscription } from "../src/types";
 import { addDays, storeDay } from "../src/utils/storeTime";
 import { platform } from "./platform";
 import { pause } from "./till";
@@ -250,6 +250,12 @@ async function cleanStart(admin: Page, api: Admin, practice: Trial, ownerPage: P
   expect(plan.active).toBe(true);
   const count = (await api.get("/tenants")).length;
   await admin.goto(detail);
+  // Simulate an old price in this tab only. The API still validates its actual current terms.
+  const plans: PlanDefinition[] = await api.get("/plans");
+  const oldPrice = plan.monthlyPrice + 1;
+  await admin.route("**/api/v1/admin/plans", route => route.fulfill({ json: {
+    data: plans.map(p => p.code === "basic" ? { ...p, monthlyPrice: oldPrice } : p),
+  } }));
   await admin.getByTestId("start-real-shop").click();
   await expect(admin).toHaveURL(new RegExp("practiceSourceId=" + practice.tenantId));
   await expect(admin.locator("#practiceReviewed")).not.toBeChecked();
@@ -261,10 +267,10 @@ async function cleanStart(admin: Page, api: Admin, practice: Trial, ownerPage: P
   await admin.locator("#ownerName").fill("New owner");
   await admin.locator("#companyCode").fill(code);
   await admin.locator("#ownerEmail").fill(code + "@example.test");
-  await admin.locator("#ownerPassword").fill(practice.password);
+  await admin.locator("#ownerPassword").fill(password);
   await admin.locator("#startAs").selectOption("active");
   await admin.locator("#startPlan").selectOption("basic");
-  await expect(admin.getByTestId("setup-summary")).toContainText(plan.monthlyPrice.toFixed(2));
+  await expect(admin.getByTestId("setup-summary")).toContainText(oldPrice.toFixed(2));
   const save = admin.getByTestId("create-company");
   await expect(save).toBeDisabled();
   await admin.locator("#practiceReviewed").check();
@@ -273,23 +279,36 @@ async function cleanStart(admin: Page, api: Admin, practice: Trial, ownerPage: P
   await expect(confirm).toBeEnabled();
   await confirm.check();
 
-  // A rejected credential must leave the old login valid and the source available for retry.
-  const rejected = admin.waitForResponse(r => r.url().endsWith("/admin/tenants") && r.request().method() === "POST");
-  await save.click();
-  expect((await rejected).status()).toBe(422);
-  expect((await api.get(source)).tenant.realTenantId).toBeNull();
-  expect(await api.get("/tenants")).toHaveLength(count);
-  expect((await practice.get("/auth/me")).tenant.id).toBe(practice.tenantId);
   const error = admin.getByTestId("setup-summary").getByRole("alert");
-  await expect(error).toContainText("differs from the practice password");
+  const reject = async () => {
+    const response = admin.waitForResponse(r => r.url().endsWith("/admin/tenants") && r.request().method() === "POST");
+    await save.click();
+    expect((await response).status()).toBe(422);
+    expect((await api.get(source)).tenant.realTenantId).toBeNull();
+    expect(await api.get("/tenants")).toHaveLength(count);
+    expect((await practice.get("/auth/me")).tenant.id).toBe(practice.tenantId);
+  };
+  await reject();
+  await expect(error).toContainText("Subscription terms changed");
   await expect(confirm).toBeDisabled();
+  await admin.unroute("**/api/v1/admin/plans");
   await error.getByRole("button", { name: "Reload latest" }).click();
   await expect(error).toBeHidden();
   await expect(confirm).toBeEnabled();
   await expect(confirm).not.toBeChecked();
   await expect(admin.getByTestId("setup-summary")).toContainText(plan.monthlyPrice.toFixed(2));
-  await admin.locator("#ownerPassword").fill(password);
+  await admin.locator("#ownerPassword").fill(practice.password);
+  await expect(save).toBeDisabled();
   await confirm.check();
+
+  // A credential error should allow direct correction without another price review.
+  await reject();
+  await expect(error).toContainText("differs from the practice password");
+  await expect(error.getByRole("button", { name: "Reload latest" })).toHaveCount(0);
+  await admin.locator("#ownerPassword").fill(password);
+  await expect(error).toBeHidden();
+  await expect(confirm).toBeChecked();
+  await expect(save).toBeEnabled();
   const { tenant, store, owner } = await submitCompany(admin, true);
   expect(tenant).toMatchObject({
     companyCode: code, ownerEmail: code + "@example.test", isPractice: false, plan: "basic", status: "active",
@@ -351,6 +370,14 @@ test("independent trial handoffs reconcile one grocery and one café sale beside
     const market = await create("market");
     const cafe = await create("cafe");
     const blank = await create("blank");
+    await page.goto("/admin/tenants");
+    const results = page.getByTestId("company-results").getByRole("link");
+    const status = page.locator("select").filter({ has: page.locator('option[value="practiceOnly"]') });
+    await status.selectOption("trial");
+    for (const { code } of [market, cafe, blank]) await expect(results.filter({ hasText: code })).toBeVisible();
+    await status.selectOption("practiceOnly");
+    for (const { code } of [market, cafe]) await expect(results.filter({ hasText: code })).toBeVisible();
+    await expect(results.filter({ hasText: blank.code })).toHaveCount(0);
     const end = addDays(market.initial.subscription.periodEnd!, 3);
     await page.goto("/admin/tenants?tenant=" + market.tenantId);
     await page.getByTestId("action-extend").click();
