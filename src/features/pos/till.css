@@ -88,6 +88,8 @@
   .till-grid img { height: 5rem; }
 }
 .till-ticket {
+  /* Keep absolutely positioned screen-reader labels inside the scrolling ticket. */
+  position: relative;
   grid-area: ticket;
   display: grid;
   container: ticket / inline-size;

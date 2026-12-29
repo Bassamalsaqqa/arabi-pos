@@ -234,6 +234,8 @@ test.describe("touch checkout", () => {
           }
         }
         await expect(finish).toBeInViewport({ ratio: 1 });
+        await expect(page.getByTestId("counter-identity")).toBeInViewport({ ratio: 1 });
+        expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
         expect(await readableAmounts(page, ".cash-chip bdi")).toEqual([]);
         if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
           path: process.env.POS_EVIDENCE_DIR + "/finish-" + browserName + "-" + locale + "-" + width + ".png",
