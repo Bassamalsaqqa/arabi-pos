@@ -1331,6 +1331,7 @@ export interface Subscription {
 }
 
 export interface PlatformInvoice {
+  isPractice?: boolean;
   id: ID;
   tenantId: ID;
   subscriptionId: ID | null;
