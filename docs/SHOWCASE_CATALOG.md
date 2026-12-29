@@ -1,6 +1,6 @@
 # Palestinian sample catalog
 
-**Unreleased.** Use disposable data only. Leave the published showcase and all existing inventory untouched. Never run this loader during an upgrade. The [local café fixture](LOCAL_DEVELOPMENT.md) is separate.
+**For isolated testing only.** Use disposable data only. Leave the published showcase and all existing inventory untouched. Never run this loader during an upgrade. The [local café fixture](LOCAL_DEVELOPMENT.md) is separate.
 
 1. In an isolated test environment, choose a company explicitly marked **Practice only**. A trial or demo name never qualifies a legacy company. Do not reclassify it.
 2. The first practice branch already has a preset. Choose **Branches → Add branch → Empty** and give the new branch a unique name. Leave it unpublished.

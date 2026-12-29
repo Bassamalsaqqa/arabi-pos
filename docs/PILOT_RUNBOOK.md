@@ -20,7 +20,7 @@
 
 ## Private practice shops
 
-**Unreleased owner walkthrough.** In Admin, choose **Add company → Practice with samples / تجربة ببيانات وهمية** for each prospect. Use separate companies, codes, controlled email aliases and passwords. Reserve real contacts for later. Choose Market or Café. Verify the plan, trial status, price, duration and disabled publishing. Use synthetic data and simulated cash only.
+**Owner walkthrough.** In Admin, choose **Add company → Practice with samples / تجربة ببيانات وهمية** for each prospect. Use separate companies, codes, controlled email aliases and passwords. Reserve real contacts for later. Choose Market or Café. Verify the plan, trial status, price, duration and disabled publishing. Use synthetic data and simulated cash only.
 
 Check the confirmed deadline. Test each link in a fresh browser profile and verify the shop name and **Practice only / تجربة فقط** on the till. Choose **Copy sign-in invitation** in Admin and send it privately. Send the password and any custom username separately. Never share admin access.
 
