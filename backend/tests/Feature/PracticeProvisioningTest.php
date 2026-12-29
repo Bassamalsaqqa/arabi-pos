@@ -6,6 +6,7 @@ use App\Models\PlatformAdmin;
 use App\Models\PlatformAuditLog;
 use App\Models\Store;
 use App\Models\Tenant;
+use App\Support\CatalogPresetService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -21,6 +22,8 @@ class PracticeProvisioningTest extends TestCase
     use RefreshDatabase;
 
     private const URL = '/api/v1/admin/tenants';
+
+    private const SAMPLE_ERROR = 'Samples are for practice shops only. Refresh and review your choices.';
 
     private string $admin;
 
@@ -64,9 +67,130 @@ class PracticeProvisioningTest extends TestCase
             ->assertJsonMissingPath('data.tenant.realTenantId')->assertJsonMissingPath('data.tenant.practiceSourceId')->json('data.token');
     }
 
+    public function test_samples_require_explicit_practice_even_for_a_trial_and_rejection_writes_nothing(): void
+    {
+        $trial = $this->company('trial') + ['plan' => 'trial', 'status' => 'trial'];
+        foreach (['market', 'cafe', 'bakery'] as $preset) {
+            $body = $trial + ['preset' => $preset];
+            $this->create($body)->assertUnprocessable()->assertJsonValidationErrors('preset', 'error.fields');
+            $this->create($body + ['isPractice' => false], 'start')->assertUnprocessable()
+                ->assertJsonPath('error.fields.preset.0', self::SAMPLE_ERROR);
+        }
+        foreach (['tenants', 'platform_subscriptions', 'users', 'stores', 'store_user', 'platform_audit_logs',
+            'categories', 'products', 'stock_movements'] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
+        $this->create($trial + ['preset' => 'blank', 'isPractice' => false], 'start')->assertCreated()
+            ->assertJsonPath('data.tenant.isPractice', false)->assertJsonPath('data.tenant.productsCount', 0);
+    }
+
+    public function test_branches_of_real_shops_use_the_stored_marker_even_with_a_practice_source(): void
+    {
+        $trial = $this->create($this->company('trial'))->assertCreated()->json('data.tenant.id');
+        $practice = $this->create($this->company('demo') + ['isPractice' => true, 'preset' => 'cafe'], 'demo')
+            ->assertCreated()->json('data.tenant.id');
+        $linked = $this->create($this->cleanStart($practice), 'linked')->assertCreated()->json('data.tenant.id');
+
+        foreach ([$trial, $linked] as $id) {
+            $path = self::URL.'/'.$id.'/stores';
+            foreach (['market', 'cafe', 'bakery'] as $preset) {
+                $body = ['name' => 'New branch', 'preset' => $preset];
+                $this->postJson($path, $body)->assertUnprocessable()->assertJsonValidationErrors('preset', 'error.fields');
+                $this->postJson($path, $body + ['isPractice' => true, 'tenantId' => $practice], ['Idempotency-Key' => $id])
+                    ->assertUnprocessable()->assertJsonPath('error.fields.preset.0', self::SAMPLE_ERROR);
+            }
+            $this->assertFalse(Tenant::findOrFail($id)->is_practice);
+        }
+        foreach (['tenants', 'platform_subscriptions', 'users', 'stores', 'store_user', 'platform_audit_logs', 'categories'] as $table) {
+            $this->assertDatabaseCount($table, 3);
+        }
+        $this->assertDatabaseCount('products', 4);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->postJson(self::URL.'/'.$linked.'/stores', ['name' => 'New branch', 'preset' => 'blank'], ['Idempotency-Key' => $linked])
+            ->assertCreated()->assertJsonPath('data.tenantId', $linked);
+        $this->assertSame(0, Tenant::findOrFail($linked)->products()->count());
+    }
+
+    /** Reproduce the stored catalog and keyed audit of a pre-upgrade creation without sending samples to the new API. */
+    private function legacySeed(string $path, array $body, string $key): array
+    {
+        $blank = array_diff_key($body, ['preset' => true]);
+        $result = $this->withToken($this->admin)->postJson($path, $blank, ['Idempotency-Key' => $key])->assertCreated()->json('data');
+        $store = Store::findOrFail($result['store']['id'] ?? $result['id']);
+        app(CatalogPresetService::class)->seed($store, $body['preset']);
+        $audit = PlatformAuditLog::where('idempotency_key', hash('sha256', $key))->sole();
+        ksort($body);
+        $command = [$audit->platform_admin_id, null, $audit->action.$path, $body];
+        $audit->update([
+            'request_hash' => hash_hmac('sha256', hash('sha256', json_encode($command, JSON_THROW_ON_ERROR)), config('app.key')),
+            'after_json' => $audit->after_json + ($path === self::URL ? ['preset' => $body['preset']] : []),
+        ]);
+
+        return $result;
+    }
+
+    public function test_committed_legacy_samples_replay_only_the_original_company_and_branch_commands(): void
+    {
+        $company = $this->company('legacy') + ['preset' => 'market'];
+        $created = $this->legacySeed(self::URL, $company, 'old-company');
+        $id = $created['tenant']['id'];
+        $path = self::URL.'/'.$id.'/stores';
+        $branch = ['name' => 'Second', 'preset' => 'market'];
+        $second = $this->legacySeed($path, $branch, 'old-branch');
+        $key = ['Idempotency-Key' => 'old-branch'];
+        $this->create($company, 'old-company')->assertCreated()->assertJsonPath('data.tenant.id', $id)
+            ->assertJsonPath('data.tenant.isPractice', false)->assertJsonPath('data.store.id', $created['store']['id'])
+            ->assertJsonPath('data.owner.id', $created['owner']['id']);
+        $this->postJson($path, $branch, $key)->assertCreated()->assertJsonPath('data', $second);
+        $this->create($company + ['isPractice' => true], 'old-company')->assertUnprocessable()
+            ->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $this->postJson($path, ['preset' => 'bakery'] + $branch, $key)->assertUnprocessable()
+            ->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $this->postJson($path, $branch, ['Idempotency-Key' => 'new-branch'])->assertUnprocessable()
+            ->assertJsonValidationErrors('preset', 'error.fields');
+        foreach (['tenants', 'platform_subscriptions', 'users'] as $table) {
+            $this->assertDatabaseCount($table, 1);
+        }
+        foreach (['stores', 'store_user', 'platform_audit_logs'] as $table) {
+            $this->assertDatabaseCount($table, 2);
+        }
+        foreach ([$created['store']['id'], $second['id']] as $store) {
+            $this->assertSame(250.0, (float) DB::table('products')->where('store_id', $store)->sum('stock_qty'));
+            $this->assertSame(250.0, (float) DB::table('stock_movements')->where('store_id', $store)->sum('delta'));
+            $this->assertSame(5, DB::table('stock_movements')->where('store_id', $store)->where('reference_type', 'opening')->count());
+        }
+    }
+
+    public function test_interrupted_legacy_writes_cannot_seed_on_retry_without_a_committed_audit(): void
+    {
+        $company = $this->company('retry') + ['preset' => 'market'];
+        DB::beginTransaction();
+        $this->legacySeed(self::URL, $company, 'retry-company');
+        DB::rollBack();
+        $this->create($company, 'retry-company')->assertUnprocessable()->assertJsonValidationErrors('preset', 'error.fields');
+        $this->assertDatabaseCount('tenants', 0);
+
+        $id = $this->create($this->company('real'))->assertCreated()->json('data.tenant.id');
+        $path = self::URL.'/'.$id.'/stores';
+        $branch = ['name' => 'Second', 'preset' => 'market'];
+        DB::beginTransaction();
+        $this->legacySeed($path, $branch, 'retry-branch');
+        DB::rollBack();
+        $this->postJson($path, $branch, ['Idempotency-Key' => 'retry-branch'])->assertUnprocessable()
+            ->assertJsonValidationErrors('preset', 'error.fields');
+        foreach (['stores', 'store_user', 'platform_audit_logs'] as $table) {
+            $this->assertDatabaseCount($table, 1);
+        }
+        foreach (['categories', 'products', 'stock_movements'] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
+    }
+
     public function test_only_deliberately_marked_shops_are_practice_and_the_marker_is_immutable(): void
     {
-        $legacy = $this->create($this->company('legacy') + ['preset' => 'market'])->assertCreated()
+        $company = $this->company('legacy') + ['preset' => 'market'];
+        $this->legacySeed(self::URL, $company, 'legacy');
+        $legacy = $this->create($company, 'legacy')->assertCreated()
             ->assertJsonPath('data.tenant.isPractice', false)->assertJsonPath('data.tenant.productsCount', 5)->json('data.tenant.id');
         $demo = $this->company('demo') + ['isPractice' => true];
         $this->create($demo + ['preset' => 'market'])->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');

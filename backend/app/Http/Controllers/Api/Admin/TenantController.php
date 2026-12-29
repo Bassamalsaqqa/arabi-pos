@@ -86,9 +86,7 @@ class TenantController extends Controller
                 if ($practice && ($data['preset'] ?? 'blank') === 'blank') {
                     throw ValidationException::withMessages(['preset' => ['Choose samples for the practice shop.']]);
                 }
-                if ($fromPractice && ($data['preset'] ?? 'blank') !== 'blank') {
-                    throw ValidationException::withMessages(['preset' => ['Start the real shop with an empty catalog.']]);
-                }
+                $this->requirePracticeForSamples($data, $practice);
                 if (($data['status'] ?? 'trial') === 'trial' && isset($data['expectedTrialDurationDays'])
                     && (int) $data['expectedTrialDurationDays'] !== $billing::trialDurationDays()) {
                     throw ValidationException::withMessages(['expectedTrialDurationDays' => ['Trial length changed. Review the new terms.']]);
@@ -227,6 +225,7 @@ class TenantController extends Controller
         $action = PlatformAction::record($request, 'branch.created', 'store', function () use ($request, $tenantId, $presets) {
             $tenant = Tenant::whereKey($tenantId)->lockForUpdate()->firstOrFail();
             $data = $request->validate($this->branchRules('name'));
+            $this->requirePracticeForSamples($data, $tenant->is_practice);
             $owners = $tenant->users()->where('active', true)->whereHas('stores', fn ($query) => $query
                 ->where('stores.tenant_id', $tenantId)->where('store_user.role', 'owner'))->lockForUpdate()->get();
             $owner = $owners->firstWhere('email', $tenant->owner_email) ?? ($owners->count() === 1 ? $owners->first() : null);
@@ -253,6 +252,13 @@ class TenantController extends Controller
             if (is_string($request->input($key))) {
                 $request->merge([$key => mb_strtolower(trim($request->input($key)))]);
             }
+        }
+    }
+
+    private function requirePracticeForSamples(array $data, bool $practice): void
+    {
+        if (! $practice && ($data['preset'] ?? 'blank') !== 'blank') {
+            throw ValidationException::withMessages(['preset' => ['Samples are for practice shops only. Refresh and review your choices.']]);
         }
     }
 

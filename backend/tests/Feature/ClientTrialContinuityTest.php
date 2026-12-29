@@ -85,6 +85,7 @@ final class ClientTrialContinuityTest extends TestCase
     {
         return $this->postJson('/api/v1/admin/tenants', [
             'name' => ucfirst($preset), 'companyCode' => $preset, 'branchName' => 'Main', 'preset' => $preset,
+            'isPractice' => $preset !== 'blank',
             'ownerName' => 'Owner', 'ownerUsername' => 'owner', 'ownerEmail' => "$preset@example.test",
             'ownerPassword' => "$preset-password", 'plan' => 'trial', 'status' => 'trial',
             'expectedTrialDurationDays' => 14, 'planRevision' => 1, 'rate' => 0, 'currency' => 'ILS',
