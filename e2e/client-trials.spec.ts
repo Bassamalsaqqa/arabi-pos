@@ -8,29 +8,38 @@ import { base, bearer, pos, shop, visit } from "./shop";
 type Admin = Awaited<ReturnType<typeof platform>>;
 type Preset = "market" | "cafe" | "blank";
 
-async function handoff(admin: Page, api: Admin, page: Page, preset: Preset) {
-  const code = preset + "-" + crypto.randomUUID().slice(0, 8);
-  const password = crypto.randomUUID();
-  const name = "Trial " + preset;
-  await admin.goto("/admin/tenants?new=1");
-  await admin.locator("#companyName").fill(name);
-  await admin.locator("#ownerName").fill("Owner " + preset);
-  await admin.locator("#ownerEmail").fill(code + "@example.test");
-  await admin.locator("#ownerPassword").fill(password);
-  await admin.getByTestId("setup-login").locator("summary").click();
-  await admin.locator("#companyCode").fill(code);
-  await admin.getByTestId("setup-options").locator("summary").click();
-  await expect(admin.locator("#startPlan")).toHaveValue("trial");
-  await expect(admin.locator("#startAs")).toHaveValue("trial");
-  if (preset !== "blank") await admin.locator("#preset").selectOption(preset);
+async function submitCompany(admin: Page, loseReply: boolean) {
+  const save = admin.getByTestId("create-company");
+  let original: { id: string; key: string } | undefined;
+  if (loseReply) {
+    await admin.route("**/api/v1/admin/tenants", async route => {
+      if (original || route.request().method() !== "POST") return route.continue();
+      const result = await route.fetch();
+      expect(result.status()).toBe(201);
+      original = { id: (await result.json()).data.tenant.id, key: route.request().headers()["idempotency-key"] };
+      await route.fulfill({ status: 502, json: { error: { code: "connection_lost" } } });
+    });
+    await save.click();
+    await expect(admin.getByTestId("setup-summary").getByRole("alert")).toBeVisible();
+    await admin.unroute("**/api/v1/admin/tenants");
+    expect(original?.key).toBeTruthy();
+  }
   const creating = admin.waitForResponse(r => r.url().endsWith("/admin/tenants") && r.request().method() === "POST");
-  await admin.getByTestId("create-company").click();
+  await save.click();
   const created = await creating;
   expect(created.status()).toBe(201);
-  const { tenant, store } = (await created.json()).data;
-  expect(tenant).toMatchObject({ companyCode: code, plan: "trial", status: "trial" });
+  const result = (await created.json()).data;
+  if (loseReply) {
+    expect(created.request().headers()["idempotency-key"]).toBe(original?.key);
+    expect(result.tenant.id).toBe(original?.id);
+  }
+  return result;
+}
+
+async function ownerLogin(admin: Page, page: Page, code: string, password: string, practice: boolean) {
   const link = admin.getByTestId("owner-link");
   await expect(link).toHaveAttribute("href", "/login?setup=" + code + "&owner=1");
+  await expect(admin.getByRole("main")).not.toContainText(password);
   await page.goto((await link.getAttribute("href"))!);
   await expect(page.locator("#companyCode")).toHaveValue(code);
   await expect(page.locator("#username")).toHaveValue("owner");
@@ -40,25 +49,22 @@ async function handoff(admin: Page, api: Admin, page: Page, preset: Preset) {
   await page.locator("#password").fill(password);
   const signingIn = page.waitForResponse(r => r.url().endsWith("/auth/login"));
   await page.locator("button[type=submit]").click();
-  const login = (await (await signingIn).json()).data;
-  expect(login.selectedStore).toMatchObject({ id: store.id, name });
-  await expect(page).toHaveURL(/\/(products\?new=1|pos)$/);
+  const response = await signingIn;
+  expect(response.status()).toBe(200);
+  const login = (await response.json()).data;
+  expect(login.tenant).toMatchObject({ companyCode: code, isPractice: practice });
+  await expect(page).toHaveURL(practice ? /\/pos$/ : /\/products\?new=1$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  return login;
+}
+
+function books(page: Page, api: Admin, tenantId: string, token: string) {
   const get = async (path: string) => {
-    const response = await page.request.get(base + path, { headers: bearer(login.token) });
+    const response = await page.request.get(base + path, { headers: bearer(token) });
     expect(response.status(), path).toBe(200);
     return (await response.json()).data;
   };
-  const terms = async (): Promise<Subscription> => api.get("/tenants/" + tenant.id + "/subscription");
-  const subscription = await terms();
-  expect(subscription).toMatchObject({ status: "trialing", rate: 0, currency: "ILS", access: { mode: "full" } });
-  const { trialDurationDays } = await api.get("/settings/security");
-  const local = (iso: string) => storeDay("Asia/Hebron", iso);
-  expect(local(subscription.trialEndsAt!)).toBe(addDays(local(subscription.startsAt), trialDurationDays));
-  expect(subscription.access.endsAt).toBe(subscription.trialEndsAt);
-  expect(subscription.currentPeriodEndsAt).toBe(subscription.trialEndsAt);
-  expect((await get("/store/settings")).localization.timezone).toBe("Asia/Hebron");
-  expect(await get("/store/online-menu")).toMatchObject({ enabled: false, slug: "" });
+  const terms = async (): Promise<Subscription> => api.get("/tenants/" + tenantId + "/subscription");
   const catalog = async (): Promise<Product[]> => get("/products?active=all");
   const history = async (id: string): Promise<StockMovement[]> => get("/products/" + id + "/stock-movements");
   const snapshot = async () => {
@@ -70,21 +76,63 @@ async function handoff(admin: Page, api: Admin, page: Page, preset: Preset) {
       products, movements, orders: await get("/orders"), held: await get("/held-orders"),
       sessions: await get("/cash-sessions"), customers: await get("/customers"), suppliers: await get("/suppliers"),
       owed: await get("/customers/total-outstanding"), summary: (await get("/reports/daily")).summary,
-      subscription: { ...contract, access: entitlement }, invoices: await api.get("/invoices?tenantId=" + tenant.id),
+      subscription: { ...contract, access: entitlement }, invoices: await api.get("/invoices?tenantId=" + tenantId),
     };
   };
-  const initial = await snapshot();
+  return { get, terms, snapshot };
+}
+
+type Books = ReturnType<typeof books>;
+function expectEmpty(initial: Awaited<ReturnType<Books["snapshot"]>>) {
   expect(initial).toMatchObject({
     orders: [], held: [], sessions: [], customers: [], suppliers: [], owed: 0, invoices: [],
-    summary: { grossSales: 0, netSales: 0, refundAmount: 0 },
+    summary: { grossSales: 0, netSales: 0, refundAmount: 0, orderCount: 0, refundCount: 0, cashReceived: 0, cashReturned: 0 },
   });
+}
+
+async function handoff(admin: Page, api: Admin, page: Page, preset: Preset) {
+  const code = preset + "-" + crypto.randomUUID().slice(0, 8);
+  const password = crypto.randomUUID();
+  const name = "Trial " + preset;
+  const practice = preset !== "blank";
+  await admin.goto("/admin/tenants?new=1");
+  await expect(admin.locator("#startEmpty")).toBeChecked();
+  if (practice) {
+    await admin.locator("#startPractice").check();
+    await admin.locator("#preset").selectOption(preset);
+  }
+  await admin.locator("#companyName").fill(name);
+  await admin.locator("#ownerName").fill("Owner " + preset);
+  await admin.locator("#ownerEmail").fill(code + "@example.test");
+  await admin.locator("#ownerPassword").fill(password);
+  await admin.getByTestId("setup-login").locator("summary").click();
+  await admin.locator("#companyCode").fill(code);
+  await admin.getByTestId("setup-options").locator("summary").click();
+  await expect(admin.locator("#startPlan")).toHaveValue("trial");
+  await expect(admin.locator("#startAs")).toHaveValue("trial");
+  const { tenant, store, owner } = await submitCompany(admin, preset === "market");
+  expect(tenant).toMatchObject({ companyCode: code, plan: "trial", status: "trial", isPractice: practice });
+  const login = await ownerLogin(admin, page, code, password, practice);
+  expect(login.selectedStore).toMatchObject({ id: store.id, name });
+  const { get, snapshot, terms } = books(page, api, tenant.id, login.token);
+  const subscription = await terms();
+  expect(subscription).toMatchObject({ status: "trialing", rate: 0, currency: "ILS", access: { mode: "full" } });
+  const { trialDurationDays } = await api.get("/settings/security");
+  const local = (iso: string) => storeDay("Asia/Hebron", iso);
+  expect(local(subscription.trialEndsAt!)).toBe(addDays(local(subscription.startsAt), trialDurationDays));
+  expect(subscription.access.endsAt).toBe(subscription.trialEndsAt);
+  expect(subscription.currentPeriodEndsAt).toBe(subscription.trialEndsAt);
+  expect((await get("/store/settings")).localization.timezone).toBe("Asia/Hebron");
+  expect(await get("/store/online-menu")).toMatchObject({ enabled: false, slug: "", available: !practice });
+  const initial = await snapshot();
+  expectEmpty(initial);
   expect(initial.products).toHaveLength({ market: 5, cafe: 4, blank: 0 }[preset]);
   for (const [i, p] of initial.products.entries()) {
     expect(p.trackStock).toBe(preset === "market");
     expect(initial.movements[i]).toMatchObject(p.trackStock
       ? [{ referenceType: "opening", referenceId: p.id, delta: p.stockQty, balanceAfter: p.stockQty }] : []);
   }
-  return { page, get, snapshot, initial, name, preset, tenantId: tenant.id, terms };
+  return { page, get, snapshot, initial, name, preset, tenantId: tenant.id, terms, code, password, storeId: store.id, ownerId: owner.id };
 }
 
 type Trial = Awaited<ReturnType<typeof handoff>>;
@@ -98,14 +146,9 @@ async function exercise({ page, get, initial, name, preset, snapshot }: Trial) {
   expect(firstItem).toMatchObject({ price: refund, stockQty: market ? 96 : 0 });
   expect(secondItem).toMatchObject({ price: market ? 5 : 12, stockQty: market ? 40 : 0 });
   const dialog = page.getByRole("dialog");
-  // Existing setup links open the product editor even on a pre-stocked shop.
-  if (page.url().endsWith("/products?new=1")) {
-    await expect(dialog.locator("#product-price")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await page.getByRole("link", { name: "Sell", exact: true }).click();
-  }
   await dialog.locator("#opening-float").fill("0");
   await dialog.getByRole("button", { name: "Open cash session" }).click();
+  await expect(page.getByTestId("practice-badge").filter({ visible: true })).toContainText(/Practice only/i);
   const item = (label: string) => page.locator(".till-products").getByRole("button", { name: new RegExp("^" + label) }).first();
   await item(first).click();
   if (market) await item(first).click();
@@ -125,13 +168,14 @@ async function exercise({ page, get, initial, name, preset, snapshot }: Trial) {
   await page.getByRole("button", { name: "Complete sale" }).click();
   const receipt = page.locator("[data-receipt]");
   await expect(receipt).toContainText(name);
+  await expect(receipt).toContainText(/Practice only/i);
   const orders: Order[] = await get("/orders");
   expect(orders).toHaveLength(1);
   const [sale] = orders;
   expect(sale).toMatchObject({ total: gross, discount: 0, payments: [
     { method: "cash", amount: gross, tenderedAmount: tender, changeAmount: change },
   ] });
-  expect(sale.items).toHaveLength(2);
+  expect(sale.items).toMatchObject([{ stockTracked: market }, { stockTracked: market }]);
   expect(sale.items.find(i => i.productId === firstItem.id)?.quantity).toBe(market ? 2 : 1);
   expect(sale.items.find(i => i.productId === secondItem.id)?.quantity).toBe(1);
   if (!market) expect(sale.heldOrderId).toBeTruthy();
@@ -141,30 +185,38 @@ async function exercise({ page, get, initial, name, preset, snapshot }: Trial) {
   await page.locator("main li").filter({ hasText: sale.receiptNumber }).getByRole("button", { name: "Return", exact: true }).click();
   const line = dialog.getByRole("article").filter({ hasText: first });
   await line.locator("input").fill("1");
-  if (market) await expect(line.getByRole("combobox")).toContainText("Return to stock");
-  else {
-    await line.getByRole("combobox").click();
-    await page.getByRole("option", { name: "Do not restock" }).click();
+  const disposition = line.getByRole("combobox");
+  await expect(disposition).toContainText(market ? "Return to stock" : "Do not restock");
+  if (!market) {
+    await disposition.click();
+    await expect(page.getByRole("option", { name: "Do not restock" })).toBeVisible();
+    await expect(page.getByRole("option", { name: "Return to stock" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
   }
   await dialog.getByRole("button", { name: "Confirm refund" }).click();
   await expect(receipt).toContainText(sale.receiptNumber);
+  await expect(receipt).toContainText(/Practice only/i);
   await page.goto("/cash-sessions");
   await page.getByRole("button", { name: "Close session", exact: true }).click();
   await dialog.locator("#closing-amount").fill(net.toFixed(2));
   await dialog.getByRole("button", { name: "Close session", exact: true }).click();
   await expect(receipt).toContainText(net.toFixed(2));
+  await expect(receipt).toContainText(/Practice only/i);
   await page.goto("/reports");
   await expect(page.getByRole("button", { name: /Net sales/ }).first()).toContainText(net.toFixed(2));
+  await expect(page.getByTestId("practice-badge").filter({ visible: true })).toContainText(/Practice only/i);
   const final = await snapshot();
   expect(final.owed).toBe(0);
   expect(final.customers).toEqual([]);
   expect(final.suppliers).toEqual([]);
   expect(final.sessions).toMatchObject([{ id: sale.cashSessionId, openingFloat: 0, status: "closed", closingAmount: net, difference: 0 }]);
   expect(await get("/cash-sessions/" + sale.cashSessionId + "/stats")).toMatchObject({ orders: 1, refunds: 1, totalSales: net, expectedCash: net });
-  expect(final.summary).toMatchObject({ grossSales: gross, refundAmount: refund, netSales: net });
+  expect(final.summary).toMatchObject({
+    grossSales: gross, refundAmount: refund, netSales: net, orderCount: 1, refundCount: 1, cashReceived: gross, cashReturned: refund,
+  });
   expect(final.orders).toHaveLength(2);
   const returned = final.orders.find((o: Order) => o.refundOfOrderId === sale.id);
-  expect(returned).toMatchObject({ total: -refund, items: [{ productId: firstItem.id }], payments: [{ method: "cash", amount: -refund }] });
+  expect(returned).toMatchObject({ total: -refund, items: [{ productId: firstItem.id, returnDisposition: market ? "restock" : "no_restock" }], payments: [{ method: "cash", amount: -refund }] });
   expect(final.held).toEqual([]);
   expect(final.invoices).toEqual([]);
   if (market) {
@@ -187,6 +239,102 @@ async function exercise({ page, get, initial, name, preset, snapshot }: Trial) {
     expect(final.movements).toEqual(initial.movements);
   }
   return final;
+}
+
+async function cleanStart(admin: Page, api: Admin, practice: Trial, ownerPage: Page) {
+  const source = "/tenants/" + practice.tenantId;
+  const detail = "/admin/tenants?tenant=" + practice.tenantId;
+  const code = "real-" + crypto.randomUUID().slice(0, 8);
+  const password = crypto.randomUUID();
+  const plan = await api.get("/plans/plan_basic");
+  expect(plan.active).toBe(true);
+  const count = (await api.get("/tenants")).length;
+  await admin.goto(detail);
+  await admin.getByTestId("start-real-shop").click();
+  await expect(admin).toHaveURL(new RegExp("practiceSourceId=" + practice.tenantId));
+  await expect(admin.locator("#practiceReviewed")).not.toBeChecked();
+  await expect(admin.locator("#preset, #startPractice")).toHaveCount(0);
+  for (const field of ["companyCode", "ownerEmail", "ownerPassword", "startPlan", "startAs"]) {
+    await expect(admin.locator("#" + field)).toHaveValue("");
+  }
+  await admin.locator("#companyName").fill("New grocery");
+  await admin.locator("#ownerName").fill("New owner");
+  await admin.locator("#companyCode").fill(code);
+  await admin.locator("#ownerEmail").fill(code + "@example.test");
+  await admin.locator("#ownerPassword").fill(practice.password);
+  await admin.locator("#startAs").selectOption("active");
+  await admin.locator("#startPlan").selectOption("basic");
+  await expect(admin.getByTestId("setup-summary")).toContainText(plan.monthlyPrice.toFixed(2));
+  const save = admin.getByTestId("create-company");
+  await expect(save).toBeDisabled();
+  await admin.locator("#practiceReviewed").check();
+  await expect(save).toBeDisabled();
+  const confirm = admin.locator("#confirmTerms");
+  await expect(confirm).toBeEnabled();
+  await confirm.check();
+
+  // A rejected credential must leave the old login valid and the source available for retry.
+  const rejected = admin.waitForResponse(r => r.url().endsWith("/admin/tenants") && r.request().method() === "POST");
+  await save.click();
+  expect((await rejected).status()).toBe(422);
+  expect((await api.get(source)).tenant.realTenantId).toBeNull();
+  expect(await api.get("/tenants")).toHaveLength(count);
+  expect((await practice.get("/auth/me")).tenant.id).toBe(practice.tenantId);
+  const error = admin.getByTestId("setup-summary").getByRole("alert");
+  await expect(error).toContainText("differs from the practice password");
+  await expect(confirm).toBeDisabled();
+  await error.getByRole("button", { name: "Reload latest" }).click();
+  await expect(error).toBeHidden();
+  await expect(confirm).toBeEnabled();
+  await expect(confirm).not.toBeChecked();
+  await expect(admin.getByTestId("setup-summary")).toContainText(plan.monthlyPrice.toFixed(2));
+  await admin.locator("#ownerPassword").fill(password);
+  await confirm.check();
+  const { tenant, store, owner } = await submitCompany(admin, true);
+  expect(tenant).toMatchObject({
+    companyCode: code, ownerEmail: code + "@example.test", isPractice: false, plan: "basic", status: "active",
+    usersCount: 1, storesCount: 1, productsCount: 0, openShiftsCount: 0,
+  });
+  expect(tenant.id).not.toBe(practice.tenantId);
+  expect(store.id).not.toBe(practice.storeId);
+  expect(owner.id).not.toBe(practice.ownerId);
+  expect(await api.get("/tenants")).toHaveLength(count + 1);
+  await expect(admin.getByTestId("retirement-checklist")).toContainText(practice.code);
+  const login = await ownerLogin(admin, ownerPage, code, password, false);
+  expect(login.selectedStore.id).toBe(store.id);
+  await expect(ownerPage.getByTestId("practice-badge")).toHaveCount(0);
+  const { get, snapshot } = books(ownerPage, api, tenant.id, login.token);
+  const clean = await snapshot();
+  expectEmpty(clean);
+  expect(clean).toMatchObject({
+    products: [], movements: [], subscription: { status: "active", billingStatus: "ok", rate: plan.monthlyPrice },
+  });
+  for (const path of ["/registers", "/categories", "/expenses?includeReversed=1", "/supplier-bills", "/purchase-orders", "/stock-counts"]) {
+    expect(await get(path), path).toEqual([]);
+  }
+  expect(await get("/store/online-menu")).toMatchObject({ enabled: false, slug: "" });
+  expect(await get("/supplier-bills/totals")).toMatchObject({ outstanding: 0, paid: 0, credited: 0, availableCredit: 0, unpaid: 0 });
+  expect(await get("/reports/daily")).toMatchObject({
+    totalSales: 0, totalOrders: 0, totalCash: 0, totalCredit: 0, totalDebt: 0, totalCard: 0, totalExpenses: 0,
+    current: { outstandingBills: 0, customerDebt: 0, activeProducts: 0 },
+  });
+  await admin.goto(detail);
+  await expect(admin.getByTestId("real-shop-link")).toHaveAttribute("href", "/admin/tenants?tenant=" + tenant.id + "&tab=access");
+  await expect(admin.getByTestId("start-real-shop")).toHaveCount(0);
+  await admin.getByTestId("real-shop-link").click();
+  await admin.getByText("Owner sign-in invitation", { exact: true }).click();
+  await expect(admin.getByTestId("owner-link")).toHaveAttribute("href", "/login?setup=" + code + "&owner=1");
+  await expect(admin.getByTestId("practice-badge")).toHaveCount(0);
+  return clean;
+}
+
+function counts(state: Awaited<ReturnType<Books["snapshot"]>>) {
+  return {
+    products: state.products.length, movements: state.movements.flat().length,
+    sales: state.summary.orderCount, refunds: state.summary.refundCount, net: state.summary.netSales,
+    held: state.held.length, sessions: state.sessions.length, customers: state.customers.length,
+    suppliers: state.suppliers.length, invoices: state.invoices.length, owed: state.owed,
+  };
 }
 
 test("independent trial handoffs reconcile one grocery and one café sale beside a blank company", async ({ page, request, browser }) => {
@@ -216,9 +364,22 @@ test("independent trial handoffs reconcile one grocery and one café sale beside
     const sold = await exercise(market);
     expect(await cafe.snapshot()).toEqual(cafe.initial);
     expect(await blank.snapshot()).toEqual(blank.initial);
-    await exercise(cafe);
+    const cafeSold = await exercise(cafe);
     expect(await market.snapshot()).toEqual(sold);
     expect(await blank.snapshot()).toEqual(blank.initial);
+    await page.goto("/admin/tenants?tenant=" + blank.tenantId);
+    await expect(page.getByTestId("action-extend")).toBeVisible();
+    await expect(page.getByTestId("start-real-shop")).toHaveCount(0);
+    const realOwner = await browser.newPage({ baseURL: pos });
+    pages.push(realOwner);
+    const clean = await cleanStart(page, api, market, realOwner);
+    const after = { market: await market.snapshot(), cafe: await cafe.snapshot(), blank: await blank.snapshot() };
+    expect(after).toEqual({ market: sold, cafe: cafeSold, blank: blank.initial });
+    console.info("company-books", JSON.stringify({
+      opening: { market: counts(market.initial), cafe: counts(cafe.initial), blank: counts(blank.initial) },
+      beforeCleanStart: { market: counts(sold), cafe: counts(cafeSold), blank: counts(blank.initial) },
+      afterCleanStart: { market: counts(after.market), cafe: counts(after.cafe), blank: counts(after.blank), real: counts(clean) },
+    }));
   } finally {
     await Promise.all(pages.map(p => p.context().close()));
   }
