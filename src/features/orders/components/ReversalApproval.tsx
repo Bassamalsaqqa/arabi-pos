@@ -13,6 +13,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { measuredRefundReview, receiptCustomer } from "@/features/pos/utils/receipt";
 import { refundBody } from "@/services/approvalOperation";
 import type { CreateRefundInput, VoidOrderInput } from "@/services/api/orders";
+import { alternateSources, refundDestination } from "../refundPresentation";
 import { useCardReturnGuard } from "../useCardReturnGuard";
 import { returnDestinations } from "@/utils/cardReturns";
 import type { CardReturnClaim, TerminalReturn } from "@/types/cardReturns";
@@ -117,13 +118,19 @@ export function ReversalApproval({ command, order, direct, onReserve, currentSes
   const title = refund ? t(`orders.return.mode.${command.input.mode}`) : t("orders.void");
   const customer = refund ? command.quote.customerLabel : order.customerLabel;
   const measured = refund ? measuredRefundReview(order, command.quote, locale, t("products.unit.box")) : [];
+  const amountText = (amount: number) => "\u2066" + money(amount) + "\u2069";
   const summary = [
-    [title, order.receiptNumber, money(refund ? command.quote.amountCents / 100 : order.total)].join(" · "),
-    ...measured.map(line => [line.name, line.quantity, money(line.amount)].join(" · ")),
+    [title, order.receiptNumber, amountText(refund ? command.quote.amountCents / 100 : order.total)].join(" · "),
+    ...measured.map(line => [line.name, line.quantity, amountText(line.amount)].join(" · ")),
     customer && [t("orders.refundDialog.creditCustomer"), receiptCustomer(customer)].join(" · "),
     refund && command.quote.replacementReceiptNumber && [t("orders.replacementRecorded"), command.quote.replacementReceiptNumber].join(" · "),
     [refund && t(`orders.return.reason.${command.input.reasonCode}`), command.input.reason].filter(Boolean).join(" · "),
-    ...payments.map(part => t(`receipt.method.${part.method}`) + " · " + money(part.amount)),
+    ...(refund ? alternateSources(command.quote).map(source => [
+      t("orders.originalTender"), t(`receipt.method.${source.method}`), amountText(source.amount),
+    ].join(" · ")) : []),
+    ...payments.map(part => [
+      refund ? refundDestination[locale][part.method] : t(`receipt.method.${part.method}`), amountText(part.amount),
+    ].join(" · ")),
     proof?.terminalConfirmed && t("approval.verified"),
   ].filter(Boolean).join("\n");
   const operation = refund ? { path: "orders/refunds", body: refundBody(command.input) }
@@ -157,16 +164,16 @@ export function ReversalApproval({ command, order, direct, onReserve, currentSes
   };
   const summaryVisible = !card || terminal;
   return <Dialog open onOpenChange={open => { if (!open && !busy && !check.isPending) close(); }}>
-    <DialogContent className="max-h-[94dvh] overflow-auto sm:max-w-sm">
+    <DialogContent className="overflow-auto [overflow-wrap:anywhere]">
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription className="whitespace-pre-line break-words text-base font-semibold text-foreground">
-          {summaryVisible ? summary : <bdi>{order.receiptNumber}</bdi>}
+        <DialogDescription className="whitespace-pre-line break-words rounded-xl bg-muted p-3 text-base font-semibold text-foreground">
+          {summaryVisible ? summary : <bdi dir="ltr">{order.receiptNumber}</bdi>}
         </DialogDescription>
       </DialogHeader>
       {busy && <p role="status">{t("common.loading")}</p>}
       {card && checking && !changed && <p role="status">{t("approval.checkingReceipt")}</p>}
-      {(changed || failed || checkpointFailed) && <p role="alert" className="font-medium text-destructive">
+      {(changed || failed || checkpointFailed) && <p role="alert" className="rounded-xl bg-[hsl(var(--arabi-rose))] p-3 font-medium text-[hsl(var(--arabi-red))]">
         {t(restockBlocked ? (refund ? "orders.restockBlocked" : "orders.voidRestockBlocked")
           : changed ? "cardReturn.stopped" : checkpointFailed ? "tender.cannotSave" : "approval.cannotVerify")}
       </p>}
@@ -184,7 +191,7 @@ export function ReversalApproval({ command, order, direct, onReserve, currentSes
           const original = part.terminalReference || (!claim.cardDestinations && order.payments.find(p => p.method === "card")?.terminalReference);
           return <fieldset key={part.paymentId || "single"} className="min-w-0 space-y-1" disabled={busy || terminals[index]?.terminalConfirmed}>
             {claim.cardDestinations && <legend className="font-semibold">{t("cardReturn.number", { n: String(index + 1) })}</legend>}
-            {original ? <p className="text-sm [overflow-wrap:anywhere]">{t("cardReturn.original")} · <bdi>{original}</bdi></p>
+            {original ? <p className="text-sm [overflow-wrap:anywhere]">{t("cardReturn.original")} · <bdi dir="ltr">{original}</bdi></p>
               : part.paymentId && <p className="text-sm">{t("cardReturn.payment")} · <bdi dir="ltr">#{part.paymentId.slice(-6).toUpperCase()}</bdi></p>}
             <TerminalConfirmation amount={money(part.amountCents / 100)} refund={refund} reversal={!refund} value={terminals[index] ?? unconfirmed}
               onChange={next => updateTerminal(index, next)} />
@@ -206,7 +213,7 @@ export function ReversalApproval({ command, order, direct, onReserve, currentSes
           }}>{t("common.retry")}</Button>
           : verified && guard.review && !started
             ? <Button className="h-auto min-h-11 whitespace-normal" onClick={guard.resumeUnpaid}>{t("cardReturn.resumeUnpaid")}</Button>
-            : !card || terminal || recordOnly ? <Button disabled={card && !proof?.terminalConfirmed} onClick={save}>
+            : !card || terminal || recordOnly ? <Button variant="destructive" disabled={card && !proof?.terminalConfirmed} onClick={save}>
               {t(recordOnly ? (refund ? "cardReturn.refund" : "cardReturn.void") : error ? "common.retry" : refund ? "orders.refundDialog.confirm" : "orders.void.confirm")}
             </Button> : null}
       </DialogFooter>

@@ -35,11 +35,11 @@ export function MovementRecovery({ storeId, cashierId, register, supervisor, rev
   if (!pending) return null;
   const { identity } = pending;
   const canCheck = supervisor || (identity.cashierId === cashierId && identity.registerId === (register ?? null));
-  return <div className="mb-4 space-y-3 rounded-xl border border-warning/70 bg-card p-4">
+  return <div className="mb-4 space-y-3 rounded-2xl bg-[hsl(var(--arabi-honey))] p-4 text-[hsl(var(--arabi-warn))]">
     {!canCheck ? <p role="alert">{t("drawer.moveOther")}</p> : <>
       <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
         <span>{t(manualLabels[identity.movementType])}</span>
-        <bdi className="num text-lg">{money(identity.movementAmount)}</bdi>
+        <bdi dir="ltr" className="num text-2xl">{money(identity.movementAmount)}</bdi>
       </div>
       <p role="alert">{t(check.isError ? "drawer.moveError" : check.data === "unposted" ? "drawer.moveMissing" : "drawer.moveWait")}</p>
       <div className="flex flex-wrap gap-2">

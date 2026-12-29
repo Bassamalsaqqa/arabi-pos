@@ -1,11 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft, ChevronRight, RefreshCw, Wallet } from "lucide-react";
+import { ArrowRightLeft, FileText, LockKeyhole, RefreshCw, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { hasAbility } from "@/app/abilities";
 import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
-import { AccountSummary } from "@/components/AccountSummary";
 import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
@@ -31,7 +30,7 @@ import { DeviceReview } from "./components/DeviceReview";
 import { ticketScope, unsettledTicket, unresolvedCount } from "@/services/ticketStorage";
 import type { CashSessionStats, CloseCashSessionInput } from "@/types";
 import { CloseDialog } from "./components/CloseDialog";
-import { DrawerBreakdown } from "./components/DrawerBreakdown";
+import { DrawerOverview } from "./components/DrawerBreakdown";
 import { DrawerEventDialog } from "./components/DrawerEventDialog";
 import { movementSlot, recordMovement, signedMovement } from "@/services/drawerMovement";
 import { manualLabels, type DrawerEventDraft } from "./movements";
@@ -193,7 +192,7 @@ export default function CashSessionsPage() {
     if (approval.type === "close") {
       const { closingAmount, denominations, varianceReason } = approval.draft;
       const amount = closingAmount ?? (denominations ?? []).reduce((n, d) => n + Math.round(d.value * 100) * d.count, 0) / 100;
-      const expected = count?.stats.expectedCash;
+      const expected = count?.stats.blindClose ? null : count?.stats.expectedCash;
       const delta = expected == null ? null : (Math.round(amount * 100) - Math.round(expected * 100)) / 100;
       return [t("session.close"), t("session.closingAmount") + " " + money(amount),
         expected != null && t("session.expectedCash") + " " + money(expected),
@@ -222,16 +221,16 @@ export default function CashSessionsPage() {
           claims={cardReturns.data} unavailable={!cardReturns.isSuccess} checking={cardReturns.isFetching}
           retry={() => void cardReturns.refetch()} />}
       </>}
-      {canReview && (returns.isError ? <QueryState query={returns} /> : !!returns.data?.length &&
+      {canReview && (returns.isPending || returns.isError ? <QueryState query={returns} /> : !!returns.data?.length &&
         <PendingReturns claims={returns.data} />)}
-      {paymentBlocked && <p role="alert" className="mb-3 rounded-lg border border-warning/60 bg-card p-3">
+      {paymentBlocked && <p role="alert" className="mb-3 rounded-2xl bg-[hsl(var(--arabi-honey))] p-4 text-[hsl(var(--arabi-warn))]">
         {t("drawer.paymentReview")}
       </p>}
       {role === "owner" && <OwnerPaymentReview key={storeId} restricted={restricted} pendingReview={figures?.ownerReviewPending} />}
       <SavedTenderReview drawerId={shift.isSuccess ? current?.id : undefined} review={supervisor && unresolved === 1 ? () => open("review") : undefined} />
       {storeId && pendingMove && !post.isPending && <MovementRecovery key={pendingMove} storeId={storeId} cashierId={user?.id}
         register={register?.id} supervisor={supervisor} review={() => open("review")} refresh={refresh} />}
-      {warning && !((record || pendingMove) && unresolved === 1) && <div role="alert" className="mb-4 space-y-1 rounded-lg border border-warning/60 bg-card p-3">
+      {warning && !((record || pendingMove) && unresolved === 1) && <div role="alert" className="mb-4 space-y-1 rounded-2xl bg-[hsl(var(--arabi-honey))] p-4 text-[hsl(var(--arabi-warn))]">
         <strong>{warning}</strong>
         <p className="text-sm">{t("drawer.resolveLocal")}</p>
         {supervisor && !!unresolved && <Button variant="outline" className="mt-2 h-auto min-h-11 whitespace-normal"
@@ -241,52 +240,40 @@ export default function CashSessionsPage() {
         <EmptyState title={t("dashboard.noSession")} hint={t(restricted ? "access.stopped" : "dashboard.startSession")} icon={<Wallet />}
           action={!restricted && <Button size="lg" onClick={() => open("open")}>{t("session.open")}</Button>} />
       ) : (
-        <section className="grid min-w-0 grid-cols-1 gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <section className="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card p-4">
             <div className="min-w-0">
               <h2 className="flex items-center gap-2 text-lg font-bold">
-                <span className="size-2.5 rounded-full bg-success" />{t("dashboard.openSession")}
+                <span className="size-3 shrink-0 rounded-full bg-[hsl(var(--arabi-green))]" />{t("dashboard.openSession")}
               </h2>
-              <p className="text-sm text-muted-foreground"><ReceiptDateTime iso={current.openedAt} timeZone={zone} operator={current.openedByName} /></p>
+              <p className="mt-1 text-sm text-muted-foreground"><ReceiptDateTime iso={current.openedAt} timeZone={zone} operator={current.openedByName} /></p>
             </div>
             <div className="flex max-w-full flex-wrap gap-2 max-sm:w-full [&>button]:min-h-12 [&>button]:whitespace-normal [&>button]:px-3 max-sm:[&>button]:flex-1">
               {choose ? <Button onClick={() => open("register")}>{t("staff.selectRegister")}</Button> : <>
                 {!restricted && <Button variant="outline" data-testid="cash-movement" disabled={!ready || busy || !!pendingMove || unresolved == null} onClick={() => open("movement")}><ArrowRightLeft />{t("drawer.movement")}</Button>}
-                <Button size="lg" disabled={!ready || busy || checkingClose || !!warning || paymentBlocked || returnBlocked} onClick={() => open("close")}>{t("session.close")}</Button>
+                <Button size="lg" disabled={!ready || busy || checkingClose || !!warning || paymentBlocked || returnBlocked} onClick={() => open("close")}><LockKeyhole />{t("session.close")}</Button>
               </>}
             </div>
           </div>
           {devices.isError && <QueryState query={devices} />}
-          {stats.isError || !figures ? <QueryState query={stats} /> : figures.blindClose ? <DrawerBreakdown stats={figures} /> : <>
-            <AccountSummary items={[
-              { label: t("session.expectedCash"), value: money(figures.expectedCash), emphasis: true },
-              { label: t("ledger.cashNet"), value: money(figures.cashSales) },
-              { label: t("ledger.debtCollected"), value: money(figures.collections) },
-              { label: t("ledger.salesNet"), value: money(figures.totalSales) },
-            ]} />
-            <div className="flex flex-wrap items-start gap-2">
-              <details className="min-w-0 grow basis-52">
-                <summary className="min-h-11 cursor-pointer py-2.5 font-semibold text-primary">{t("drawer.details")}</summary>
-                <div className="max-w-xl py-2"><DrawerBreakdown stats={figures} /></div>
-              </details>
-              <Button variant="outline" className="whitespace-normal" onClick={() => open("history")}>{t("drawer.manual")}</Button>
-              {canReadJournal && <Button variant="outline" className="whitespace-normal" onClick={() => open("journal")}>{t("drawer.history")}</Button>}
-            </div>
-          </>}
+          {stats.isError || !figures ? <QueryState query={stats} /> :
+            <DrawerOverview stats={figures} manual={() => open("history")} journal={canReadJournal ? () => open("journal") : undefined} />}
         </section>
       )}
       <section className="mt-6">
         <h2 className="mb-3 text-lg font-bold">{t("session.history")}</h2>
         {history.isPending || history.isError ? <QueryState query={history} /> : !past.length ? <p className="text-muted-foreground">{t("session.emptyHistory")}</p> :
-          <div className="surface-panel divide-y overflow-hidden">
-            {past.map(s => <button key={s.id} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-3 text-start [overflow-wrap:anywhere] hover:bg-muted focus-visible:outline-offset-[-3px] sm:grid-cols-[1.5fr_1fr_1fr_auto] sm:p-4" onClick={() => setReport(s.id)}>
+          <div className="divide-y overflow-hidden rounded-2xl bg-card">
+            {past.map(s => <button key={s.id} className="grid w-full grid-cols-1 items-center gap-x-3 gap-y-1 p-3 text-start [overflow-wrap:anywhere] hover:bg-muted focus-visible:outline-offset-[-3px] sm:grid-cols-[1.5fr_1fr_1fr_auto] sm:p-4" onClick={() => setReport(s.id)}>
               <span className="min-w-0"><ReceiptDateTime iso={s.closedAt || s.openedAt} timeZone={zone} />
                 <span className="block text-sm text-muted-foreground"><bdi>{s.closedByName}</bdi> · <bdi dir="ltr" className="num">{s.id.slice(-8)}</bdi></span></span>
-              <span className="col-start-2 row-span-3 row-start-1 justify-self-end sm:order-last sm:col-auto sm:row-auto"><ChevronRight className="size-5 rtl:rotate-180" /></span>
+              <span className="order-last inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary-soft px-3 py-2 font-semibold text-primary sm:justify-self-end">
+                <FileText aria-hidden className="size-5 shrink-0" /><span className="sm:sr-only">{t("session.summary")}</span>
+              </span>
               <span className="flex flex-wrap justify-between gap-x-2 sm:block sm:text-end"><span className="block text-sm text-muted-foreground">{t("session.closingAmount")}</span>
-                <bdi className="num font-bold">{s.closingAmount == null ? "—" : money(s.closingAmount)}</bdi></span>
+                <bdi dir="ltr" className="num font-bold">{s.closingAmount == null ? "—" : money(s.closingAmount)}</bdi></span>
               <span className="flex flex-wrap justify-between gap-x-2 sm:block sm:text-end"><span className="block text-sm text-muted-foreground">{t("session.difference")}</span>
-                <bdi className={s.difference ? "num font-bold text-destructive" : "num"}>{s.difference == null ? "—" : money(s.difference)}</bdi></span>
+                <bdi dir="ltr" className={s.difference ? "num font-bold text-destructive" : "num"}>{s.difference == null ? "—" : money(s.difference)}</bdi></span>
             </button>)}
           </div>}
       </section>

@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { refundDestination } from "@/features/orders/refundPresentation";
+import { ReturnOutcome } from "./ReturnOutcome";
 import { useLedger } from "@/hooks/useLedger";
 import { formatMoney, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
@@ -22,12 +24,13 @@ export function PendingCardReturns({ claims, ...status }: Status & { claims: Car
   const { t } = useI18n();
   const [id, select] = useState<string>();
   const selected = claims.find(c => c.id === id);
-  return <section className="mb-4 divide-y rounded-xl border border-warning/60 bg-card px-4">
-    <h2 className="py-3 font-bold">{t("cardReturn.title")} · {claims.length}</h2>
+  return <section className="mb-4 divide-y rounded-2xl bg-card px-4 [overflow-wrap:anywhere]">
+    <h2 className="-mx-4 rounded-t-2xl bg-[hsl(var(--arabi-honey))] px-4 py-3 text-lg font-bold text-[hsl(var(--arabi-warn))]">{t("cardReturn.title")} · {claims.length}</h2>
     {claims.map(claim => <div key={claim.id} className="flex flex-wrap items-center gap-3 py-3">
       <Details claim={claim} />
-      <Button className="min-h-11" variant="outline" disabled={status.unavailable || status.checking} onClick={() => select(claim.id)}>
-        {t("collection.review")}<span className="sr-only"> {claim.number}</span>
+      <Button className="min-h-11" variant="outline" disabled={status.unavailable || status.checking} aria-label={t("collection.review") + " " + claim.number}
+        onClick={() => select(claim.id)}>
+        {t("collection.review")}
       </Button>
     </div>)}
     {selected && <Review key={JSON.stringify(selected)}
@@ -40,10 +43,10 @@ function Details({ claim }: { claim: CardReturnClaim }) {
   const zone = useStore().store?.settings?.localization.timezone;
   const register = claim.register || claim.registerId;
   return <div className="min-w-0 flex-1 basis-60 space-y-1 [overflow-wrap:anywhere]">
-    <div className="font-bold">{t(claim.kind === "void" ? "orders.void" : "orders.return.mode.refund")} · <bdi>{claim.number}</bdi></div>
+    <div className="font-bold">{t(claim.kind === "void" ? "orders.void" : "orders.return.mode.refund")} · <bdi dir="ltr">{claim.number}</bdi></div>
     <div className="flex flex-wrap gap-x-4 font-semibold">
       {claim.payments.map((p, i) => <span key={i}>
-        {t(`receipt.method.${p.method}`)} <bdi className="num">{formatMoney(p.amountCents / 100, claim.currency, locale)}</bdi>
+        {claim.kind === "refund" ? refundDestination[locale][p.method] : t(`receipt.method.${p.method}`)} <bdi dir="ltr" className="num text-lg">{formatMoney(p.amountCents / 100, claim.currency, locale)}</bdi>
       </span>)}
     </div>
     <div className="text-sm"><bdi>{claim.operator}</bdi>{register && <> · <bdi>{register}</bdi></>}</div>
@@ -123,33 +126,26 @@ function Review({ claim, onClose, unavailable, checking, retry }: Status & { cla
   });
 
   return <Dialog open onOpenChange={open => !open && !save.isPending && onClose()}>
-    <DialogContent className="max-w-md gap-3 [overflow-wrap:anywhere]">
+    <DialogContent className="gap-3 [overflow-wrap:anywhere]">
       <DialogHeader>
         <DialogTitle>{t("collection.review")}</DialogTitle>
-        <DialogDescription>{t("cardReturn.hint")}</DialogDescription>
+        <DialogDescription className="rounded-xl bg-[hsl(var(--arabi-honey))] p-3 text-base font-medium text-[hsl(var(--arabi-warn))]">{t("cardReturn.hint")}</DialogDescription>
       </DialogHeader>
-      <div className="rounded-lg bg-muted p-3">
+      <div className="rounded-xl bg-muted p-3">
         <Details claim={claim} />
         {claim.reasonCode && <div className="text-sm">{t(`orders.return.reason.${claim.reasonCode}`)}</div>}
         {claim.reason && <p className="text-sm"><bdi>{claim.reason}</bdi></p>}
       </div>
-      <fieldset className="grid min-w-0 gap-2 text-sm" disabled={save.isPending}>
-        <legend className="font-semibold">{t("collection.outcome")}</legend>
-        <div className="flex flex-wrap gap-x-4">
-          {(["cancelled", "returned"] as const).map(value => (
-            <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2">
-              <input type="radio" name="card-outcome" className="size-5 accent-primary" checked={decision === value}
-                onChange={() => { decide(value); verify(false); setCash(""); setProofs(cards?.map(blank) ?? []); setReason(""); }} />
-              {t(`collection.${value}`)}
-            </label>
-          ))}
-        </div>
+      <fieldset className="grid min-w-0 gap-3" disabled={save.isPending}>
+        <ReturnOutcome name="card-outcome" decision={decision} onChange={value => {
+          decide(value); verify(false); setCash(""); setProofs(cards?.map(blank) ?? []); setReason("");
+        }} />
         {cards?.map(({ paymentId, amountCents, terminalReference }, i) => (
           <fieldset key={paymentId} className="grid min-w-0 gap-1 border-t pt-2">
             <legend className="pe-2 font-semibold">
-              {t("receipt.method.card")} {i + 1} · <bdi className="num">{formatMoney(amountCents / 100, claim.currency, locale)}</bdi>
+              {t("receipt.method.card")} {i + 1} · <bdi dir="ltr" className="num text-lg">{formatMoney(amountCents / 100, claim.currency, locale)}</bdi>
             </legend>
-            {terminalReference && <div>{t("cardReturn.original")} · <bdi>{terminalReference}</bdi></div>}
+            {terminalReference && <div>{t("cardReturn.original")} · <bdi dir="ltr">{terminalReference}</bdi></div>}
             {paymentId && <div>{t("cardReturn.payment")} · <bdi dir="ltr">{paymentId}</bdi></div>}
             {returned && <>
               <div className="grid min-w-0 gap-2 sm:grid-cols-2">
@@ -173,7 +169,7 @@ function Review({ claim, onClose, unavailable, checking, retry }: Status & { cla
           value={cash} change={value => { setCash(value); verify(false); }} />}
         {decision && <>
           <label className="font-medium"><span className="mb-1 block">{t("drawer.reviewNote")}</span>
-            <Textarea rows={2} required maxLength={500} className="min-h-16 text-base" value={reason}
+            <Textarea dir="auto" rows={2} required maxLength={500} className="min-h-16 text-base" value={reason}
               onChange={e => { setReason(e.target.value); verify(false); }} />
           </label>
           <label className="flex min-h-11 items-center gap-3">

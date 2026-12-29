@@ -107,8 +107,8 @@ function Payment({ scope, record, drawerId, review }: ReviewProps & { scope: str
       setSaving(false);
     }
   };
-  return <section data-testid="saved-tender" className="mb-4 space-y-3 rounded-xl border border-primary/50 bg-card p-4">
-    <div className="flex gap-2 font-semibold"><ReceiptText className="size-5" />{t("tender.interrupted")}</div>
+  return <section data-testid="saved-tender" className="mb-4 space-y-3 rounded-2xl bg-card p-4 [overflow-wrap:anywhere]">
+    <div className="flex items-center gap-2 rounded-xl bg-[hsl(var(--arabi-honey))] p-3 text-lg font-bold text-[hsl(var(--arabi-warn))]"><ReceiptText className="size-5 shrink-0" />{t("tender.interrupted")}</div>
     <p className="whitespace-pre-line break-words text-lg font-semibold">{summary}</p>
     {competing && <p role="alert" className="font-semibold text-warning">{t("tender.voidedElsewhere")}</p>}
     {check.isError ? <QueryState query={check} /> : !match || check.isFetching ? <p role="status">{t("tender.check")}</p>
@@ -116,7 +116,7 @@ function Payment({ scope, record, drawerId, review }: ReviewProps & { scope: str
       : match.resolutionId ? <>
         <p className="flex flex-wrap items-center gap-2" role="status">
           <CheckCircle2 className="size-5 text-success" />{t(posted ? "tender.recorded" : "drawer.reviewSaved")}
-          {match.number && <bdi className="font-semibold">{match.number}</bdi>}
+          {match.number && <bdi dir="ltr" className="font-semibold">{match.number}</bdi>}
         </p>
         <Button onClick={finish}>{t("tender.close")}</Button>
       </> : competing ? (

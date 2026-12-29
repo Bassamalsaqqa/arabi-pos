@@ -112,7 +112,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
     ? saleReview(review.tenders, review.ticket.saleNotes) : undefined;
   const disabled = save.isPending || check.isFetching;
   return <Dialog open onOpenChange={open => { if (!open && !save.isPending) onClose(); }}>
-    <DialogContent className="max-h-[94dvh] overflow-y-auto">
+    <DialogContent className="[overflow-wrap:anywhere]">
       <DialogHeader className="pe-6">
         <DialogTitle>{t(movement ? "drawer.reviewMove" : "drawer.review")}</DialogTitle>
         {competing
@@ -128,8 +128,8 @@ export function DeviceReview({ storeId, onClose, onDone }: {
           <div className="text-sm"><bdi>{match.cashier}</bdi>{match.register && <> · <bdi>{match.register}</bdi></>}</div>
           <div className="flex flex-wrap justify-between gap-2 text-base font-bold">
             {t(competing ? "orders.void" : movement ? (match.status === "posted" ? "drawer.moveFound" : already ? "drawer.moveReconciled" : "drawer.moveMissing") : payment ? (match.status === "posted" ? "tender.recorded" : "tender.missing") : match.status === "posted" ? "drawer.reviewPosted" : match.status === "held" ? "drawer.reviewHeld" : "drawer.reviewMissing")}
-            {match.number && <bdi>{match.number}</bdi>}
-            {match.total != null && <bdi className="num">{money(match.total)}</bdi>}
+            {match.number && <bdi dir="ltr">{match.number}</bdi>}
+            {match.total != null && <bdi dir="ltr" className="num">{money(match.total)}</bdi>}
           </div>
           <RecordedTenders parts={review.tenders} posted={match.status === "posted"} review={sale}
             movementLabel={movement ? t(manualLabels[movement]) : undefined} />
@@ -140,13 +140,13 @@ export function DeviceReview({ storeId, onClose, onDone }: {
             {references.length > 0 && <p>
               {ar ? "للمراجعة فقط" : "For reference only"}{" "}
               {references.map((value, i) => <span key={i}>
-                {i > 0 && (ar ? " أو " : " or ")}<bdi className="num font-bold [overflow-wrap:anywhere]">{money(value)}</bdi>
+                {i > 0 && (ar ? " أو " : " or ")}<bdi dir="ltr" className="num font-bold [overflow-wrap:anywhere]">{money(value)}</bdi>
               </span>)}
             </p>}
             <p>{ar ? "طابق النقد مع الكاشير والدرج. لا تسلّم أو تستلم أي مبلغ على أساس هالإدخال."
               : "Check the drawer with the cashier. Don’t give or take money based on this entry."}</p>
           </div>
-          {(["none", "settled"] as const).map(value => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3">
+          {(["none", "settled"] as const).map(value => <label key={value} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl bg-card px-3 py-2 has-[:checked]:bg-primary-soft">
             <input type="radio" name="review-cash" className="size-5 shrink-0 accent-primary" checked={outcome === value}
               onChange={() => setCashCheck({ ticket: review.ticket, outcome: value })} />
             {outcomes[value]}
@@ -155,7 +155,7 @@ export function DeviceReview({ storeId, onClose, onDone }: {
         {already ? <p role="status">{t("drawer.reviewSaved")}</p> : <>
           <label className="space-y-2 text-sm font-semibold">
             <span>{t("drawer.reviewNote")}</span>
-            <Textarea rows={2} value={reason} maxLength={cash ? 400 : 500} disabled={disabled} onChange={event => setReason(event.target.value)} />
+            <Textarea dir="auto" rows={2} value={reason} maxLength={cash ? 400 : 500} disabled={disabled} onChange={event => setReason(event.target.value)} />
           </label>
           <label className="flex min-h-11 cursor-pointer items-start gap-3 leading-6">
             <Checkbox checked={verified} disabled={disabled} className="mt-1 size-5"

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Printer } from "lucide-react";
+import { BookOpen, Printer } from "lucide-react";
 import { useStore } from "@/app/StoreProvider";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,7 @@ export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => 
         ) : (
           <div className="scroll-soft min-w-0 overflow-y-auto" role="region" aria-label={t("session.summary")} tabIndex={0}>
             <div data-receipt={store?.settings?.receipt.paperWidth ?? "80mm"}
-              className="screen-wide-report mx-auto max-w-full text-sm [overflow-wrap:anywhere] print:text-[12px] print:leading-snug">
+              className="screen-wide-report mx-auto max-w-full text-base [overflow-wrap:anywhere] print:text-[12px] print:leading-snug">
               {/* The shared thermal stylesheet already reserves 2 mm on each edge. */}
               <div className="space-y-4 print:space-y-2 print:px-[3mm]">
                 <header className="space-y-2 border-b pb-3 print:break-inside-avoid print:border-black print:pb-2">
@@ -52,7 +52,7 @@ export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => 
                   <dl className="space-y-2 print:space-y-1">
                     <Row label={t("session.openedAt")} value={<ReceiptDateTime iso={session.openedAt} timeZone={zone} operator={session.openedByName} />} />
                     {session.closedAt && <Row label={t("session.closedAt")} value={<ReceiptDateTime iso={session.closedAt} timeZone={zone} operator={session.closedByName} />} />}
-                    {session.approvedByName && <Row label={t("drawer.approver")} value={session.approvedByName} />}
+                    {session.approvedByName && <Row label={t("drawer.approver")} value={<bdi>{session.approvedByName}</bdi>} />}
                   </dl>
                 </header>
 
@@ -66,9 +66,9 @@ export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => 
                         {t(session.difference < 0 ? "session.diffShort" : session.difference > 0 ? "session.diffOver" : "session.diffMatch")}
                       </strong>} value={money(session.difference)} />
                     )}
-                    {session.varianceReason && <Row label={t("drawer.reason")} value={session.varianceReason} />}
+                    {session.varianceReason && <Row label={t("drawer.reason")} value={<bdi>{session.varianceReason}</bdi>} />}
                     {session.denominationCounts?.filter(row => row.count > 0).map(row =>
-                      <Row key={row.value} label={<bdi dir="ltr"><bdi>{money(row.value)}</bdi> × {row.count}</bdi>}
+                      <Row key={row.value} label={<bdi dir="ltr"><bdi dir="ltr">{money(row.value)}</bdi> × {row.count}</bdi>}
                         value={money(row.value * row.count)} />)}
                   </dl>
                   {session.notes && <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{t("common.note")}</span>{" "}
@@ -88,8 +88,8 @@ export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => 
                   </dl>
                 </section>
                 <details className="border-t print:hidden">
-                  <summary className="min-h-11 cursor-pointer py-3 font-semibold focus-visible:outline-offset-[-2px]">
-                    {t("drawer.history")} ({stats.movementCount})
+                  <summary className="mt-3 flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl bg-primary-soft px-3 py-2 font-semibold text-primary focus-visible:outline-offset-[-2px] [&::-webkit-details-marker]:hidden">
+                    <BookOpen className="size-5 shrink-0" aria-hidden />{t("drawer.history")} ({stats.movementCount})
                   </summary>
                   {events && <MovementRows events={events} />}
                 </details>
@@ -109,7 +109,7 @@ function Row({ label, value }: { label: ReactNode; value: ReactNode }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 print:break-inside-avoid print:gap-x-1">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="num ms-auto min-w-0 text-end font-semibold">{typeof value === "string" ? <bdi>{value}</bdi> : value}</dd>
+      <dd className="num ms-auto min-w-0 text-end font-semibold">{typeof value === "string" ? <bdi dir="ltr">{value}</bdi> : value}</dd>
     </div>
   );
 }

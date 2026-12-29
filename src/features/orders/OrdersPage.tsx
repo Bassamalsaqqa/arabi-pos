@@ -101,9 +101,9 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
       ? [formatDate(dates.from, locale), dates.to !== dates.from && formatDate(dates.to, locale)].filter(Boolean).join(" – ") : undefined}
       actions={canExport && <CsvExport choices={[{ label: t("orders.title"), download: () => api.orders.csv(filters) }]}
         disabled={!valid || !searchReady || list.isError || !rows.length || list.isFetching} />} />
-    <div className="mb-4 flex flex-wrap items-center gap-2">
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-card p-3 sm:p-4">
       <div className="relative min-w-0 flex-[1_1_14rem]">
-        <Search aria-hidden className="pointer-events-none absolute start-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
         <Input type="search" data-barcode="" value={search} autoComplete="off" maxLength={180}
           onChange={e => { setSearch(e.target.value); setSubmitted(false); }}
           onKeyDown={e => {
@@ -111,15 +111,15 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
             e.preventDefault();
             setSubmitted(true);
           }}
-          placeholder={t("orders.searchHint")} aria-label={t("orders.searchPlaceholder")} className="h-12 bg-card pe-2 ps-8 text-base" />
+          placeholder={t("orders.searchHint")} aria-label={t("orders.searchPlaceholder")} className="h-12 bg-muted pe-3 ps-10 text-base" />
       </div>
       {(!linked || !hasSummary || showFilters) && <BusinessDates period={period}
         options={today || (initial.from && initial.to) ? ["today", "all", "custom"] : ["today", "all"]}
         range={range} onChange={setRange} onPeriod={setPeriod} />}
-      <Button variant="outline" onClick={() => toggle(!showFilters)} aria-expanded={showFilters}><ListFilter />{t("history.filters")}</Button>
+      <Button variant="ghost" className="min-h-12 bg-muted aria-expanded:bg-primary-soft aria-expanded:text-primary" onClick={() => toggle(!showFilters)} aria-expanded={showFilters}><ListFilter />{t("history.filters")}</Button>
       {showFilters && <div className="grid min-w-0 flex-1 basis-full grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2">
         <Select value={status ?? "any"} onValueChange={value => setStatus(value === "any" ? undefined : value as ReceiptFilters["status"])}>
-          <SelectTrigger className="min-h-11 bg-card" aria-label={t("history.status")}><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-auto min-h-12 bg-muted [&>span]:line-clamp-none" aria-label={t("history.status")}><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="any">{t("history.status")} · {t("orders.filter.all")}</SelectItem>
             {(["completed","partially_refunded","refunded","voided"] as const).map(key =>
@@ -127,7 +127,7 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
           </SelectContent>
         </Select>
         {!partial && <Select value={method ?? "any"} onValueChange={value => setMethod(value === "any" ? undefined : value as ReceiptFilters["method"])}>
-          <SelectTrigger className="min-h-11 bg-card" aria-label={t("history.method")}><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-auto min-h-12 bg-muted [&>span]:line-clamp-none" aria-label={t("history.method")}><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="any">{t("history.method")} · {t("orders.filter.all")}</SelectItem>
             {(["cash","card","store_credit","debt"] as const).map(key =>
@@ -140,15 +140,15 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
         <Button size="sm" variant="ghost" onClick={reset}><X />{t("history.clear")}</Button>
       </div>}
     </div>
-    {shift.isError ? <QueryState query={shift} /> : canSell && rows.length > 0 && shift.isSuccess && !shift.data && <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 rounded-xl border bg-card px-4 py-2 text-sm">
-      {t("history.needSession")}<Button asChild variant="link"><Link to="/cash-sessions">{t("session.open")}</Link></Button>
+    {shift.isError ? <QueryState query={shift} /> : canSell && rows.length > 0 && shift.isSuccess && !shift.data && <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 rounded-xl bg-[hsl(var(--arabi-honey))] px-4 py-2 font-medium text-[hsl(var(--arabi-warn))]">
+      {t("history.needSession")}<Button asChild variant="link" className="text-current underline"><Link to="/cash-sessions">{t("session.open")}</Link></Button>
     </div>}
     {valid && (list.isPending || !searchReady || (list.isError && !list.isFetchNextPageError) ? <QueryState query={list} /> : !rows.length
       ? <EmptyState title={t(filtered ? "history.none" : "history.empty")} icon={<ReceiptText />} action={emptyAction} />
       : <>
-        {canExport && totals && <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 text-sm text-muted-foreground">
+        {canExport && totals && <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 px-1 font-medium text-muted-foreground">
           <span>{t("history.results", { count: totals.receipts })}</span>
-          <span>{t("history.matched")} <bdi className="num text-base font-bold text-foreground">{money(totals.matchedAmount)}</bdi></span>
+          <span>{t("history.matched")} <bdi dir="ltr" className="num text-xl font-bold text-foreground">{money(totals.matchedAmount)}</bdi></span>
         </div>}
         <ReceiptList rows={rows} zone={zone} sessionId={sessionId} choose={setSelection}
           showMatch={!!method || partial || !!initial.kind} />
