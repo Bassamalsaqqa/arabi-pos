@@ -155,7 +155,10 @@ describe("public menu Studio helpers and interactions", () => {
     expect(localStorage.getItem("menu-view")).toBe("list");
     expect(container.querySelector(".items.list")).not.toBeNull();
 
-    // All-categories picker filters and jumps cleanly
+    // All-categories picker filters and jumps cleanly when the strip overflows.
+    expect(screen.queryByRole("button", { name: "كل الأقسام" })).toBeNull();
+    Object.defineProperty(screen.getByRole("navigation"), "scrollWidth", { value: 600 });
+    fireEvent.resize(window);
     fireEvent.click(screen.getByRole("button", { name: "كل الأقسام" }));
     const dialog = screen.getByRole("dialog", { name: "كل الأقسام" });
     const filterInput = within(dialog).getByRole("searchbox", { name: "البحث في الأقسام" });
@@ -164,6 +167,27 @@ describe("public menu Studio helpers and interactions", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /طعام/ }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "طعام" })).toHaveFocus();
+  });
+
+  it("keeps a short menu quiet and tracks manual scrolling on longer menus", async () => {
+    state.menu = { ...sampleMenu, serviceModes: ["pickup"] };
+    localStorage.setItem("menu-locale", "en");
+    const { default: App } = await import("../../menu/src/App");
+    const { container } = render(<App />);
+    expect(screen.getByText("Pickup")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Pickup" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back to top" })).toBeNull();
+
+    const food = container.querySelector("#group-food")!;
+    let top = window.innerHeight;
+    vi.spyOn(food, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, top, 320, 900));
+    fireEvent.resize(window);
+    expect(screen.getByRole("link", { name: "Drinks" })).toHaveAttribute("aria-current", "location");
+    top = 0;
+    fireEvent.scroll(window);
+    expect(screen.getByRole("link", { name: "Food" })).toHaveAttribute("aria-current", "location");
+    fireEvent.click(screen.getByRole("button", { name: "Back to top" }));
+    expect(screen.getByRole("searchbox")).toHaveFocus();
   });
 
   it("shows added quantity badge and keeps modifier stepper LTR with screen-reader description", async () => {

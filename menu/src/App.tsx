@@ -225,6 +225,9 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
   const [term, search] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>(() => preference("menu-view") === "list" ? "list" : "grid");
   const top = useRef<HTMLDivElement>(null);
+  const categoryBar = useRef<HTMLDivElement>(null);
+  const [hasOverflow, setHasOverflow] = useState(false);
+  const [showTop, setShowTop] = useState(false);
   const selectedMode = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const showTable = mode === "dine_in" && !!table;
@@ -249,6 +252,56 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
         .some(value => value && searchKey(value).includes(text))),
     })).filter(group => group.products.length);
   }, [menu.categories, term]);
+
+  useEffect(() => {
+    const root = top.current!;
+    const bar = categoryBar.current;
+    const strip = bar?.querySelector("nav");
+    const sections = Array.from(root.querySelectorAll<HTMLElement>(".category"));
+    const last = sections[sections.length - 1];
+    if (!last) return;
+
+    let index = 0;
+    const syncCategory = () => {
+      if (!bar) return;
+      const edge = bar.offsetHeight + 16;
+      if (window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1) {
+        index = sections.length - 1;
+      } else {
+        while (index > 0 && sections[index].getBoundingClientRect().top > edge) index--;
+        while (index + 1 < sections.length && sections[index + 1].getBoundingClientRect().top <= edge) index++;
+      }
+      setActiveCategory(filtered[index].key);
+    };
+    const measure = () => {
+      // Compare against the whole bar so the picker never causes its own overflow.
+      setHasOverflow(!!strip && !!bar && strip.scrollWidth > bar.clientWidth);
+      setShowTop(last.getBoundingClientRect().bottom - root.getBoundingClientRect().top > window.innerHeight);
+      syncCategory();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    if (strip) observer.observe(strip.firstElementChild!);
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", syncCategory);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", syncCategory);
+    };
+  }, [filtered, locale, viewMode]);
+
+  useEffect(() => {
+    const strip = categoryBar.current?.querySelector("nav");
+    const current = strip?.querySelector('[aria-current]');
+    if (!strip || !current || !hasOverflow) return;
+    const bounds = strip.getBoundingClientRect();
+    const pill = current.getBoundingClientRect();
+    if (pill.left < bounds.left || pill.right > bounds.right) {
+      strip.scrollLeft += (pill.left + pill.right - bounds.left - bounds.right) / 2;
+    }
+  }, [activeCategory, hasOverflow, locale]);
 
   useEffect(() => {
     try {
@@ -315,7 +368,9 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     <main className="wrap main-content">
       <div className="setup">
         <div className="mode-block">
-          <div role="group" aria-label={ar ? "طريقة الاستلام" : "Service method"} className="modes">
+          {menu.serviceModes.length === 1 ? <p className="single-mode">
+            <ServiceIcon mode={mode} /> {serviceLabel(mode, locale)}
+          </p> : <div role="group" aria-label={ar ? "طريقة الاستلام" : "Service method"} className="modes">
             {menu.serviceModes.map(option => <button key={option} type="button" aria-pressed={mode === option}
               ref={mode === option ? selectedMode : undefined}
               aria-describedby={option === "dine_in" && showTable ? "menu-table" : undefined}
@@ -323,7 +378,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
               <ServiceIcon mode={option} />
               <span>{serviceLabel(option, locale)}</span>
             </button>)}
-          </div>
+          </div>}
           {showTable && <p className="mode-line table-pill" id="menu-table">
             {ar ? "طاولة " : "Table "}<bdi dir="ltr" className="num">{table}</bdi>
           </p>}
@@ -360,13 +415,13 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
 
       {orderNote && <p className="callout info instruction" dir="auto">{orderNote}</p>}
 
-      {filtered.length > 1 && <div className="category-bar">
-        <button type="button" className="all-cats-btn icon-btn" aria-label={ar ? "كل الأقسام" : "All categories"}
+      {filtered.length > 1 && <div className="category-bar" ref={categoryBar}>
+        {hasOverflow && <button type="button" className="all-cats-btn icon-btn" aria-label={ar ? "كل الأقسام" : "All categories"}
           onClick={() => setCategoriesOpen(true)}>
           <ListFilter aria-hidden />
-        </button>
+        </button>}
         <nav aria-label={ar ? "أقسام القائمة" : "Categories"}>
-          {filtered.map(group => {
+          <div className="category-links">{filtered.map(group => {
             const isCurrent = activeCategory === group.key;
             return <a key={group.key} href={"#group-" + group.key}
               className={isCurrent ? "cat-pill active" : "cat-pill"}
@@ -374,7 +429,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
               onClick={() => setActiveCategory(group.key)}>
               <bdi>{localizedName(group, locale)}</bdi>
             </a>;
-          })}
+          })}</div>
         </nav>
       </div>}
 
@@ -411,10 +466,10 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
         </section>;
       })}
 
-      {filtered.length > 1 && <div className="back-top-wrap">
+      {filtered.length > 0 && showTop && <div className="back-top-wrap">
         <button type="button" className="soft-btn back-top" onClick={() => {
           top.current?.scrollIntoView();
-          selectedMode.current?.focus();
+          (selectedMode.current ?? searchInput.current)?.focus({ preventScroll: true });
         }}>
           <PanelTop aria-hidden />
           <span>{ar ? "بداية القائمة" : "Back to top"}</span>

@@ -372,6 +372,13 @@ img { object-fit: cover; border-radius: 12px; flex: none; }
   gap: 0.5rem;
 }
 
+.single-mode {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+}
+
 .modes {
   display: flex;
   flex-wrap: wrap;
@@ -518,9 +525,13 @@ img { object-fit: cover; border-radius: 12px; flex: none; }
   min-height: 46px;
 }
 
-nav {
+.category-links {
   display: flex;
+  width: max-content;
   gap: 0.45rem;
+}
+
+nav {
   overflow-x: auto;
   scrollbar-width: none;
   padding: 4px;
