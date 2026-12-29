@@ -186,13 +186,29 @@ test.describe("touch checkout", () => {
 
     for (const [width, height] of [[320, 568], [568, 320], [600, 360], [640, 360]]) {
       test(`discounted sale by touch at 200% · ${locale} ${width}×${height}`, async ({ page, request, browserName }) => {
-        const stats = await startTill(page, request, locale, 100);
-        await page.locator(".till-grid button").first().tap();
+        const compact = width === 568;
+        const stats = await startTill(page, request, locale, compact ? 50 : 100);
+        const product = page.locator(".till-grid button").first();
+        if (compact) {
+          await page.setViewportSize({ width, height });
+          await setScale(page, 200);
+          // The addition banner must leave the next product reachable.
+          for (const quantity of [1, 2]) {
+            await product.tap();
+            await expect(product.locator(".till-quantity")).toContainText(String(quantity));
+            expect(await page.locator(".till-results").evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(44);
+          }
+          await page.getByTestId("show-ticket").tap();
+        } else {
+          await product.tap();
+        }
         await page.locator(".till-line").getByRole("button", { name: /^(خصم|Discount)/ }).tap();
         await page.locator("#controlled-discount-value").fill("10");
         await page.getByRole("button", { name: /تطبيق الخصم|Apply discount/ }).tap();
-        await page.setViewportSize({ width, height });
-        await setScale(page, 200);
+        if (!compact) {
+          await page.setViewportSize({ width, height });
+          await setScale(page, 200);
+        }
         const pay = page.getByTestId("show-pay");
         const buttonBefore = await pay.boundingBox();
         await pay.tap();

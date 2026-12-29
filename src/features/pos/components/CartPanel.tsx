@@ -336,7 +336,7 @@ export function CartPanel({ compactPayment, storeReady, cart, productsById, cash
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
               <button key={amount} type="button" className="cash-chip" disabled={!takeCash}
                 aria-pressed={cart.cashReceived === amount} onClick={() => setCash(amount)}>
-                {index === 0 ? (locale === "ar" ? "بالضبط" : <span>Exact<span className="till-exact-detail"> amount</span></span>) : <bdi className="num">{money(amount)}</bdi>}
+                {index === 0 ? (locale === "ar" ? "بالضبط" : <span>Exact<span className="till-exact-detail"> amount</span></span>) : <bdi dir="ltr" className="num">{money(amount)}</bdi>}
               </button>)}
           </div>}
         </>}

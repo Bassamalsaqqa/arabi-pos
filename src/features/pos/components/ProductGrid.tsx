@@ -225,6 +225,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
   }, [view, categoryId, layout]);
   useEffect(() => {
     if (pane.current) pane.current.scrollTop = 0;
+    if (pane.current?.parentElement) pane.current.parentElement.scrollTop = 0;
   }, [view, search, categoryId, layout]);
   const hasMore = limit < orderedProducts.length;
   const showMore = useCallback(() => {
@@ -234,9 +235,12 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
     if (!next.current || !hasMore || !window.IntersectionObserver) return;
     // Disconnecting cannot cancel an intersection already queued for the previous results.
     let active = true;
+    // The catalog itself scrolls on short screens. Observing against the
+    // expanded results list there would eagerly load every page.
+    const options = { root: pane.current?.parentElement, rootMargin: "240px", scrollMargin: "240px" };
     const observer = new IntersectionObserver(entries => {
       if (active && entries[0]?.isIntersecting) showMore();
-    }, { root: pane.current, rootMargin: "240px" });
+    }, options);
     observer.observe(next.current);
     return () => {
       active = false;
@@ -294,6 +298,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
         <div className="till-search-field relative min-w-0 flex-1">
           <label className="form-control block cursor-text rounded-xl py-0 focus-within:outline focus-within:outline-2 focus-within:outline-ring focus-within:-outline-offset-1">
             <Input dir="auto" data-barcode="" ref={searchInputRef} value={search} onChange={e => setSearch(e.target.value)}
+              onFocus={() => { if (pane.current?.parentElement) pane.current.parentElement.scrollTop = 0; }}
               onKeyDown={event => {
                 if (event.key !== "Enter" || event.repeat || event.nativeEvent.isComposing || !onScanCode) return;
                 const code = event.currentTarget.value.trim();
