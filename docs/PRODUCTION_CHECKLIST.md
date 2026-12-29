@@ -2,6 +2,18 @@
 
 A software release and permission to handle client money are separate decisions.
 
+## Private practice release · 2026-12-29
+
+- [PR #2](https://github.com/Bassamalsaqqa/arabi-pos/pull/2) merged as `51db763` with the same tree as [the reviewed build](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52493199407). Frontend checks passed. SQLite passed 571 cases and skipped the 74 MySQL-only cases. MySQL passed 571 regular and 74 concurrency tests. All 764 browser tests passed.
+- On the merged revision, 11 authenticated Chromium cases passed against disposable Laravel and MySQL 8.4.13 with retries disabled. Arabic and English setup, three touch sizes, desktop keyboard and shared-tablet recovery passed. Market and café drawers closed at ₪9.00 and ₪12.00 with zero variance. New real shops stayed empty. No platform invoices or invoice events appeared.
+- Independent checks matched all 393 package files. The menu build matched the previous release byte for byte. An isolated interrupted migration rehearsal recovered on retry.
+- Both APIs returned 503 during maintenance. The encrypted pre-release backup was verified off-host. Two isolated restores matched all 59 frozen business table hashes and verified the protected configuration and storage.
+- Only the practice migration ran (57 → 58). No migrations remained pending. The default, unique index and source foreign key passed inspection. Existing tenant classifications, historical costs, drawer balances and access matched the frozen snapshot.
+- Maintenance lasted 105 seconds. Both roots passed 21 checks before reopening. Afterward the POS, cashier, admin login and menu shells and their seven referenced assets matched the package. The showcase loader was never run.
+- Live health passed 7/7 and static checks passed 21/21. Menu cache separation, API revalidation (304), availability and crawler metadata passed. The cashier redirected to login. Cashier, admin login and menu loaded all expected scripts.
+- The live tenant list returned 200 through Sanctum and platform middleware in a transaction using a one-minute scoped token. Rollback removed the token. Password sign-in and provisioning were exercised on disposable data only.
+- Both isolated post-release restores contained 69 tables. All 59 business data hashes matched and tenant classifications stayed unchanged.
+
 ## Release evidence · 2026-12-29
 
 - [v2026.12.28.2](NEXT_SESSION.md#deployed-2026-12-29) passed [hosted CI](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52411340140) on attempt one. Frontend passed 1,178 Vitest and 61 Node tests. SQLite passed 547 and skipped the 73 MySQL-only cases. MySQL passed 547 regular and 73 concurrency cases. [All 749 browser cases passed](UI_BILINGUAL_ACCEPTANCE.md#automated-evidence-only).
@@ -22,7 +34,7 @@ A software release and permission to handle client money are separate decisions.
 ## Software and recovery
 
 - Verify a clean pinned revision using [local checks](NEXT_SESSION.md), including real-API Arabic and English tests, both MySQL groups and remote production builds. Use [GitHub-first verification](LOCAL_DEVELOPMENT.md#github-first-verification) for the automated gates.
-- Package both sites and Laravel from the verified commit. Rehearse the [56 → 57 cutover](HOSTINGER_DEPLOYMENT.md#coordinated-cutover) and reconcile the frozen snapshot, including historical costs and transfer flags. On disposable data, check missing, zero and nonzero dispatch costs through receipt and physical return.
+- Package both sites and Laravel from the verified commit. Rehearse the [57 → 58 cutover](HOSTINGER_DEPLOYMENT.md#coordinated-cutover) and reconcile the frozen snapshot, including historical costs and transfer flags. On disposable data, check missing, zero and nonzero dispatch costs through receipt and physical return.
 - Test a fresh [encrypted off-host backup](DISASTER_RECOVERY.md) and isolated restore. Keep the pre-cutover archive separately. Rehearse [rollback](HOSTINGER_DEPLOYMENT.md#recovery) only with a compatible API and till that preserve exact costs, rejection records and the unique index. Verify a delayed original cannot post and an ordinary 422 cannot release a pending retry. If incompatible, keep writes paused and rehearse forward repair.
 - Check [admin sessions](../backend/tests/Feature/PlatformAdminApiTest.php) on disposable data. Require `data.admin.canManageBilling=true` at `POST /api/v1/admin/auth/login` and `data.canManageBilling=true` on refresh via `GET /api/v1/admin/auth/me`. With an existing `admin.tenants.manage`-only session, require `false` on refresh, read-only plans and 403 for retirement impact and plan updates.
 - Verify [seven public checks](PRODUCTION_MONITORING.md), assets, menu basket revalidation and crawler metadata. Use an authorized disposable branch for financial smoke tests. Never charge or refund a real card during verification.

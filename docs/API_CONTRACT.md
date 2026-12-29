@@ -45,7 +45,7 @@ For an open drawer, `GET /cash-sessions/{id}/events?page=1` returns up to 25 `ro
 
 ## Practice companies
 
-**Unreleased.** Send an `Idempotency-Key` when creating a company or branch. Admin company responses and merchant sessions expose the immutable `tenant.isPractice` marker. Preserve existing classifications, catalogs, stock movements and transactions.
+Send an `Idempotency-Key` when creating a company or branch. Admin company responses and merchant sessions expose the immutable `tenant.isPractice` marker. Preserve existing classifications, catalogs, stock movements and transactions.
 
 - **New company** via `POST /admin/tenants` starts empty when `isPractice` is false or omitted, including trials. Omit `preset` or send `"blank"`. Practice requires `isPractice: true` and a `market`, `cafe` or `bakery` preset. Samples create catalog rows and opening movements for tracked stock. Practice blocks public menu reads and publishing regardless of plan.
 - **Additional branches** on `POST /admin/tenants/{tenantId}/stores` default to empty. Only the parent company’s stored practice marker permits a sample preset.

@@ -2,7 +2,13 @@
 
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
-## Private practice shops (unreleased)
+## Private practice shops
+
+Hostinger now runs [v2026.12.29](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.29) from `51db763` on both sites and Laravel. Migration 58 is applied. Reload open admin and till tabs before use. Use synthetic data and simulated payments for demonstrations. See [release evidence](PRODUCTION_CHECKLIST.md#private-practice-release--2026-12-29) and [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data).
+
+The [Hostinger ZIP](https://github.com/Bassamalsaqqa/arabi-pos/releases/download/v2026.12.29/arabi-pos-hostinger-2026.12.29.zip) has [SHA-256](https://github.com/Bassamalsaqqa/arabi-pos/releases/download/v2026.12.29/SHA256SUMS) `7c9313215d3a642015be4b265ff4ef45022d7431a3ed4f3f87e9a23d916f3ce4`.
+
+### Verification history
 
 **[Showcase loader](SHOWCASE_CATALOG.md).** Leave the published showcase and legacy classifications untouched. On disposable SQLite and MySQL, verify that both the company code and branch name are required. The first practice branch uses a preset, so add a uniquely named empty, unpublished branch to a marked practice company. Verify one opening movement for 48 units of `PS-WAT-001`. Even with `--force`, ambiguous, unmarked, published or nonempty targets must fail without writes. After a sale or archive, confirm a repeat attempt preserves stock and archived products.
 
@@ -18,11 +24,11 @@ Three Chromium scenarios passed on both disposable MySQL and SQLite with app `c7
 
 The script started counting when the product button became available, before moving focus to it, and stopped when the first receipt appeared. In both languages it recorded 4 taps on emulated touch or 59 keydowns on desktop. At 360×740 with 125% text and 250 ms added per API call, this took 1,183 ms in Arabic and 1,160 ms in English. Each timing covers one automated run including waits and assertions. Operator speed remains unmeasured.
 
-[Operator and hardware checks](UI_BILINGUAL_ACCEPTANCE.md) remain pending. Follow the [coordinated migration](HOSTINGER_DEPLOYMENT.md#coordinated-cutover) and [rollback limits](HOSTINGER_DEPLOYMENT.md#recovery) before enabling practice setup.
+[Operator and hardware checks](UI_BILINGUAL_ACCEPTANCE.md) remain pending. Use the [owner walkthrough](PILOT_RUNBOOK.md#private-practice-shops) for demonstrations. Once practice records exist, [repair forward](HOSTINGER_DEPLOYMENT.md#recovery) to preserve their classification and links.
 
 ## Deployed 2026-12-29
 
-At 00:23:42 UTC Hostinger switched the POS frontend and menu to [v2026.12.28.2](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.28.2) (`a95a696`). **The live Laravel API remains at `0985e21`** with 57 migrations applied and none pending. The full ZIP carries the new revision marker. Its backend code matches the deployed API.
+At 00:23:42 UTC Hostinger switched the POS frontend and menu to [v2026.12.28.2](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.28.2) (`a95a696`). At that point the Laravel API remained at `0985e21` with 57 migrations applied and none pending. The full ZIP carries the new revision marker. Its backend code matches the deployed API.
 
 The [public ZIP](https://github.com/Bassamalsaqqa/arabi-pos/releases/download/v2026.12.28.2/arabi-pos-hostinger-2026.12.28.2.zip) matched the [published SHA-256](https://github.com/Bassamalsaqqa/arabi-pos/releases/download/v2026.12.28.2/SHA256SUMS) `59f3aab69290d5856b536bb1dd0eb17d37e58cbe70f58119ed1f6358004ae677`. See [deployment and restore evidence](PRODUCTION_CHECKLIST.md#release-evidence--2026-12-29) and [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data).
 
