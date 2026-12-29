@@ -2,6 +2,12 @@
 
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
+## Private practice shops (unreleased)
+
+Three Chromium scenarios passed on both disposable MySQL and SQLite with app `c789239` and baseline tests `ada9379`. The [two exercises](PILOT_RUNBOOK.md#private-practice-shops) reconciled with zero variance. Extending only the market left the café and blank control unchanged. Platform invoice and payment event counts stayed at zero. After a shared-tablet switch, only the originating shop could recover its pending checkout.
+
+That baseline predates the practice marker. Integrated [isolation and recovery](../e2e/client-trials.spec.ts), [bilingual first use](../e2e/client-trials-first-use.spec.ts), review and [operator and hardware acceptance](UI_BILINGUAL_ACCEPTANCE.md) remain pending. Follow the [coordinated migration](HOSTINGER_DEPLOYMENT.md#coordinated-cutover) and [rollback limits](HOSTINGER_DEPLOYMENT.md#recovery) before enabling practice setup.
+
 ## Deployed 2026-12-29
 
 At 00:23:42 UTC Hostinger switched the POS frontend and menu to [v2026.12.28.2](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.28.2) (`a95a696`). **The live Laravel API remains at `0985e21`** with 57 migrations applied and none pending. The full ZIP carries the new revision marker. Its backend code matches the deployed API.

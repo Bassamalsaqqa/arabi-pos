@@ -45,6 +45,17 @@ A charge becomes overdue after its recorded due instant. Aging counts local cale
 
 For an open drawer, `GET /cash-sessions/{id}/events?page=1` returns up to 25 `rows`, newest first. Send `cursor=` with the previous `nextCursor` until null. Keep `manual=1` for manual events only. Pages require `pos.sell` and all-movement pages also require `reports.read`. Blind drawers hide both. Unpaged requests and closed reports still return the full history.
 
+## Practice companies
+
+Use `POST /admin/tenants` with an `Idempotency-Key` for both operations. Admin company responses and merchant sessions expose `tenant.isPractice`. The marker is immutable and defaults to false for existing companies and omitted values. A trial, name or starter preset alone never sets it.
+
+- **Practice** requires `isPractice: true` and a `market`, `cafe` or `bakery` preset. Samples create catalog rows and opening movements for tracked stock. Public menu reads and publishing are blocked regardless of plan.
+- **Clean start** requires a marked `practiceSourceId`, `practiceReviewed: true` confirming no real transactions, `preset: "blank"`, a fresh company code, unique owner email and new owner credentials. Send `plan`, `status`, `billingInterval`, `rate`, `planRevision` and, for a trial, `expectedTrialDurationDays`. Review changed terms again. One source can create one separate company. The source stays intact.
+
+Retry a lost reply as the same administrator with the original key and body. After a reload, check the source’s admin-only `realTenantId` on `GET /admin/tenants/{tenantId}` before resubmitting. Creation posts no platform invoice or payment.
+
+Practice remains visible in company counts, usage, audit, manual invoices and operational follow-ups. Exclude it from active subscription counts, revenue estimates, issued and overdue totals and collections. A filtered practice statement returns `company.isPractice: true`, zero totals and no entries. The POS prefixes downloaded practice report filenames with `practice-only-`. CSV content stays unchanged for compatibility.
+
 ## Retries and interrupted trade
 
 - Generate one nonblank `Idempotency-Key` (up to 100 bytes) per keyed command. Preserve actor, branch, register, path, key and exact payload on retry. This covers checkout, holds and claims, refunds, opening and moving cash, collections, expenses, purchasing, stock and other documented writes in the adapters. Use a new key for a distinct transaction, even if amounts match. A conflicting replay typically returns 422 on `idempotencyKey`. Responses may show the current document. Close replays by session and matching command hash. Reprint audits are separate writes.

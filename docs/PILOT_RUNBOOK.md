@@ -18,6 +18,25 @@
 - **سجّلت دفعة بالغلط؟** إذا المصاري ما طلعت، افتح سجلّ دفعات المورّد واختار **تصحيح الدفعة**. اكتب السبب وأكّد إنّ المبلغ ما اندفع. إذا المورّد قبض، أو الصندوق تسكّر، راجع المسؤول.
 - **آخر الوردية** سوّي الدفعات والمرتجعات والفواتير المعلّقة. من **الصندوق** اختار **إغلاق الجلسة**. عدّ اللي بالدرج وسجّله حتى لو 0.00. في فرق؟ عدّ كمان مرّة وسجّل السبب مع المسؤول. ما تضيف حركة عشان يزبط الحساب.
 
+## Private practice shops
+
+**Unreleased owner walkthrough.** In Admin, choose **Add company → Practice with samples / تجربة ببيانات وهمية** for each prospect. Use separate companies, codes, controlled email aliases and passwords. Reserve real contacts for later. Choose Market or Café. Verify the plan, trial status, price, duration and disabled publishing. Use synthetic data and simulated cash only.
+
+Check the confirmed deadline. Test each link in a fresh browser profile and verify the shop name and **Practice only / تجربة فقط** on the till. Choose **Copy sign-in invitation** in Admin and send it privately. Send the password and any custom username separately. Never share admin access.
+
+Start each drawer at ₪0.00. These disposable baseline results assume the original prices and no tax, fees or discounts.
+
+| Shop | One cash sale | Refund | Daily net and closed drawer |
+|---|---|---|---|
+| Market | Two waters and chips, ₪13.00. Take ₪20.00, return ₪7.00 | Restock one water, ₪4.00 | ₪9.00. Water 95, chips 39 |
+| Café | Hold and resume espresso and cappuccino, ₪20.00. Take ₪50.00, return ₪30.00 | Espresso, ₪8.00, no restock | ₪12.00. No stock movement |
+
+In the company record, **Extend period** changes only that company. A trial ends at the original signup time after the configured number of Hebron calendar days. Extensions end at **00:00 at the start of the chosen date**. To include 14 January, choose 15 January. After the deadline and any grace period, new sales stop. Drawers can still close. Pausing trade adds no days.
+
+Choose **Start real shop / تجهيز متجر فعلي** only after checking and confirming there were no real transactions. If any occurred, stop and reconcile with the owner. Enter a fresh code, unique real email and new password. Confirm package, status and price. Check the new company’s empty reports and balances before entering verified stock once. Send its own invitation. If interrupted, reopen the practice record and check **Open real shop**. Never reset, convert in place or reuse a branch.
+
+Separately reconcile practice receipts, resolve holds and pending payments on every device and close every drawer. **Lock company** revokes access and is blocked by an open drawer. Retain the practice history.
+
 ## One supervised shop · real money on hold
 
 One fixed-price online counter, one shared branch drawer, working fallback till. If outage sales are essential, defer until a separate offline trial proves durable replay, conflict handling, closure and approved provisional receipts.
