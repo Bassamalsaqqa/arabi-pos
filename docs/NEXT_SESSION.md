@@ -8,7 +8,11 @@ Three Chromium scenarios passed on both disposable MySQL and SQLite with app `c7
 
 **First integrated run.** App `742a78d` with tests `174a75f` passed 11/11 Chromium cases on disposable MySQL 8.4.13 on the first attempt. [Arabic and English first use](../e2e/client-trials-first-use.spec.ts) covered emulated touch at 360×740, 768×1024 and 800×600, plus keyboard at 1366×768. [Shared-tablet recovery](../e2e/client-trials.spec.ts) kept queued cash and a late reply with the original shop. The market’s new company had no products, stock movements, receipts, held carts, drawer sessions, receivables, bills or platform invoices.
 
-The revised suite still needs a run after council fixes. [Operator and hardware checks](UI_BILINGUAL_ACCEPTANCE.md) also remain pending. Follow the [coordinated migration](HOSTINGER_DEPLOYMENT.md#coordinated-cutover) and [rollback limits](HOSTINGER_DEPLOYMENT.md#recovery) before enabling practice setup.
+**Revised run.** At `bc8f9b0`, all 11 Chromium cases passed on disposable MySQL on the first attempt with one worker and retries disabled. A stale quote required renewed approval. Correcting a reused password kept the agreed price. Retrying after lost replies recovered the original practice and real shops without duplicates. All 19 activity counts for the new real shop were zero.
+
+The script started counting when the product button became available, before moving focus to it, and stopped when the first receipt appeared. In both languages it recorded 4 taps on emulated touch or 59 keydowns on desktop. At 360×740 with 125% text and 250 ms added per API call, this took 1,183 ms in Arabic and 1,160 ms in English. Each timing covers one automated run including waits and assertions. Operator speed remains unmeasured.
+
+[Operator and hardware checks](UI_BILINGUAL_ACCEPTANCE.md) remain pending. Follow the [coordinated migration](HOSTINGER_DEPLOYMENT.md#coordinated-cutover) and [rollback limits](HOSTINGER_DEPLOYMENT.md#recovery) before enabling practice setup.
 
 ## Deployed 2026-12-29
 
