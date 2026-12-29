@@ -1,6 +1,6 @@
 import type { CardApproval } from "../hooks/useDiscountApproval";
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { CheckCircle2, CreditCard, UserRound, ArrowUpFromLine, BadgePercent, Banknote, CirclePause, Minus, Pencil, Plus, ReceiptText, StickyNote, Trash2, Undo2, Wallet, X } from "lucide-react";
+import { CheckCircle2, CreditCard, UserRound, ArrowUpFromLine, BadgePercent, Banknote, CirclePause, Minus, Pencil, Plus, ReceiptText, StickyNote, Trash2, Undo2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AmountInput } from "@/components/AmountInput";
 import { QuantityInput } from "@/components/QuantityInput";
@@ -86,7 +86,7 @@ const TicketLine = memo(function TicketLine({ line, onAction }: { line: CartLine
         <div dir={measured ? undefined : "ltr"} className={measured ? "min-w-0 basis-full" : "inline-flex items-center rounded-xl bg-muted"}>
           {!measured && <Button size="icon" variant="ghost" className="size-11 hover:bg-card"
             aria-label={(locale === "ar" ? "إنقاص الكمية " : "Decrease quantity ") + name}
-            onClick={() => line.quantity <= 1 ? remove() : onAction(line, "decrease")}>{line.quantity <= 1 ? <Trash2 /> : <Minus />}</Button>}
+            disabled={line.quantity <= 1} onClick={() => onAction(line, "decrease")}><Minus /></Button>}
           <Button type="button" variant={measured ? "outline" : "ghost"}
             className={measured ? "min-h-12 w-full flex-wrap gap-1 whitespace-normal px-2 text-base" : "min-h-11 min-w-11 px-2 text-base font-bold"}
             aria-label={editLabel + " " + name + " · " + formatQuantity(line.quantity, line.product.unit, locale)}
@@ -104,7 +104,7 @@ const TicketLine = memo(function TicketLine({ line, onAction }: { line: CartLine
             {line.discount ? <bdi className="num">{money(discountValue)}</bdi> : <BadgePercent />}
           </Button>
           <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive"
-            aria-label={t("common.delete") + " " + name} onClick={remove}>{measured ? <Trash2 /> : <X />}</Button>
+            aria-label={t("common.delete") + " " + name} onClick={remove}><Trash2 /></Button>
           <bdi dir="ltr" className="num text-lg font-bold">{money(lineNetTotal(line))}</bdi>
         </div>
       </div>
