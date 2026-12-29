@@ -6,6 +6,7 @@ export interface PlatformPolicy { minimumPasswordLength: number; trialDurationDa
 export type FollowUpReason = NonNullable<SubscriptionAccess["reason"]> | "overdue" | "invoice_review" | "retired_plan";
 export interface FollowUp {
   tenantId: string;
+  isPractice?: boolean;
   companyCode: string;
   name: string;
   nameAr?: string | null;
