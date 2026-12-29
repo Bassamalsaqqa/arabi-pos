@@ -46,6 +46,11 @@ export interface BranchInput {
   preset?: StarterPreset;
 }
 export interface CompanyInput extends BranchInput {
+  isPractice?: boolean;
+  /** A clean start creates a separate blank company with freshly confirmed terms. */
+  practiceSourceId?: string;
+  /** Required on clean start to confirm the practice shop contains no real transactions. */
+  practiceReviewed?: boolean;
   companyCode: string;
   ownerName: string;
   ownerEmail: string;
