@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Pause, Send } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/app/AuthProvider";
 import { useStore } from "@/app/StoreProvider";
 import { QueryState } from "@/components/QueryState";
 import {
@@ -28,12 +29,16 @@ type TrackChanges = { onDirty: (dirty: boolean) => void };
 const key = (id: string) => ["settings", "online-menu", id];
 
 export function OnlineMenuSettings({ onDirty }: TrackChanges) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const practice = useAuth().tenant?.isPractice === true;
   const { store } = useStore();
   const query = useQuery({
     queryKey: key(store!.id), queryFn: api.store.getOnlineMenu, retry: false, staleTime: 0, gcTime: 0,
-    refetchOnWindowFocus: false, refetchOnReconnect: false,
+    enabled: !practice, refetchOnWindowFocus: false, refetchOnReconnect: false,
   });
+  if (practice) return <SettingsSection title={t("settings.menu")}>
+    <p>{locale === "ar" ? "لا يمكن نشر القائمة أو مشاركتها في المتجر التجريبي." : "Menu publishing and sharing are off in practice shops."}</p>
+  </SettingsSection>;
   if (!query.isSuccess) return <QueryState query={query} />;
   if (!query.data.available) return <SettingsSection title={t("settings.menu")}>
     <p>{t("menu.unavailable")}</p>

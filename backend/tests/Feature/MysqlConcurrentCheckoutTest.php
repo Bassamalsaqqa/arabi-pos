@@ -1538,6 +1538,39 @@ class MysqlConcurrentCheckoutTest extends TestCase
         }
     }
 
+    public function test_replayed_practice_setup_and_competing_clean_starts_create_one_shop_each(): void
+    {
+        app(PlatformBillingService::class)->ensurePlans();
+        [, $first] = $this->billingAdmin('first');
+        [, $second] = $this->billingAdmin('second');
+        $url = '/api/v1/admin/tenants';
+        $company = fn (string $code) => ['companyCode' => $code, 'name' => $code, 'branchName' => 'Main',
+            'ownerName' => 'Owner', 'ownerUsername' => 'owner', 'ownerEmail' => "$code@example.test", 'ownerPassword' => Str::random(32)];
+        $seed = $this->branchPost($url, $first, 'seed', $company('demo') + ['isPractice' => true, 'preset' => 'market']);
+        $this->assertSame([201, 201], Concurrency::driver('process')->run([$seed, $seed]));
+        $demo = Tenant::sole();
+        $this->assertTrue($demo->is_practice);
+        $this->assertDatabaseCount('stock_movements', 5);
+
+        // Use distinct actors, keys, company codes, emails and plans so the source link decides the winner.
+        $start = ['practiceSourceId' => $demo->id, 'practiceReviewed' => true, 'preset' => 'blank',
+            'planRevision' => 1, 'status' => 'active', 'billingInterval' => 'monthly'];
+        $a = $this->branchPost($url, $first, 'start-a', $company('real-a') + $start + ['plan' => 'basic', 'rate' => 49]);
+        $b = $this->branchPost($url, $second, 'start-b', $company('real-b') + $start + ['plan' => 'pro', 'rate' => 99]);
+        $statuses = Concurrency::driver('process')->run([$a, $b]);
+        $this->assertEqualsCanonicalizing([201, 422], $statuses);
+        $real = Tenant::where('practice_source_id', $demo->id)->sole();
+        $this->assertFalse($real->is_practice);
+        $this->assertSame($statuses[0] === 201 ? 'real-a' : 'real-b', $real->company_code);
+        $this->assertSame($statuses, Concurrency::driver('process')->run([$a, $b]));
+        foreach (['tenants', 'platform_subscriptions', 'stores', 'users', 'store_user', 'platform_audit_logs'] as $table) {
+            $this->assertDatabaseCount($table, 2);
+        }
+        $this->assertDatabaseCount('stock_movements', 5);
+        $this->assertDatabaseCount('platform_invoices', 0);
+        $this->assertDatabaseCount('platform_invoice_events', 0);
+    }
+
     #[TestWith(['pro', false], 'paid onboarding invalidates an empty review')]
     #[TestWith(['pro', true], 'retirement blocks paid onboarding')]
     #[TestWith(['trial', false], 'default trial onboarding invalidates an empty review')]

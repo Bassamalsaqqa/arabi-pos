@@ -10,6 +10,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { catalogName } from "@/utils/catalog";
 import { ReceiptDateTime } from "@/components/ReceiptDateTime";
+import { PracticeStamp } from "@/components/PracticeStamp";
 import { DrawerBreakdown } from "./DrawerBreakdown";
 import { MovementRows } from "./MovementHistory";
 
@@ -39,6 +40,7 @@ export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => 
               {/* The shared thermal stylesheet already reserves 2 mm on each edge. */}
               <div className="space-y-4 print:space-y-2 print:px-[3mm]">
                 <header className="space-y-2 border-b pb-3 print:break-inside-avoid print:border-black print:pb-2">
+                  <PracticeStamp />
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 print:block print:text-center">
                     <strong className="text-base"><bdi>{store ? catalogName(store, locale) : t("app.name")}</bdi></strong>
                     <p className="hidden font-bold print:block">{title}</p>

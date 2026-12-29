@@ -7,6 +7,7 @@ import { useRecordParam } from "@/hooks/useRecordParam";
 import { api } from "@/services/api";
 import type { PlatformAuditAction, PlatformAuditLog, Tenant } from "@/types";
 import { usePlatform } from "../usePlatform";
+import { PracticeBadge } from "./Practice";
 import { ActivityChanges } from "./ActivityChanges";
 
 const actions: PlatformAuditAction[] = [
@@ -29,7 +30,7 @@ function Item({ row, company }: { row: PlatformAuditLog; company?: Tenant }) {
     </div>
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
       {company ? <Link to={`/admin/tenants?tenant=${company.id}&tab=${tab}`} className="inline-flex min-h-11 flex-wrap items-center gap-x-1 font-medium text-primary hover:underline">
-        <bdi>{name(company)}</bdi> · <bdi dir="ltr">{company.companyCode}</bdi>
+        {company.isPractice && <PracticeBadge />}<bdi>{name(company)}</bdi> · <bdi dir="ltr">{company.companyCode}</bdi>
       </Link> : row.tenantId ? <bdi>{row.tenantId}</bdi> : <span>{text("platform")}</span>}
       {row.targetType === "invoice" && <Link className="inline-flex min-h-11 flex-wrap items-center gap-x-1 font-medium text-primary underline underline-offset-4"
         to={"/admin/invoices?invoice=" + encodeURIComponent(row.targetId)}><bdi>{invoice || row.targetId}</bdi></Link>}

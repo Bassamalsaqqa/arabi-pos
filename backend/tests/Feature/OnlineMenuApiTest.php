@@ -33,6 +33,22 @@ class OnlineMenuApiTest extends TestCase
             ->assertUnprocessable()->assertJsonPath('error.code', 'validation_failed');
     }
 
+    public function test_practice_cannot_publish_or_expose_a_saved_menu_even_on_an_eligible_plan(): void
+    {
+        [$store, $token] = $this->merchant();
+        $store->tenant->update(['is_practice' => true]);
+        $path = '/api/v1/store/online-menu';
+        $this->withToken($token)->patchJson($path, $this->menuPayload())->assertForbidden();
+        $this->assertDatabaseCount('store_online_menus', 0);
+
+        // Even an enabled configuration imported outside the settings API must remain private.
+        $store->onlineMenu()->create(['slug' => 'demo', 'enabled' => true, 'whatsapp_number' => '970599123456']);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.available', false)->assertJsonPath('data.enabled', false)
+            ->assertJsonPath('data.publicUrl', '')->assertJsonPath('data.whatsappNumber', null);
+        $this->getJson('/api/v1/public/menu/demo')->assertNotFound();
+        $this->postJson('/api/v1/public/menu/demo/check', [])->assertNotFound();
+    }
+
     public function test_public_menu_is_allow_listed_and_hides_unavailable_catalog(): void
     {
         [$store, $token] = $this->merchant();

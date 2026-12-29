@@ -1,6 +1,7 @@
 import { Download } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useCsvFilename } from "@/hooks/useCsvFilename";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { ReportCsvExport } from "@/services/api/reports";
 import { ApiError } from "@/services/http";
@@ -12,6 +13,7 @@ export function CsvExport({ choices, disabled }: {
   disabled?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const csvFilename = useCsvFilename();
   const { t } = useI18n();
   const save = async (choice: typeof choices[number]) => {
     if (disabled || busy) return;
@@ -19,7 +21,7 @@ export function CsvExport({ choices, disabled }: {
     try {
       const file = await choice.download();
       const anchor = document.createElement("a");
-      anchor.download = file.filename;
+      anchor.download = csvFilename(file.filename);
       const data = typeof file.content === "string" ? new Blob([file.content], { type: "text/csv;charset=utf-8" }) : file.content;
       const url = URL.createObjectURL(data);
       anchor.href = url;

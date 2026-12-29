@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
-import { base, bearer, shop, visit } from "./shop";
+import { base, bearer, practiceShop, shop, visit } from "./shop";
 import { pause } from "./till";
 import type { StockMovement } from "../src/types";
 
@@ -74,6 +74,14 @@ for (const locale of ["ar", "en"] as const) {
     expect(saved).not.toHaveProperty("costBasis");
   });
 
+  test(`a practice catalog download is clearly marked · ${locale}`, async ({ page, request }) => {
+    const { session } = await practiceShop(request, "market");
+    await visit(page, session.token, "/products", locale);
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: locale === "ar" ? "تصدير CSV" : "Export CSV" }).click();
+    expect((await download).suggestedFilename()).toBe("practice-only-catalog.csv");
+  });
+
   test(`a CSV export carries the exact purchase cost into an empty shop · ${locale}`, async ({ page, request }) => {
     const ar = locale === "ar";
     const { open } = await prepareShipment(page, request, locale);
@@ -83,7 +91,9 @@ for (const locale of ["ar", "en"] as const) {
     await expect(page.getByRole("button", { name: /^Rice 1kg|^أرز/ })).toHaveCount(0);
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: ar ? "تصدير CSV" : "Export CSV" }).click();
-    const file = await (await download).path();
+    const exported = await download;
+    expect(exported.suggestedFilename()).toBe("catalog.csv");
+    const file = await exported.path();
 
     const { headers, session } = await shop(request, "blank");
     const category = await request.post(base + "/categories", {

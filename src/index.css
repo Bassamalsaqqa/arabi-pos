@@ -319,6 +319,12 @@
 .scroll-soft::-webkit-scrollbar-thumb { background: hsl(var(--border-strong)); border-radius: 8px; }
 .scroll-soft::-webkit-scrollbar-track { background: transparent; }
 
+@media screen and (max-height: 42rem) {
+  [role="dialog"].receipt-preview { padding-block: 0.5rem; row-gap: 0.5rem; }
+  .receipt-preview [data-receipt] { padding-block: 0.375rem; }
+  .receipt-preview .receipt > .border-dashed { margin-block: 0.25rem; }
+}
+
 /* ============================
    Print: thermal-style receipt
    ============================ */

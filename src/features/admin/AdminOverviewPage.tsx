@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { searchKey } from "@/utils/searchKey";
 import { api } from "@/services/api";
 import type { FollowUp, PlatformOverview } from "@/types/platform";
+import { PracticeBadge } from "./components/Practice";
 import { AdminShell } from "./AdminShell";
 import { usePlatform } from "./usePlatform";
 
@@ -84,6 +85,7 @@ function Attention({ rows }: { rows: FollowUp[] }) {
             className="grid grid-cols-[minmax(0,1fr)_fit-content(45%)] items-center gap-x-4 gap-y-1.5 px-4 py-3 hover:bg-muted/70 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(8rem,1.25fr)_auto] sm:px-6">
             <span className="grid min-w-0 gap-0.5">
               <bdi className="font-semibold">{name(row)}</bdi>
+              {row.isPractice && <span><PracticeBadge /></span>}
               <span className="text-sm text-muted-foreground"><bdi dir="ltr">{row.companyCode}</bdi></span>
             </span>
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">

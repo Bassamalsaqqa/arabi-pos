@@ -34,6 +34,9 @@ export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   const existing = plans.find(p => p.id === sub?.planId);
+  const assigned = plans.find(p => p.code === tenant.plan);
+  const menuAvailable = !tenant.isPractice && tenant.status !== "suspended" && assigned?.active
+    && assigned.capabilities.onlineMenu && sub?.access.mode !== "restricted";
   const [planId, setPlan] = useState(existing?.active && sub?.status !== "trialing" ? existing.id : "");
   const [interval, setCadence] = useState<BillingInterval>(sub?.billingInterval ?? "monthly");
   const [until, setUntil] = useState("");
@@ -129,7 +132,7 @@ export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props
         {choosing && <>
           <Pair label={text("proposed")}>{plan ? name(plan) + " · " + amount(rate) + " / " + text(interval) : text("choosePlan")}</Pair>
           {operation === "renew" && <Pair label={text("nextTerm")}>{day(dates.start)} – {day(dates.end)}</Pair>}
-          {plan && <Pair label={text("onlineMenu")}>{text(plan.capabilities.onlineMenu ? "available" : "unavailable")}</Pair>}
+          {plan && <Pair label={text("onlineMenu")}>{text(tenant.isPractice ? "menuOff" : plan.capabilities.onlineMenu ? "available" : "unavailable")}</Pair>}
         </>}
         {operation === "extend" && <Pair label={text("endsAtMidnight")}>{day(until)}</Pair>}
         {operation === "edit" && <>
@@ -153,8 +156,8 @@ export function TermsForm({ tenant, sub, operation, plans, renew, close }: Props
     <div className="min-w-0 space-y-4">
       {choosing && plan && <Usage tenant={tenant} plan={plan} />}
       <div className="space-y-4 surface-panel p-4 sm:p-6">
-        {choosing && plan && existing?.active && existing.capabilities.onlineMenu && !plan.capabilities.onlineMenu &&
-          <p className="text-sm font-medium text-destructive">{text("turnOffMenu")}</p>}
+        {choosing && plan && menuAvailable && !plan.capabilities.onlineMenu &&
+          <p role="status" className="text-sm font-medium text-destructive">{text("turnOffMenu")}</p>}
         {needsRenewal && <div role="alert" className="space-y-4 text-sm font-medium">
           <p>{text(retiredWindow ? "retiredRenewal" : "manualStop")}</p>
           <Button type="button" disabled={blocked} onClick={renew}>{text("renew")}</Button>

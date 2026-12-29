@@ -102,17 +102,20 @@ final class InvoiceLedger
             'reason' => $data['correctionReason'] ?? $data['overrideReason'] ?? null,
         ]);
 
+        $invoice->setRelation('tenant', $shop);
+        $replaced?->setRelation('tenant', $shop);
+
         return [$invoice, $replaced];
     }
 
     public function lock(string $id, int $revision): PlatformInvoice
     {
         $tenantId = PlatformInvoice::findOrFail($id, ['tenant_id'])->tenant_id;
-        Tenant::whereKey($tenantId)->lockForUpdate()->firstOrFail();
+        $shop = Tenant::whereKey($tenantId)->lockForUpdate()->firstOrFail();
         $invoice = PlatformInvoice::where('tenant_id', $tenantId)->whereKey($id)->lockForUpdate()->firstOrFail();
         $this->checkRevision($invoice, $revision);
 
-        return $invoice;
+        return $invoice->setRelation('tenant', $shop);
     }
 
     private function checkRevision(PlatformInvoice $invoice, int $revision): void

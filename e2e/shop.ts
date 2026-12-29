@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import catalogs from "../backend/resources/catalog-presets.json" with { type: "json" };
 import { origins } from "../scripts/e2e-fixture.mjs";
 
 const { api, pos, menu } = origins();
@@ -14,7 +15,37 @@ export async function admin(request: APIRequestContext) {
   return bearer((await login.json()).data.token);
 }
 
-export async function shop(request: APIRequestContext, preset = "market", plan = "pro") {
+type Catalog = keyof typeof catalogs;
+
+export function practiceShop(request: APIRequestContext, preset: Catalog) {
+  return createShop(request, "pro", preset);
+}
+
+export async function shop(request: APIRequestContext, catalog: Catalog | "blank" = "market", plan = "pro") {
+  const real = await createShop(request, plan);
+  if (catalog === "blank") return real;
+
+  // Keep billing, menu and till scenarios on real accounts. Merchant product
+  // creation records opening movements, unlike a bulk catalog import.
+  const post = async (path: string, data: object) => {
+    const response = await request.post(base + path, {
+      headers: { ...real.headers, "Idempotency-Key": crypto.randomUUID() }, data,
+    });
+    expect(response.status(), await response.text()).toBe(201);
+    return (await response.json()).data;
+  };
+  const { categories, products } = catalogs[catalog];
+  const ids: string[] = [];
+  for (const [index, category] of categories.entries()) {
+    ids.push((await post("/categories", { ...category, sortOrder: index + 1 })).id);
+  }
+  for (const { categoryIndex, ...product } of products) {
+    await post("/products", { ...product, categoryId: ids[categoryIndex], active: true, unit: "piece" });
+  }
+  return real;
+}
+
+async function createShop(request: APIRequestContext, plan: string, practicePreset?: Catalog) {
   const headers = await admin(request);
   const plans = await request.get(base + "/admin/plans", { headers });
   expect(plans.ok()).toBeTruthy();
@@ -25,10 +56,14 @@ export async function shop(request: APIRequestContext, preset = "market", plan =
   const response = await request.post(base + "/admin/tenants", {
     headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() }, data: { companyCode: code, billingInterval: 'monthly', rate: terms.monthlyPrice, name: "Palestine Market", nameAr: "سوق فلسطين", ownerName: "Shop Owner",
       ownerUsername: owner.username, ownerPassword: owner.password, ownerEmail: code + "@example.test",
-      branchName: "Ramallah", branchNameAr: "رام الله", plan, status: "active", preset },
+      branchName: "Ramallah", branchNameAr: "رام الله", plan, status: "active",
+      isPractice: !!practicePreset, preset: practicePreset ?? "blank" },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
   const created = (await response.json()).data;
+  expect(created.tenant).toMatchObject({
+    isPractice: !!practicePreset, productsCount: practicePreset ? catalogs[practicePreset].products.length : 0,
+  });
   const login = async () => {
     const result = await request.post(base + "/auth/login", { data: owner });
     expect(result.ok()).toBeTruthy();

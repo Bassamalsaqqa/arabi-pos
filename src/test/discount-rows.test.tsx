@@ -1,6 +1,6 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { CartPanel } from "@/features/pos/components/CartPanel";
@@ -121,4 +121,46 @@ it("keeps the original total separate from the quoted middle third and prior cre
   fireEvent.click(screen.getByRole("button", { name: "Confirm refund" }));
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({ quoteId: "middle",
     lines: [{ orderItemId: item.id, quantity: 1, disposition: "restock" }] }), expect.objectContaining({ amountCents: 334 }));
+});
+
+it("only excludes restock for an explicitly untracked sale line on a mixed receipt", async () => {
+  const items = [
+    { ...item, id: "coffee", stockTracked: false },
+    { ...item, id: "water", stockTracked: true },
+    { ...item, id: "legacy", stockTracked: null },
+    item,
+  ];
+  const lines = items.map(({ id }, index) => ({
+    orderItemId: id, quantity: 1, disposition: index ? "restock" as const : "no_restock" as const,
+  }));
+  vi.spyOn(api.orders, "refundedByItem").mockResolvedValue({});
+  const quote = vi.spyOn(api.orders, "quoteRefund").mockResolvedValue({
+    quoteId: "mixed", amountCents: 4000, sources: { cash: 4000 }, payments: [{ method: "cash", amountCents: 4000 }],
+    lines: lines.map(line => ({ ...line, amountCents: 1000, creditedCents: 0, remainingCents: 0, remainingQuantity: 0 })),
+    fullyReturned: true, alternate: false,
+  });
+  const submit = vi.fn();
+  const mixed = { ...order, items, total: 40, subtotal: 40, discount: 0, payments: [{ ...order.payments[0], amount: 40 }] };
+  mount("en", <RefundDialog open order={mixed} onClose={vi.fn()} onSubmit={submit} cashierId="cashier" sessionId="drawer" />);
+  const rows = await screen.findAllByRole("article");
+  for (const row of rows) fireEvent.click(within(row).getByRole("button", { name: /All remaining/ }));
+  expect(rows.map(row => within(row).getByRole("combobox").textContent))
+    .toEqual(["Do not restock", "Return to stock", "Return to stock", "Return to stock"]);
+  const confirm = screen.getByRole("button", { name: "Confirm refund" });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  expect(quote.mock.lastCall?.[0].lines).toEqual(lines);
+  fireEvent.click(confirm);
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ lines, quoteId: "mixed" }), expect.anything());
+
+  const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  try {
+    fireEvent.keyDown(within(rows[0]).getByRole("combobox"), { key: "ArrowDown" });
+    expect((await screen.findAllByRole("option")).map(option => option.textContent))
+      .toEqual(["Do not restock", "Damaged", "Waste"]);
+  } finally {
+    if (scroll) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", scroll);
+    else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
 });

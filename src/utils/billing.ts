@@ -31,7 +31,7 @@ export function currentTerms(tenant: Tenant, sub: Subscription | null | undefine
 }
 
 export function estimated(tenant: Tenant, sub: Subscription | null | undefined, plan?: PlanDefinition) {
-  return currentTerms(tenant, sub, plan) && sub?.status === "active" && ["full", "warning"].includes(sub.access.mode);
+  return !tenant.isPractice && currentTerms(tenant, sub, plan) && sub?.status === "active" && ["full", "warning"].includes(sub.access.mode);
 }
 
 export function hasAutomaticPeriod(sub: Subscription | null) {

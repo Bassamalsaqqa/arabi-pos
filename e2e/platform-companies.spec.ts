@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { capture, platform } from "./platform";
-import { base, shop, visit } from "./shop";
+import { base, practiceShop, shop, visit } from "./shop";
 
 const password = "test-market-owner-2456";
 async function setup(page: Page, locale: string) {
@@ -9,7 +9,7 @@ async function setup(page: Page, locale: string) {
   const codeField = page.locator("#companyCode");
   const code = "nablus-" + crypto.randomUUID().slice(0, 8);
   await page.locator("#companyName").fill(locale === "ar" ? "مخبز السّاحة" : "Square Bakery");
-  await expect(page.locator("main input:visible")).toHaveCount(4);
+  await expect(page.locator("main input:not([type=radio]):visible")).toHaveCount(4);
   await page.getByTestId("setup-login").locator("summary").click();
   await expect(codeField).toHaveValue(/^[a-z0-9_-]{4,80}$/);
   await codeField.fill(code);
@@ -41,7 +41,7 @@ for (const locale of ["ar", "en"] as const) {
     await expect(summary).toContainText(String((await get("/settings/security")).trialDurationDays));
     await expect(summary).toContainText(/ILS|شيكل/);
     await expect(summary).toContainText(code);
-    await expect(page.locator("main input:visible")).toHaveCount(6);
+    await expect(page.locator("main input:not([type=radio]):visible")).toHaveCount(6);
     await capture(page, "company-start-" + locale);
     await save.click();
     await expect(page.locator("main [role=alert]")).toBeVisible();
@@ -57,7 +57,7 @@ for (const locale of ["ar", "en"] as const) {
     const created = (await get("/tenants")).filter((t: { companyCode: string }) => t.companyCode === code);
     expect(created).toHaveLength(1);
     const company = await get("/tenants/" + created[0].id);
-    expect(company.tenant).toMatchObject({ status: "trial", plan: "trial", productsCount: 0, city: null });
+    expect(company.tenant).toMatchObject({ status: "trial", plan: "trial", isPractice: false, productsCount: 0, city: null });
     expect(company.stores).toHaveLength(1);
     expect(company.users).toHaveLength(1);
     expect((await get("/subscriptions")).filter((x: { tenantId: string }) => x.tenantId === created[0].id)).toHaveLength(1);
@@ -189,6 +189,8 @@ test("advanced setup quotes the actual annual plan and makes the starter invento
   await page.locator("#startPlan").selectOption("pro");
   await page.locator("#interval").selectOption("yearly");
   await page.locator("#branchName").fill("فرع جنين");
+  await page.locator("#startPractice").check();
+  await expect(save).toBeDisabled();
   await page.locator("#preset").selectOption("bakery");
   await expect(page.locator("main")).toContainText("مخزون افتتاحي");
   const summary = page.getByTestId("setup-summary");
@@ -198,7 +200,7 @@ test("advanced setup quotes the actual annual plan and makes the starter invento
   await save.click();
   await expect(page.getByTestId("owner-link")).toBeVisible();
   const created = (await get("/tenants")).find((t: { companyCode: string }) => t.companyCode === code);
-  expect(created).toMatchObject({ plan: "pro", status: "active" });
+  expect(created).toMatchObject({ plan: "pro", status: "active", isPractice: true });
   expect(created.productsCount).toBeGreaterThan(0);
   expect((await get("/tenants/" + created.id)).stores[0].name).toBe("فرع جنين");
   expect(await get("/tenants/" + created.id + "/subscription")).toMatchObject({ billingInterval: "yearly", rate: pro.yearlyPrice });
@@ -216,7 +218,7 @@ test("lock is unavailable while an operator still needs to count a drawer", asyn
 });
 
 test("interrupted branch creation freezes its payload and never doubles a bakery opening", async ({ page, request }) => {
-  const { tenant, headers } = await shop(request);
+  const { tenant, headers } = await practiceShop(request, "market");
   const { get } = await platform(page, request, "/tenants?tenant=" + tenant.id + "&tab=branches");
   const attempts: string[] = [];
   await page.route("**/admin/tenants/*/stores", async route => {

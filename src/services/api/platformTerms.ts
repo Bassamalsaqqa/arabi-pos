@@ -286,7 +286,7 @@ function retirementImpact(id: string): RetirementImpact {
       : now.getTime() >= Date.parse(end) ? "stop" : "deadline";
     companies.push({
       id: tenant.id, companyCode: tenant.companyCode, name: tenant.name, nameAr: tenant.nameAr,
-      menuStops: plan.active && plan.capabilities.onlineMenu && !restricted && (tenant.status === "active" || tenant.status === "trial"),
+      menuStops: !tenant.isPractice && plan.active && plan.capabilities.onlineMenu && !restricted && (tenant.status === "active" || tenant.status === "trial"),
       sales, deadline: sales === "deadline" ? end : null,
     });
     // The hidden end still matters after cutoff. Advancing server time alone does not invalidate consent.

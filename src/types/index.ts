@@ -619,7 +619,7 @@ export interface OrderItem {
   barcode?: string;
   scannedCodes?: string[];
   chosenCodes?: string[];
-  stockTracked?: boolean;
+  stockTracked?: boolean | null;
   unitCostSnapshot?: number | null;
   categoryIdSnapshot?: ID;
   categoryNameSnapshot?: string;
@@ -1230,6 +1230,10 @@ export type TenantBillingStatus = "ok" | "due" | "overdue" | "paused";
 
 export interface Tenant {
   id: ID;
+  /** Explicit at creation, independent of the plan, trial status and catalog preset. */
+  isPractice?: boolean;
+  /** Admin only. A completed clean start leaves the practice company intact. */
+  realTenantId?: string | null;
   /** Public identifier used at login (e.g. "abu-khalaf"). */
   companyCode?: string;
   name: string;
@@ -1327,6 +1331,7 @@ export interface Subscription {
 }
 
 export interface PlatformInvoice {
+  isPractice?: boolean;
   id: ID;
   tenantId: ID;
   subscriptionId: ID | null;

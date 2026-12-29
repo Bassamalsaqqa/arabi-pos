@@ -145,8 +145,9 @@ class PlatformAdminApiTest extends TestCase
     public function test_branch_replay_confirms_the_original_request_after_owner_edits(): void
     {
         $token = $this->adminToken();
-        $tenant = $this->tenantPayload();
-        $id = $this->withToken($token)->postJson('/api/v1/admin/tenants', $tenant)->assertCreated()->json('data.tenant.id');
+        $tenant = $this->tenantPayload() + ['isPractice' => true, 'preset' => 'cafe'];
+        $id = $this->withToken($token)->postJson('/api/v1/admin/tenants', $tenant, ['Idempotency-Key' => 'practice-cafe'])
+            ->assertCreated()->assertJsonPath('data.tenant.isPractice', true)->json('data.tenant.id');
         $path = "/api/v1/admin/tenants/{$id}";
         $key = 'bakery-recovery';
         $create = fn (array $body) => $this->withToken($token)->postJson($path.'/stores', $body, ['Idempotency-Key' => $key]);
@@ -163,7 +164,7 @@ class PlatformAdminApiTest extends TestCase
         ]]);
         $this->assertDatabaseHas('stores', ['id' => $branch, ...$edits]);
         $this->assertDatabaseCount('stores', 2);
-        $this->assertDatabaseCount('products', 4);
+        $this->assertDatabaseCount('products', 8);
         $this->assertDatabaseCount('stock_movements', 4);
         $this->assertCount(4, $store->products);
         foreach ($store->products as $product) {
@@ -186,9 +187,9 @@ class PlatformAdminApiTest extends TestCase
 
     public function test_tenant_starter_preset_is_store_scoped_and_ledger_backed(): void
     {
-        $payload = $this->tenantPayload();
-        $payload['preset'] = 'market';
-        $created = $this->withToken($this->adminToken())->postJson('/api/v1/admin/tenants', $payload)->assertCreated();
+        $payload = $this->tenantPayload() + ['isPractice' => true, 'preset' => 'market'];
+        $created = $this->withToken($this->adminToken())->postJson('/api/v1/admin/tenants', $payload, ['Idempotency-Key' => 'practice-market'])
+            ->assertCreated()->assertJsonPath('data.tenant.isPractice', true);
         $storeId = $created->json('data.store.id');
 
         $this->assertDatabaseCount('categories', 3);

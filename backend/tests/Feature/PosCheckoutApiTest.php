@@ -549,6 +549,7 @@ class PosCheckoutApiTest extends TestCase
             }
         });
         $reply = $this->withHeader('Idempotency-Key', 'batch')->postJson('/api/v1/orders', $payload)->assertCreated()
+            ->assertJsonPath('data.items.0.stockTracked', true)->assertJsonPath('data.items.24.stockTracked', false)
             ->assertJsonPath('data.total', 598.45)->assertJsonPath('data.discount', 1.55)
             ->assertJsonPath('data.items.42.lineDiscount', 0.5)->assertJsonPath('data.items.42.discount.reasonNote', 'Stamp card')
             ->assertJsonPath('data.items.49.modifiers.0.nameAr', 'كبير')->json('data');

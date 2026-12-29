@@ -3,14 +3,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { formatDate, I18nProvider } from "@/i18n/I18nProvider";
+import { formatDate, formatDateTime, I18nProvider } from "@/i18n/I18nProvider";
 import { AdminPlansContext } from "@/features/admin/adminPlansContext";
+import { nextAccessCheck } from "@/features/admin/queries";
 import AdminDashboardPage from "@/features/admin/AdminDashboardPage";
 import AdminOverviewPage from "@/features/admin/AdminOverviewPage";
 import AdminPlansPage from "@/features/admin/AdminPlansPage";
+import AdminSubscriptionsPage from "@/features/admin/AdminSubscriptionsPage";
 import type { FollowUp } from "@/types/platform";
 
-const data = vi.hoisted(() => ({ listTenants: vi.fn(), listPlans: vi.fn(), overview: vi.fn() }));
+const data = vi.hoisted(() => ({ listTenants: vi.fn(), listSubscriptions: vi.fn(), listPlans: vi.fn(), overview: vi.fn() }));
 vi.mock("@/services/api", () => ({ api: { admin: data, platform: data } }));
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online" }) }));
 vi.mock("@/app/ColorModeProvider", () => ({ useColorMode: () => ({ resolved: "light" }) }));
@@ -18,10 +20,10 @@ vi.mock("@/app/ColorModeProvider", () => ({ useColorMode: () => ({ resolved: "li
 const company = { id: "shop", name: "Cedar", nameAr: "الأرز", companyCode: "cedar", plan: "pro", status: "active" };
 const pro = { id: "plan_pro", code: "pro", name: "Pro", nameAr: "احترافية", active: true, capabilities: { onlineMenu: true } };
 
-function mount(path: "tenants" | "plans" | "overview", locale: "en" | "ar") {
+function mount(path: "tenants" | "plans" | "overview" | "subscriptions", locale: "en" | "ar") {
   localStorage.setItem("pos.locale", locale);
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
-  const Page = { tenants: AdminDashboardPage, plans: AdminPlansPage, overview: AdminOverviewPage }[path];
+  const Page = { tenants: AdminDashboardPage, plans: AdminPlansPage, overview: AdminOverviewPage, subscriptions: AdminSubscriptionsPage }[path];
   render(<MemoryRouter initialEntries={[path === "overview" ? "/admin" : "/admin/" + path]}>
     <I18nProvider><QueryClientProvider client={client}>
       <AdminPlansContext.Provider value={{ canManagePlans: true, deny: vi.fn(), keep: vi.fn() }}>
@@ -35,6 +37,7 @@ function mount(path: "tenants" | "plans" | "overview", locale: "en" | "ar") {
 beforeEach(() => {
   vi.stubGlobal("React", React);
   data.listTenants.mockResolvedValue([company]);
+  data.listSubscriptions.mockResolvedValue([]);
   data.listPlans.mockResolvedValue([pro]);
 });
 
@@ -152,4 +155,55 @@ it("does not present a failed company count as zero or offer an unverified list"
   expect(count.nextElementSibling).toHaveTextContent("—");
   expect(main.queryByRole("link", { name: /Companies on this plan/ })).toBeNull();
   expect(main.getByRole("button", { name: /Edit plan.*Pro/ })).toBeDisabled();
+});
+
+it("rechecks the next trading boundary against server time and allows for an extended grace period", () => {
+  const access = { mode: "full" as const, reason: null, serverTime: "2027-01-03T21:59:55Z",
+    endsAt: "2027-01-03T22:00:00Z", graceEndsAt: "2027-01-04T00:00:00Z" };
+  const grace = { ...access, mode: "grace" as const };
+  expect(nextAccessCheck([{ access: grace }, { access }], 2000)).toBe(3000);
+  expect(nextAccessCheck([{ access: grace }], 5000)).toBe(7200000);
+  expect(nextAccessCheck([{ access: { ...access, mode: "restricted" } }], 0)).toBe(false);
+});
+
+it.each(["ar", "en"] as const)("distinguishes trading access from the reason for reviewing legacy terms · %s", async locale => {
+  const ar = locale === "ar";
+  data.listSubscriptions.mockResolvedValue([{
+    tenantId: company.id, planId: pro.id, status: "active", rate: null, billingInterval: null,
+    access: { mode: "review", reason: "legacy_terms", endsAt: null },
+  }]);
+  const row = await mount("subscriptions", locale).findByRole("link", { name: /cedar/ });
+  expect(row).toHaveTextContent(ar ? "البيع متاح" : "Can sell");
+  expect(within(row).getByText(ar ? "شروط تحتاج تأكيدًا" : "Confirm terms")).toBeVisible();
+  expect(row).toHaveTextContent(ar ? "موعد الانتهاء غير مؤكّد" : "Expiry unconfirmed");
+  expect(row.querySelector("time")).toBeNull();
+});
+
+it.each(["ar", "en"] as const)("shows who can sell and filters only explicit practice records · %s", async locale => {
+  const ar = locale === "ar";
+  const end = "2027-01-03T22:00:00Z";
+  data.listPlans.mockResolvedValue([pro, { ...pro, id: "plan_trial", code: "trial", name: "Trial", nameAr: "تجريبي" }]);
+  data.listTenants.mockResolvedValue([
+    { ...company, id: "a", companyCode: "store-a", status: "trial", plan: "trial", isPractice: true },
+    { ...company, id: "b", companyCode: "demo-b", status: "trial" },
+    { ...company, id: "c", companyCode: "locked-c", status: "suspended" },
+  ]);
+  data.listSubscriptions.mockResolvedValue([
+    { tenantId: "a", status: "trialing", access: { mode: "restricted", reason: "trial_expired", endsAt: end } },
+    { tenantId: "b", status: "trialing", access: { mode: "full", endsAt: end } },
+    { tenantId: "c", status: "active", access: { mode: "restricted", reason: "account_locked" } },
+  ]);
+  const main = mount("tenants", locale);
+  const demo = await main.findByRole("link", { name: /store-a/ });
+  expect(demo).toHaveTextContent(ar ? "الحالة · تجربة" : "Status · Trial");
+  expect(demo).toHaveTextContent(ar ? "الخطة · تجريبي" : "Plan · Trial");
+  expect(demo).toHaveTextContent(ar ? "انتهت التجربة" : "Trial expired");
+  expect(demo).toHaveTextContent(formatDateTime(end, locale));
+  const real = main.getByRole("link", { name: /demo-b/ });
+  expect(real).toHaveTextContent(ar ? "البيع متاح" : "Can sell");
+  expect(within(real).queryByTestId("practice-badge")).toBeNull();
+  expect(main.getByRole("link", { name: /locked-c/ })).toHaveAttribute("href", "/admin/tenants?tenant=c&tab=access");
+  fireEvent.change(main.getAllByRole("combobox")[1], { target: { value: "practiceOnly" } });
+  expect(main.getAllByRole("listitem")).toHaveLength(1);
+  expect(demo).toHaveTextContent(ar ? "تجربة فقط" : "Practice only");
 });

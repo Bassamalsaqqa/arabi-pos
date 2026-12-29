@@ -9,6 +9,7 @@ import type { Tenant, User } from "@/types";
 import type { CompanyDetails } from "@/types/platform";
 import { policyQuery, useAdminWrite } from "../queries";
 import { failedField, usePlatform } from "../usePlatform";
+import { OwnerLogin } from "./CompanyHandoff";
 import { Field, Password, SaveError } from "./Fields";
 
 export function Access({ data, reload }: { data: CompanyDetails; reload: () => void }) {
@@ -16,6 +17,7 @@ export function Access({ data, reload }: { data: CompanyDetails; reload: () => v
   const { text, t, name } = usePlatform();
   const [selected, setSelected] = useState("");
   const [done, setDone] = useState("");
+  const [inviting, setInviting] = useState("");
   const demo = runtimeConfig.apiMode === "mock";
   return <div className="platform-split">
     <section className="space-y-4">
@@ -40,6 +42,12 @@ export function Access({ data, reload }: { data: CompanyDetails; reload: () => v
               </div>;
             })}
           </dl>
+          {user.active && tenant.status !== "suspended" && Object.values(user.rolesByStore ?? {}).includes("owner") &&
+            <>
+              <Button variant="link" className="px-0" aria-expanded={inviting === user.id}
+                onClick={() => setInviting(inviting === user.id ? "" : user.id)}>{text("ownerInvitation")}</Button>
+              {inviting === user.id && <OwnerLogin tenant={tenant} username={user.username} />}
+            </>}
           {selected === user.id && <Reset tenant={tenant} user={user} close={success => {
             setSelected("");
             if (success) setDone(user.id);
@@ -96,6 +104,7 @@ function LockAccount({ tenant, reload }: { tenant: Tenant; reload: () => void })
     <h2 className="font-semibold">{text(locked ? "locked" : "lock")} · <bdi>{name(tenant)}</bdi></h2>
     <p className="text-sm"><bdi dir="ltr">{tenant.companyCode}</bdi></p>
     <p className="text-sm">{text(locked ? "unlockWarning" : "lockWarning")}</p>
+    {!locked && <p className="text-sm">{text("checkDevices")}</p>}
     {blocked && <p role="status" className="text-sm font-medium">{text("closeFirst")} · {tenant.openShiftsCount ?? "—"}</p>}
     <SaveError error={save.error} reload={stale ? () => { save.reset(); reload(); } : undefined} />
     {open ? <form className="space-y-4" onSubmit={e => {

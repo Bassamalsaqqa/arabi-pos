@@ -13,7 +13,17 @@ class Tenant extends Model
 {
     use HasUlids, SoftDeletes;
 
-    protected $fillable = ['company_code', 'name', 'name_ar', 'owner_name', 'owner_email', 'city', 'plan', 'status'];
+    protected $fillable = ['company_code', 'name', 'name_ar', 'owner_name', 'owner_email', 'city', 'plan', 'status', 'is_practice', 'practice_source_id'];
+
+    protected function casts(): array
+    {
+        return ['is_practice' => 'boolean'];
+    }
+
+    public function realTenant(): HasOne
+    {
+        return $this->hasOne(self::class, 'practice_source_id')->withTrashed();
+    }
 
     public function stores(): HasMany
     {

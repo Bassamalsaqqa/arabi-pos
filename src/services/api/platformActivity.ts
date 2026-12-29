@@ -12,6 +12,7 @@ const visible = new Set([
   "currentPeriodEndsAt", "renewsAt", "graceEndsAt", "cancelledAt", "amount", "currency", "invoiceNumber", "periodStart", "periodEnd",
   "dueDate", "paidAt", "paymentMethod", "replacesInvoiceId", "originalNumber", "replacementNumber", "monthlyPrice", "yearlyPrice", "maxBranches", "maxUsers", "maxProducts",
   "onlineMenu", "sortOrder", "interval", "eventId", "reasonCode",
+  "isPractice", "practiceSourceId", "practiceReviewed", "preset", "planRevision", "expectedTrialDurationDays",
 ]);
 
 function snapshot(value?: object) {

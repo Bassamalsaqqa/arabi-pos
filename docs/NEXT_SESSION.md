@@ -2,6 +2,24 @@
 
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
+## Private practice shops (unreleased)
+
+**[Showcase loader](SHOWCASE_CATALOG.md).** Leave the published showcase and legacy classifications untouched. On disposable SQLite and MySQL, verify that both the company code and branch name are required. The first practice branch uses a preset, so add a uniquely named empty, unpublished branch to a marked practice company. Verify one opening movement for 48 units of `PS-WAT-001`. Even with `--force`, ambiguous, unmarked, published or nonempty targets must fail without writes. After a sale or archive, confirm a repeat attempt preserves stock and archived products.
+
+**[Sample inventory review](https://github.com/Bassamalsaqqa/arabi-pos/pull/2#pullrequestreview-6541864333).** Verify the [creation rules](API_CONTRACT.md#practice-companies) in Arabic and English. Only marked practice companies may use samples. For real companies, including unmarked trials and clean starts, verify the first branch and every added branch start with an empty catalog and zero stock. Keep all existing data and classifications.
+
+If an old Admin tab gets a sample rejection, refresh and review the setup. If the reply was lost, retry the saved request unchanged first. Check that a previously successful keyed request still returns the same company or branch without adding stock. Confirm practice exports use `practice-only-catalog.csv` and real exports use `catalog.csv` with the same columns.
+
+Three Chromium scenarios passed on both disposable MySQL and SQLite with app `c789239` and baseline tests `ada9379`. The [two exercises](PILOT_RUNBOOK.md#private-practice-shops) reconciled with zero variance. Extending only the market left the café and blank control unchanged. Platform invoice and payment event counts stayed at zero. After a shared-tablet switch, only the originating shop could recover its pending checkout.
+
+**First integrated run.** App `742a78d` with tests `174a75f` passed 11/11 Chromium cases on disposable MySQL 8.4.13 on the first attempt. [Arabic and English first use](../e2e/client-trials-first-use.spec.ts) covered emulated touch at 360×740, 768×1024 and 800×600, plus keyboard at 1366×768. [Shared-tablet recovery](../e2e/client-trials.spec.ts) kept queued cash and a late reply with the original shop. The market’s new company had no products, stock movements, receipts, held carts, drawer sessions, receivables, bills or platform invoices.
+
+**Revised run.** At `bc8f9b0`, all 11 Chromium cases passed on disposable MySQL on the first attempt with one worker and retries disabled. A stale quote required renewed approval. Correcting a reused password kept the agreed price. Retrying after lost replies recovered the original practice and real shops without duplicates. All 19 activity counts for the new real shop were zero.
+
+The script started counting when the product button became available, before moving focus to it, and stopped when the first receipt appeared. In both languages it recorded 4 taps on emulated touch or 59 keydowns on desktop. At 360×740 with 125% text and 250 ms added per API call, this took 1,183 ms in Arabic and 1,160 ms in English. Each timing covers one automated run including waits and assertions. Operator speed remains unmeasured.
+
+[Operator and hardware checks](UI_BILINGUAL_ACCEPTANCE.md) remain pending. Follow the [coordinated migration](HOSTINGER_DEPLOYMENT.md#coordinated-cutover) and [rollback limits](HOSTINGER_DEPLOYMENT.md#recovery) before enabling practice setup.
+
 ## Deployed 2026-12-29
 
 At 00:23:42 UTC Hostinger switched the POS frontend and menu to [v2026.12.28.2](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.28.2) (`a95a696`). **The live Laravel API remains at `0985e21`** with 57 migrations applied and none pending. The full ZIP carries the new revision marker. Its backend code matches the deployed API.
@@ -100,7 +118,7 @@ Exercise these cases on disposable data against the [posting rules](DOMAIN_WORKF
 
 - **Measured returns and transfers.** Check [the quantity cases](../src/test/measured-entry.test.tsx) on a disposable shop in both languages. For 2 kg at ₪20/kg, enter ١, check that both reviews show 1 kg, then verify a ₪20 refund and 1 kg restored. Repeat after a partial return changes the remaining unit. Confirm a refreshed balance preserves typed quantities and explicit unit choices. Check the unit against the remaining balance on supplier returns, transfer receipts and discrepancies.
 - **Recovery.** Confirm a pending payment review blocks drawer close even after PIN setup. Race two cash voids and verify one payout, one stock restoration and one review. Cancel an interrupted card reservation only after proving zero payout. Verify the original till cannot proceed.
-- **Branches.** Lose the creation reply, then edit the branch as owner. As the original administrator, reopen Branches in the same browser and retry the saved request. Verify the owner’s edits survive and neither the branch nor opening stock is duplicated.
+- **Branches.** Add a branch with samples to a practice company. Lose the creation reply, then edit the branch as owner. As the original administrator, reopen Branches in the same browser and retry the saved request. Verify the owner’s edits survive and opening stock appears only once.
 - **Access.** Extend after expiry and exclude the service gap from billing. Check a billing pause separately from a sales pause. A sales pause must stop sales and the menu while allowing settlement. Account unlock must preserve the pause. Reconfirm plan retirement if the affected shops change.
 - **Shop setup and payment review.** Run [the bilingual checks](../e2e/platform-setup-review.spec.ts) with the platform company, invoice and touch suites. Check that an unavailable trial or a free plan becoming paid requires an explicit plan choice. Deploy the admin session capability with the UI. Without it, plans are read-only. Verify a tenant-only operator can refresh setup after a billing administrator fixes the price. A visit to Manage plans keeps the draft in memory for the same administrator and clears the owner password. Compare the method, amount and date with each receipt, including a reapplied payment. Verify both sign-ins on the target tablet.
 - **Collections.** Check both sides of month-end in `Asia/Hebron`. Count a verified bank correction once on the original payment date and actual refunds on their own dates. Exclude undated payments.

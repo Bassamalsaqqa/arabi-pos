@@ -34,7 +34,8 @@ export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: Pl
   const sub = current.data;
   const plan = plans.find(p => p.id === sub?.planId);
   const confirmed = currentTerms(tenant, sub, plan);
-  const menu = plan?.active && plan.capabilities.onlineMenu;
+  const assigned = plans.find(p => p.code === tenant.plan);
+  const menu = assigned?.active && assigned.capabilities.onlineMenu && sub?.access.mode !== "restricted";
   const billable = invoiceAllowed(tenant, sub, plan);
   return <div className="platform-split">
     <section className="min-w-0 space-y-4 surface-panel p-4 sm:p-6">
@@ -44,6 +45,7 @@ export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: Pl
           {text(sub.access.mode)}
         </span>}
       </div>
+      {tenant.isPractice && <p className="text-sm">{text("practiceTerms")}</p>}
       {saved && <p role="status" className="text-sm font-medium text-primary">{text("termsSaved")}</p>}
       {!confirmed && <p className="text-sm font-medium">{text(sub ? "reviewTerms" : "noSubscription")}</p>}
       {sub && confirmed && !subscriptionPaused(sub) && !sub.billableFrom && !!sub.rate && ["active", "past_due"].includes(sub.status) &&
@@ -56,7 +58,7 @@ export function SubscriptionPanel({ tenant, plans }: { tenant: Tenant; plans: Pl
           <Pair label={text("validTo")}>{sub.access.mode === "review" && !sub.access.endsAt ? text("noConfirmedEnd") : time(sub.access.endsAt)}</Pair>
           <Pair label={text("billingStatus")}>{text(sub.billingStatus === "overdue" ? "late" : sub.billingStatus)}</Pair>
           {sub.graceDate && <Pair label={text("graceUntil")}>{time(sub.access.graceEndsAt)}</Pair>}
-          <Pair label={text("onlineMenu")}>{plan ? text(menu && sub.access.mode !== "restricted" ? "available" : "unavailable") : "—"}</Pair>
+          <Pair label={text("onlineMenu")}>{tenant.isPractice ? text("menuOff") : assigned ? text(menu ? "available" : "unavailable") : "—"}</Pair>
           {sub.manualNote && <Pair label={text("internalNote")}>{sub.manualNote}</Pair>}
         </dl>
         {sub.access.reason && (confirmed || sub.access.reason !== "legacy_terms") &&

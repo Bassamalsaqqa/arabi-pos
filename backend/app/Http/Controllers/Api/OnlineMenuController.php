@@ -31,7 +31,7 @@ class OnlineMenuController extends Controller
 
     private function configuration(Store $store): StoreOnlineMenu
     {
-        $menu = $store->onlineMenu ?? new StoreOnlineMenu([
+        $menu = ($store->tenant->is_practice ? null : $store->onlineMenu) ?? new StoreOnlineMenu([
             'slug' => '', 'enabled' => false, 'default_locale' => 'ar', 'timezone' => 'Asia/Hebron',
             'service_modes' => ['pickup'], 'schedule' => self::defaultSchedule(),
             'availability_override' => 'schedule',

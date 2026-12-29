@@ -14,6 +14,7 @@ import { storeDay } from "@/utils/storeTime";
 import { readMoney, toWesternDigits } from "@/utils/numbers";
 import { plansQuery, useAdminWrite } from "../queries";
 import { failedField, usePlatform } from "../usePlatform";
+import { PracticeBadge } from "./Practice";
 import { Field, Pair, SaveError } from "./Fields";
 
 function editPlan(plan: PlanDefinition) {
@@ -248,12 +249,12 @@ export function PlanEditor({ plan, affected, close, onDenied }: {
         </Link>
         {impact && retiringAssignedPlan && <RetirementCompanies companies={impact.companies} />}
         {!retiring && affected.slice(0, 4).map(c => <div className="flex flex-wrap justify-between gap-x-3" key={c.id}>
-          <bdi>{name(c)}</bdi><bdi className="text-muted-foreground" dir="ltr">{c.companyCode}</bdi>
+          <span><bdi>{name(c)}</bdi> {c.isPractice && <PracticeBadge />}</span><bdi className="text-muted-foreground" dir="ltr">{c.companyCode}</bdi>
         </div>)}
       </div>}
       {(!retiring || priceChanged) && <p className="text-sm text-muted-foreground">{text("planImpact")}</p>}
       {!retiring && plan.active && plan.capabilities.onlineMenu && !form.menu &&
-        <p className="text-sm font-medium text-destructive">{text("turnOffMenu")}</p>}
+        <p role="status" className="text-sm font-medium text-destructive">{text("turnOffPlanMenus")}</p>}
       {!form.active && <p className="text-sm">
         {text("planDisable")}{!!counts?.menu && <> {text("itemsRetained")}</>}
       </p>}

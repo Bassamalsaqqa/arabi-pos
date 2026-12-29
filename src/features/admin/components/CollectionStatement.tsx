@@ -109,6 +109,10 @@ export function CollectionStatement() {
   const month = new URLSearchParams({ view: "collections" });
   if (tenantId !== undefined) month.set("tenant", tenantId);
 
+  if (company?.isPractice) return <>
+    <Back to={back}>{text("invoices")}</Back>
+    <PageHeader title={name(company)} subtitle={text("practiceExcluded")} />
+  </>;
   return <>
     <Back to={back}>{text(tenantId ? "invoices" : "recent")}</Back>
     <PageHeader title={text("statement")} divider={false} subtitle={first && (company

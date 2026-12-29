@@ -19,6 +19,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -26,7 +27,7 @@ class TenantController extends Controller
 {
     public function index(): JsonResponse
     {
-        $tenants = Tenant::query()->withCount($this->counts())->latest()->get();
+        $tenants = Tenant::with('realTenant:id,practice_source_id')->withCount($this->counts())->latest()->get();
 
         return response()->json(['data' => $tenants->map($this->tenantData(...))->values()]);
     }
@@ -52,25 +53,40 @@ class TenantController extends Controller
     public function store(Request $request, CatalogPresetService $presets, PlatformBillingService $billing, PasswordPolicy $passwords): JsonResponse
     {
         $this->normalize($request);
+        $fromPractice = $request->has('practiceSourceId');
+        $practice = $request->input('isPractice') === true;
         try {
-            $action = PlatformAction::record($request, 'tenant.created', 'tenant', function () use ($request, $presets, $billing, $passwords) {
+            $action = PlatformAction::record($request, 'tenant.created', 'tenant', function () use ($request, $presets, $billing, $passwords, $fromPractice, $practice) {
                 $passwords->lockForUpdate();
+                $terms = $fromPractice ? 'required' : 'sometimes';
+                $price = $fromPractice ? 'required' : 'required_if:status,active';
                 $data = $request->validate([
+                    'isPractice' => ['sometimes', 'boolean:strict'],
+                    'practiceSourceId' => ['sometimes', 'required', 'ulid'],
+                    'practiceReviewed' => $fromPractice ? ['required', 'boolean:strict', 'accepted'] : ['missing'],
+                    'realTenantId' => ['missing'],
                     'name' => ['required', 'string', 'max:160'], 'nameAr' => ['nullable', 'string', 'max:160'],
                     'companyCode' => ['required', 'alpha_dash:ascii', 'max:80', 'unique:tenants,company_code'],
                     'ownerName' => ['required', 'string', 'max:120'], 'ownerUsername' => ['required', 'string', 'max:80'],
                     'ownerEmail' => ['required', 'email', 'max:190', 'unique:tenants,owner_email'],
                     'ownerPassword' => ['required', 'string', $passwords->rule(), 'max:255'],
-                    'plan' => ['sometimes', Rule::in(['trial', 'basic', 'pro'])],
-                    'status' => ['sometimes', Rule::in(['trial', 'active'])],
-                    'billingInterval' => ['required_if:status,active', Rule::in(['monthly', 'yearly'])],
-                    'rate' => ['required_if:status,active', 'numeric', Money::AMOUNT, 'min:0'],
-                    'planRevision' => ['sometimes', 'integer', 'min:1'],
-                    'expectedTrialDurationDays' => ['sometimes', 'integer', 'min:1', 'max:90'],
+                    'plan' => [$terms, Rule::in(['trial', 'basic', 'pro'])],
+                    'status' => [$terms, Rule::in(['trial', 'active'])],
+                    'billingInterval' => [$price, Rule::in(['monthly', 'yearly'])],
+                    'rate' => [$price, 'numeric', Money::AMOUNT, 'min:0'],
+                    'planRevision' => [$terms, 'integer', 'min:1'],
+                    'expectedTrialDurationDays' => [$fromPractice ? 'required_if:status,trial' : 'sometimes', 'integer', 'min:1', 'max:90'],
                     'billingStatus' => ['missing'], 'currency' => ['sometimes', 'in:ILS'],
                     'city' => ['nullable', 'string', 'max:80'],
                     ...$this->branchRules('branchName'),
                 ]);
+                if ($fromPractice && $practice) {
+                    throw ValidationException::withMessages(['isPractice' => ['Start a real company from this practice shop.']]);
+                }
+                if ($practice && ($data['preset'] ?? 'blank') === 'blank') {
+                    throw ValidationException::withMessages(['preset' => ['Choose samples for the practice shop.']]);
+                }
+                $this->requirePracticeForSamples($data, $practice);
                 if (($data['status'] ?? 'trial') === 'trial' && isset($data['expectedTrialDurationDays'])
                     && (int) $data['expectedTrialDurationDays'] !== $billing::trialDurationDays()) {
                     throw ValidationException::withMessages(['expectedTrialDurationDays' => ['Trial length changed. Review the new terms.']]);
@@ -78,7 +94,9 @@ class TenantController extends Controller
                 // Retirement locks the plan before scanning tenants. The insert itself locks a tenant.
                 $planCode = $data['plan'] ?? 'trial';
                 PlatformPlan::where('code', $planCode)->lockForUpdate()->first(['id']);
+                $source = $fromPractice ? $this->lockPracticeSource($data) : null;
                 $tenant = Tenant::create([
+                    'is_practice' => $practice, 'practice_source_id' => $source?->id,
                     'company_code' => $data['companyCode'], 'name' => $data['name'], 'name_ar' => $data['nameAr'] ?? null,
                     'owner_name' => $data['ownerName'], 'owner_email' => $data['ownerEmail'],
                     'city' => $data['city'] ?? null, 'plan' => $planCode, 'status' => $data['status'] ?? 'trial',
@@ -92,8 +110,11 @@ class TenantController extends Controller
 
                 return ['target' => $tenant->id, 'tenant' => $tenant->id,
                     'after' => $data + ['storeId' => $store->id, 'ownerId' => $owner->id]];
-            });
+            }, requireKey: $practice || $fromPractice);
         } catch (UniqueConstraintViolationException) {
+            if ($fromPractice && Tenant::withTrashed()->where('practice_source_id', $request->input('practiceSourceId'))->exists()) {
+                throw ValidationException::withMessages(['practiceSourceId' => ['A real shop already exists for this practice shop.']]);
+            }
             $key = Tenant::withTrashed()->where('company_code', $request->input('companyCode'))->exists() ? 'companyCode' : 'ownerEmail';
             throw ValidationException::withMessages([$key => ['This company code or owner email is already in use.']]);
         }
@@ -106,12 +127,30 @@ class TenantController extends Controller
         ]], 201);
     }
 
+    private function lockPracticeSource(array $data): Tenant
+    {
+        $source = Tenant::whereKey($data['practiceSourceId'])->where('is_practice', true)->lockForUpdate()->first();
+        if (! $source || $source->realTenant()->lockForUpdate()->first(['id'])) {
+            throw ValidationException::withMessages(['practiceSourceId' => ['Choose a practice shop without an existing real shop.']]);
+        }
+
+        // Compare current credentials under the same locks as an owner reset. Never copy a hash.
+        $owners = $source->users()->whereHas('stores', fn ($stores) => $stores
+            ->where('stores.tenant_id', $source->id)->where('store_user.role', 'owner'))->lockForUpdate()->get();
+        if (Hash::isHashed($data['ownerPassword']) || $owners->contains(fn (User $owner) => Hash::check($data['ownerPassword'], $owner->password))) {
+            throw ValidationException::withMessages(['ownerPassword' => ['Choose a new password for the real shop.']]);
+        }
+
+        return $source;
+    }
+
     public function update(Request $request, string $tenantId): JsonResponse
     {
         $this->normalize($request);
         PlatformAction::record($request, 'tenant.updated', 'tenant', function () use ($request, $tenantId) {
             $tenant = Tenant::whereKey($tenantId)->lockForUpdate()->firstOrFail();
             $data = $request->validate([
+                'isPractice' => ['missing'], 'practiceSourceId' => ['missing'], 'realTenantId' => ['missing'],
                 'name' => ['sometimes', 'required', 'string', 'max:160'], 'nameAr' => ['sometimes', 'nullable', 'string', 'max:160'],
                 'ownerName' => ['sometimes', 'required', 'string', 'max:120'],
                 'ownerEmail' => ['sometimes', 'required', 'email', 'max:190', Rule::unique('tenants', 'owner_email')->ignore($tenant)],
@@ -186,6 +225,7 @@ class TenantController extends Controller
         $action = PlatformAction::record($request, 'branch.created', 'store', function () use ($request, $tenantId, $presets) {
             $tenant = Tenant::whereKey($tenantId)->lockForUpdate()->firstOrFail();
             $data = $request->validate($this->branchRules('name'));
+            $this->requirePracticeForSamples($data, $tenant->is_practice);
             $owners = $tenant->users()->where('active', true)->whereHas('stores', fn ($query) => $query
                 ->where('stores.tenant_id', $tenantId)->where('store_user.role', 'owner'))->lockForUpdate()->get();
             $owner = $owners->firstWhere('email', $tenant->owner_email) ?? ($owners->count() === 1 ? $owners->first() : null);
@@ -212,6 +252,13 @@ class TenantController extends Controller
             if (is_string($request->input($key))) {
                 $request->merge([$key => mb_strtolower(trim($request->input($key)))]);
             }
+        }
+    }
+
+    private function requirePracticeForSamples(array $data, bool $practice): void
+    {
+        if (! $practice && ($data['preset'] ?? 'blank') !== 'blank') {
+            throw ValidationException::withMessages(['preset' => ['Samples are for practice shops only. Refresh and review your choices.']]);
         }
     }
 
@@ -247,6 +294,7 @@ class TenantController extends Controller
         ];
 
         return $contact + [
+            'isPractice' => $tenant->is_practice, 'realTenantId' => $tenant->is_practice ? $tenant->realTenant?->id : null,
             'revision' => hash('sha256', json_encode($contact, JSON_THROW_ON_ERROR)),
             'createdAt' => $tenant->created_at?->toIso8601String(),
             'storesCount' => $tenant->stores_count, 'usersCount' => $tenant->users_count,

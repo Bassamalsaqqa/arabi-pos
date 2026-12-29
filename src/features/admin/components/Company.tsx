@@ -11,7 +11,7 @@ import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import type { PlanDefinition, Tenant } from "@/types";
 import type { BranchInput, CompanyDetails } from "@/types/platform";
-import { plansQuery, useAdminWrite } from "../queries";
+import { companyQuery, plansQuery, useAdminWrite } from "../queries";
 import { failedField, usePlatform } from "../usePlatform";
 import { Activity } from "./Activity";
 import { BranchFields } from "./BranchFields";
@@ -19,6 +19,7 @@ import { Access } from "./CompanyAccess";
 import { Back, Field, SaveError } from "./Fields";
 import { SubscriptionPanel } from "./SubscriptionPanel";
 import { InvoiceList } from "./InvoiceList";
+import { PracticeAction, PracticeBadge } from "./Practice";
 import { Usage } from "./Usage";
 
 const tabs = ["subscription", "branches", "access", "invoices", "activity"] as const;
@@ -27,9 +28,7 @@ export function Company({ id }: { id: string }) {
   const [selected] = useRecordParam("tab");
   const tab = tabs.find(key => key === selected) ?? "subscription";
   const { text, name } = usePlatform();
-  const current = useQuery({
-    queryKey: ["admin", "company", id], queryFn: () => api.admin.company(id), staleTime: 0, retry: false,
-  });
+  const current = useQuery(companyQuery(id));
   const plans = useQuery(plansQuery);
   const [edit, setEdit] = useState<Tenant>();
   const [contactKey, setContactKey] = useState(0);
@@ -39,11 +38,15 @@ export function Company({ id }: { id: string }) {
   const plan = plans.data?.find(p => p.code === tenant.plan);
   return <>
     <Back />
-    <PageHeader title={name(tenant)} divider={false} actions={!edit && <Button variant="outline"
-      data-testid="edit-contact" onClick={() => { setSaved(false); setEdit(tenant); }}><Pencil />{text("contact")}</Button>} />
+    <PageHeader title={name(tenant)} divider={false} actions={!edit && <>
+      <PracticeAction tenant={tenant} />
+      <Button variant="outline"
+      data-testid="edit-contact" onClick={() => { setSaved(false); setEdit(tenant); }}><Pencil />{text("contact")}</Button>
+    </>} />
     {current.isError && <QueryState query={current} />}
     <div className="space-y-4" data-testid="company-info">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+        {tenant.isPractice && <PracticeBadge />}
         <strong dir="ltr">{tenant.companyCode}</strong>
         <span className={tenant.status === "suspended" ? "font-semibold text-destructive" : "font-semibold"}>{text(tenant.status)}</span>
         <span>{text("plan")} · {name(plan)}</span>
@@ -67,7 +70,7 @@ export function Company({ id }: { id: string }) {
     </nav>
     {plans.isError && <QueryState query={plans} />}
     {tab === "access" && <Access data={current.data} reload={() => void current.refetch()} />}
-    {tab === "branches" && <Branches data={current.data} plan={plan} />}
+    {tab === "branches" && <Branches data={current.data} plan={plan} reload={current.refetch} />}
     {tab === "subscription" && plans.data && <SubscriptionPanel tenant={tenant} plans={plans.data} />}
     {tab === "invoices" && <InvoiceList companies={[tenant]} tenant={tenant} />}
     {tab === "activity" && <Activity companies={[tenant]} tenant={tenant} />}
@@ -103,18 +106,25 @@ function Contact({ tenant, reload, close }: { tenant: Tenant; reload: () => void
   </form>;
 }
 
-function Branches({ data: { stores, tenant, users }, plan }: { data: CompanyDetails; plan?: PlanDefinition }) {
+function Branches({ data: { stores, tenant, users }, plan, reload }: {
+  data: CompanyDetails; plan?: PlanDefinition; reload: () => Promise<unknown>;
+}) {
   const { text, t, name } = usePlatform();
   const pending = api.admin.pendingTenantStore(tenant.id);
   const blocked = pending === "unavailable";
   const saved = blocked ? null : pending;
   const [add, setAdd] = useState(false);
   const [draft, setDraft] = useState<BranchInput>({ name: "" });
-  const branch = saved?.body ?? draft;
+  const practice = tenant.isPractice === true;
+  // Only a retry may carry a historical sample request for an unmarked shop.
+  const branch: BranchInput = saved?.body ?? (practice ? draft : { ...draft, preset: "blank" });
   const save = useAdminWrite(() => api.admin.createTenantStore(tenant.id, branch, saved?.key), () => {
     setAdd(false);
     setDraft({ name: "" });
   }, "stored");
+  const presetRejected = !saved && failedField(save.error) === "preset";
+  const valid = (input: BranchInput) => !!input.name.trim() && (!presetRejected || (input.preset ?? "blank") === "blank");
+  const canSave = !save.isPending && valid(branch);
   return <div className="platform-split">
     <section className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -124,7 +134,7 @@ function Branches({ data: { stores, tenant, users }, plan }: { data: CompanyDeta
       {blocked && <p role="alert" className="text-sm text-destructive">{text("branchStorage")}</p>}
       {!blocked && (add || saved) && <form className="space-y-4 surface-panel p-4 sm:p-6" onSubmit={e => {
         e.preventDefault();
-        if (branch.name.trim() && !save.isPending) {
+        if (canSave) {
           setAdd(true);
           setDraft(branch);
           save.mutate();
@@ -134,13 +144,20 @@ function Branches({ data: { stores, tenant, users }, plan }: { data: CompanyDeta
           ? <p role="alert" className="text-sm font-medium">{text("recoverBranch")}</p>
           : <p className="text-sm">{text("branchHint")}</p>}
         <fieldset disabled={save.isPending || !!saved} className="grid min-w-0 gap-4 sm:grid-cols-2">
-          <BranchFields value={branch} update={setDraft} />
+          <BranchFields value={branch} allowSamples={practice} update={next => {
+            setDraft(next);
+            if (presetRejected && valid(next)) save.reset();
+          }} />
         </fieldset>
         {!saved && (save.error instanceof ApiError && save.error.code === "BRANCH_STORAGE"
           ? <p role="alert" className="text-sm text-destructive">{text("branchStorage")}</p>
-          : <SaveError error={save.error} />)}
+          : <SaveError error={save.error} reload={presetRejected ? () => {
+            setDraft({ ...branch, preset: "blank" });
+            save.reset();
+            void reload();
+          } : undefined} />)}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={!branch.name.trim() || save.isPending}>{saved ? t("common.retry") : text("saveBranch")}</Button>
+          <Button type="submit" disabled={!canSave}>{saved ? t("common.retry") : text("saveBranch")}</Button>
           {!saved && <Button type="button" disabled={save.isPending} variant="outline" onClick={() => {
             setDraft({ name: "" });
             setAdd(false);

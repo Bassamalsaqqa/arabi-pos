@@ -4,7 +4,7 @@ import { currentTerms, estimated, needsInvoiceReview } from "@/utils/billing";
 import { storeDay } from "@/utils/storeTime";
 import { auditLogs, planDefinitions, tenants } from "./mockData";
 import { collections, netCollected } from "./platformCollections";
-import { mockInvoices } from "./platformInvoices";
+import { mockInvoices, summaryInvoices } from "./platformInvoices";
 import { mockTerms } from "./platformTerms";
 import { ok } from "./_utils";
 
@@ -32,7 +32,8 @@ export async function mockOverview(): Promise<PlatformOverview> {
   const today = storeDay();
   const periodStart = today.slice(0, 8) + "01";
   const month = (day: string) => day >= periodStart && day <= today;
-  const [invoices, subscriptions] = await Promise.all([mockInvoices.listInvoices(), mockTerms.listSubscriptions()]);
+  const [records, subscriptions] = await Promise.all([mockInvoices.listInvoices(), mockTerms.listSubscriptions()]);
+  const invoices = summaryInvoices(records);
   const issued = invoices.filter(row => row.currency === "ILS" && !["void", "draft"].includes(row.status) && month(row.issueDate));
   const overdue = invoices.filter(row => row.currency === "ILS" && row.status === "overdue");
   const sum = (rows: PlatformInvoice[]) => rows.reduce((acc, row) => acc + Math.round(row.amount * 100), 0) / 100;
@@ -50,14 +51,14 @@ export async function mockOverview(): Promise<PlatformOverview> {
     if (exceptions.some(i => i.tenantId === tenant.id)) reasons.add("invoice_review");
     if (!currentTerms(tenant, sub, plan)) {
       reasons.add(sub ? "legacy_terms" : "missing_subscription");
-      unconfirmedSubscriptions++;
+      if (!tenant.isPractice) unconfirmedSubscriptions++;
     } else if (!plan?.active) reasons.add("retired_plan");
     if (sub && estimated(tenant, sub, plan)) {
       activeSubscriptions++;
       if (sub.billingInterval === "yearly") annual += Math.round(sub.rate! * 100);
       else monthly += Math.round(sub.rate! * 100);
     }
-    if (reasons.size) attention.push({ tenantId: tenant.id, name: tenant.name, nameAr: tenant.nameAr,
+    if (reasons.size) attention.push({ tenantId: tenant.id, isPractice: tenant.isPractice ?? false, name: tenant.name, nameAr: tenant.nameAr,
       companyCode: tenant.companyCode ?? "", reasons: [...reasons], access: sub?.access.mode ?? "review",
       deadline: sub?.access.mode === "grace" ? sub.graceDate : sub?.access.endsAt ? sub.periodEnd : null, oldestDue: due[0]?.dueDate, overdue: sum(due) });
   }

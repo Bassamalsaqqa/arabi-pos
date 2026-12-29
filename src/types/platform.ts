@@ -6,6 +6,7 @@ export interface PlatformPolicy { minimumPasswordLength: number; trialDurationDa
 export type FollowUpReason = NonNullable<SubscriptionAccess["reason"]> | "overdue" | "invoice_review" | "retired_plan";
 export interface FollowUp {
   tenantId: string;
+  isPractice?: boolean;
   companyCode: string;
   name: string;
   nameAr?: string | null;
@@ -46,6 +47,11 @@ export interface BranchInput {
   preset?: StarterPreset;
 }
 export interface CompanyInput extends BranchInput {
+  isPractice?: boolean;
+  /** A clean start creates a separate blank company with freshly confirmed terms. */
+  practiceSourceId?: string;
+  /** Required on clean start to confirm the practice shop contains no real transactions. */
+  practiceReviewed?: boolean;
   companyCode: string;
   ownerName: string;
   ownerEmail: string;
@@ -178,7 +184,7 @@ export interface CollectionRow extends Pick<InvoiceEvent, "id" | "date" | "recor
 }
 
 export interface CollectionPage {
-  company: { id: string; name: string; nameAr?: string | null; companyCode?: string | null } | null;
+  company: { id: string; name: string; nameAr?: string | null; companyCode?: string | null; isPractice?: boolean } | null;
   asOf: string;
   from: string;
   to: string;

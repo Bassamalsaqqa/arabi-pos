@@ -12,6 +12,7 @@ import { invoiceQuery } from "../queries";
 import { usePlatform } from "../usePlatform";
 import { Back, Pair } from "./Fields";
 import { InvoiceEntry, type Entry } from "./InvoiceEntry";
+import { PracticeBadge } from "./Practice";
 import { InvoiceAction, InvoiceStatus } from "./InvoiceList";
 
 const events = {
@@ -83,7 +84,8 @@ export function InvoiceDetails({ row, tenant, fromCompany, reload, refreshing, e
   return <div data-testid="bill-details">
     {view === "collections" ? <Back to={"?" + origin}>{text("statement")}</Back>
       : <Back to={tenant && fromCompany ? companyBack : "/admin/invoices"}>{tenant && fromCompany ? name(tenant) : text("invoices")}</Back>}
-    <PageHeader title={row.invoiceNumber} actions={!entry && <span ref={status} tabIndex={-1} className="outline-none">
+    <PageHeader title={row.invoiceNumber} subtitle={(row.isPractice || tenant?.isPractice) &&
+      <><PracticeBadge /> {text("practiceExcluded")}</>} actions={!entry && <span ref={status} tabIndex={-1} className="outline-none">
       <InvoiceStatus row={row} />
     </span>} divider={false} />
     {error && <QueryState query={{ isError: true, refetch: reload }} />}

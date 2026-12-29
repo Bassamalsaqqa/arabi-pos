@@ -344,6 +344,8 @@ class CashControlApiTest extends TestCase
         $line = $sale['items'][0]['id'];
         OrderItem::whereKey($line)->update(['stock_tracked' => null, 'unit' => null]);
         $product->delete();
+        $this->getJson('/api/v1/orders/'.$sale['id'])->assertOk()->assertJsonStructure(['data' => ['items' => [['stockTracked']]]])
+            ->assertJsonPath('data.items.0.stockTracked', null);
         $body = [
             'originalOrderId' => $sale['id'], 'cashSessionId' => $session['id'],
             'lines' => [['orderItemId' => $line, 'quantity' => .125, 'disposition' => 'restock']],

@@ -36,7 +36,7 @@ final class PlanRetirement
         if ($lock) {
             $assigned->lockForUpdate();
         }
-        $shops = $assigned->get(['id', 'company_code', 'name', 'name_ar', 'status', 'plan', 'billing_managed']);
+        $shops = $assigned->get(['id', 'company_code', 'name', 'name_ar', 'status', 'plan', 'billing_managed', 'is_practice']);
         $now = CarbonImmutable::now();
         $companies = $access = [];
         foreach ($shops as $shop) {
@@ -53,7 +53,7 @@ final class PlanRetirement
             };
             $companies[] = [
                 'id' => $shop->id, 'companyCode' => $shop->company_code, 'name' => $shop->name, 'nameAr' => $shop->name_ar,
-                'menuStops' => $plan->active && ($plan->capabilities['onlineMenu'] ?? false)
+                'menuStops' => ! $shop->is_practice && $plan->active && ($plan->capabilities['onlineMenu'] ?? false)
                     && in_array($shop->status, ['active', 'trial'], true) && ! $restricted,
                 'sales' => $sales, 'deadline' => $sales === 'deadline' ? $sub->current_period_ends_at->toISOString() : null,
             ];

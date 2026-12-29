@@ -113,7 +113,7 @@ class PosPayload
                 'sku' => $item->sku_snapshot, 'barcode' => $item->barcode_snapshot,
                 'unitPrice' => $item->unit_price, 'quantity' => $item->quantity,
                 'discountShare' => $item->discount_share, 'lineTotal' => $item->line_total, 'refundOfOrderItemId' => $item->refund_of_order_item_id,
-                'returnDisposition' => $item->return_disposition,
+                'returnDisposition' => $item->return_disposition, 'stockTracked' => $item->stock_tracked,
                 'lineDiscount' => $item->line_discount,
                 'orderDiscountShare' => $item->order_discount_share,
                 'discount' => self::discount($item),
