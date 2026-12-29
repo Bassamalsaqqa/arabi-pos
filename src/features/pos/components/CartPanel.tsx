@@ -195,13 +195,13 @@ export function CartPanel({ compactPayment, storeReady, cart, productsById, cash
 
   const hold = (
     <button type="button" className="pos-action-secondary" disabled={!canHold} onClick={onHold}>
-          <CirclePause />{compactPayment ? <span className="sr-only">{t("pos.holdCart")}</span> : t("pos.holdCart")}
-        </button>
+      <CirclePause />{compactPayment ? <span className="sr-only">{t("pos.holdCart")}</span> : t("pos.holdCart")}
+    </button>
   );
   const clear = (
     <button type="button" className="pos-action-secondary" title={clearLabel} disabled={!canClear} onClick={() => setDialog("clear")}>
-            <Trash2 /><span className={!compactPayment && (cart.heldLabel || claimEnded) ? undefined : "sr-only"}>{clearLabel}</span>
-          </button>
+      <Trash2 /><span className={!compactPayment && (cart.heldLabel || claimEnded) ? undefined : "sr-only"}>{clearLabel}</span>
+    </button>
   );
   const otherMethods = (
     <button type="button" className="pos-action-secondary" disabled={methodsDisabled}

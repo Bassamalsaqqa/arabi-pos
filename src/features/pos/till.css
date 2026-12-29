@@ -152,8 +152,8 @@
 .till-amounts > div {
   flex: 1 1 8rem;
   display: flex;
-  flex-direction: column; align-items: start;
-
+  flex-direction: column;
+  align-items: start;
   justify-content: space-between;
   column-gap: 6px;
   min-width: 0;
@@ -340,4 +340,7 @@
   .till-cash #cash-received { height: 44px; }
   .till-actions.compact-actions button { font-size: min(1rem, 17px); }
   .till-notes .cash-chip { padding-inline: 1px; line-height: 1.1; }
+}
+@container ticket (width >= 40rem) {
+  .till-tools { flex-basis: auto; }
 }

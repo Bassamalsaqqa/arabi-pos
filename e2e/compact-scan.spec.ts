@@ -46,7 +46,8 @@ for (const locale of ["ar", "en"] as const) {
       expect(content.right).toBeLessThanOrEqual(right.left);
       expect(content.right - content.left).toBeGreaterThanOrEqual(120);
       const buttons = page.locator(".till-search button");
-      await expect(buttons).toHaveCount(5);
+      // Scan, clear, favorites, recent, grid and list stay independently reachable.
+      await expect(buttons).toHaveCount(6);
       for (const button of await buttons.all()) {
         await expect(button).toBeInViewport({ ratio: 1 });
         expect(await button.evaluate(el => {
