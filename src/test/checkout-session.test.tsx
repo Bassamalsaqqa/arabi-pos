@@ -6,7 +6,7 @@ import { usePosCheckout } from "@/features/pos/hooks/usePosCheckout";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { toast } from "sonner";
 import { authTokens } from "@/services/authTokens";
-import { acceptedKey, completionKey, draftKey, pendingCheckout, pendingKey, reviewKey, saveDraft, startCheckout, ticketScope, type TicketDraft } from "@/services/ticketStorage";
+import { acceptedKey, completionKey, draftKey, loadDraft, pendingCheckout, pendingKey, reviewKey, saveDraft, startCheckout, ticketScope, type TicketDraft } from "@/services/ticketStorage";
 
 const requireSessionCheck = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { info: vi.fn(), error: vi.fn() } }));
@@ -83,6 +83,23 @@ it.each([
   expect(journal()).toEqual(saved);
   expect(completed).not.toHaveBeenCalled();
 });
+
+it.each(["delta", "items.0.expectedPrice", "items.0.scannedCodes", "payments"])(
+  "keeps the tender and only toasts failures outside ticket review (%s)", async field => {
+    request.mockResolvedValueOnce(Response.json({
+      error: { code: "validation_failed", fields: { [field]: ["Check"] } },
+    }, { status: 422 }));
+    const till = openTill();
+    act(() => till.result.current.submit(draft));
+    await waitFor(() => expect(till.result.current.busy).toBe(false));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(till.result.current.pending).toBeNull();
+    expect(completed).not.toHaveBeenCalled();
+    expect(loadDraft(scope)).toMatchObject({ cashText: "10" });
+    if (field === "payments") expect(toast.error).toHaveBeenCalledWith("pos.checkPayment");
+    else expect(toast.error).not.toHaveBeenCalled();
+  },
+);
 
 it.each(["success", "rejection"])("leaves a late %s for the original cashier to recover with the same key", async outcome => {
   let reply!: (response: Response) => void;

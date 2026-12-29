@@ -41,16 +41,22 @@ export function PreviewRows({ preview, categories }: { preview: CatalogImportPre
   const [limit, setLimit] = useState(50);
   const rows = onlyErrors ? preview.rows.filter(row => row.errors.length) : preview.rows;
   return <>
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2 rounded-xl bg-muted/60 p-3 font-medium tabular-nums">
-      <span>{t("products.import.create")} <b>{preview.summary.create}</b></span>
-      <span>{t("products.import.update")} <b>{preview.summary.update}</b></span>
-      <span className={preview.summary.invalid ? "text-destructive" : ""}>{t("products.import.invalidRows")} <b>{preview.summary.invalid}</b></span>
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2 font-medium tabular-nums">
+      <div className="rounded-xl bg-[hsl(var(--success-soft))] px-3 py-2 text-[hsl(var(--success))]">
+        <span className="text-sm">{t("products.import.create")}</span> <b className="ms-1 text-lg">{preview.summary.create}</b>
+      </div>
+      <div className="rounded-xl bg-primary-soft px-3 py-2 text-primary">
+        <span className="text-sm">{t("products.import.update")}</span> <b className="ms-1 text-lg">{preview.summary.update}</b>
+      </div>
+      <div className={`rounded-xl px-3 py-2 ${preview.summary.invalid ? "bg-[hsl(var(--destructive-soft))] text-destructive" : "bg-muted/60 text-muted-foreground"}`}>
+        <span className="text-sm">{t("products.import.invalidRows")}</span> <b className="ms-1 text-lg">{preview.summary.invalid}</b>
+      </div>
     </div>
-    {!!preview.summary.invalid && <label className="flex min-h-11 items-center gap-2">
-      <input type="checkbox" className="size-5" checked={onlyErrors} onChange={e => setOnlyErrors(e.target.checked)} />
+    {!!preview.summary.invalid && <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl bg-muted/40 px-3 font-medium">
+      <input type="checkbox" className="size-5 accent-primary" checked={onlyErrors} onChange={e => setOnlyErrors(e.target.checked)} />
       {ar ? "عرض الصفوف التي تحتاج تصحيحاً فقط" : "Show only rows needing correction"}
     </label>}
-    <ol className="divide-y">
+    <ol className="divide-y rounded-2xl bg-muted/35 px-3">
       {rows.slice(0, limit).map(({ data, previous, errors, action, row }) => {
         const category = categories.find(c => c.id === data.categoryId);
         return <li key={row} className="space-y-1 py-3 text-sm [overflow-wrap:anywhere]">

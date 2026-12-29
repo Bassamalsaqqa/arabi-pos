@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
 export type ColorMode = "light" | "dark" | "system";
 export type ResolvedColorMode = "light" | "dark";
@@ -50,7 +50,7 @@ export function ColorModeProvider({ children }: { children: ReactNode }) {
   });
   const [resolved, setResolved] = useState<ResolvedColorMode>(() => resolve(mode));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const next = resolve(mode);
     setResolved(next);
     apply(next);

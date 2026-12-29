@@ -195,7 +195,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     return <Dialog open onOpenChange={open => !open && close()}>
       <DialogContent>
         <DialogHeader className="pe-6">
-          <DialogTitle>{t("orders.void")} · <bdi>{order?.receiptNumber}</bdi></DialogTitle>
+          <DialogTitle>{t("orders.void")} · <bdi dir="ltr">{order?.receiptNumber}</bdi></DialogTitle>
           <DialogDescription role="alert" className="text-base font-semibold text-warning">{t("tender.voidedElsewhere")}</DialogDescription>
         </DialogHeader>
         <p>{t("tender.voidReview")}</p>
@@ -208,12 +208,15 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     return <Dialog open onOpenChange={open => !open && close()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t(unconfirmedPost.action === "pos.refund" ? "orders.return.mode.refund" : "orders.void")} · <bdi>{order.receiptNumber}</bdi></DialogTitle>
-          <DialogDescription>{error}</DialogDescription>
+          <DialogTitle>{t(unconfirmedPost.action === "pos.refund" ? "orders.return.mode.refund" : "orders.void")} · <bdi dir="ltr">{order.receiptNumber}</bdi></DialogTitle>
+          <DialogDescription role="alert" className="text-base font-medium">{error}</DialogDescription>
         </DialogHeader>
-        <bdi className="num font-bold">{money(amount)}</bdi>
+        <div className="space-y-1 rounded-2xl bg-[hsl(var(--arabi-honey))] p-4 text-center font-bold text-[hsl(var(--arabi-warn))] [overflow-wrap:anywhere]">
+          {t(unconfirmedPost.action === "pos.refund" ? "orders.refundDialog.refundTotal" : "history.amount")}
+          <bdi dir="ltr" className="num block text-3xl">{money(amount)}</bdi>
+        </div>
         {!(unconfirmedPost.proof?.terminalConfirmed || unconfirmedPost.input.terminalConfirmed) && <p>{t("tender.waitForReview")}</p>}
-        {(unconfirmedPost.proof?.terminalConfirmed || unconfirmedPost.input.terminalConfirmed) && <p>{t("approval.verified")} <bdi>{unconfirmedPost.input.terminalReference}</bdi></p>}
+        {(unconfirmedPost.proof?.terminalConfirmed || unconfirmedPost.input.terminalConfirmed) && <p>{t("approval.verified")} <bdi dir="ltr">{unconfirmedPost.input.terminalReference}</bdi></p>}
         <Button disabled={submit.isPending} onClick={retry}>{t(submit.isPending ? "common.loading" : "common.retry")}</Button>
       </DialogContent>
     </Dialog>;
@@ -251,11 +254,11 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       : <Dialog open onOpenChange={open => !open && close()}>
         <DialogContent className="gap-3">
           <DialogHeader className="pe-8">
-            <DialogTitle>{t("orders.void.title")} · <bdi>{order.receiptNumber}</bdi></DialogTitle>
+            <DialogTitle>{t("orders.void.title")} · <bdi dir="ltr">{order.receiptNumber}</bdi></DialogTitle>
             <DialogDescription>{t("history.voidConfirm")}</DialogDescription>
           </DialogHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
-            {t("history.amount")} <bdi className="num text-xl">{money(order.total)}</bdi>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[hsl(var(--arabi-rose))] p-4 font-bold text-[hsl(var(--arabi-red))]">
+            {t("history.amount")} <bdi dir="ltr" className="num text-3xl">{money(order.total)}</bdi>
           </div>
           <dl className="divide-y border-y [overflow-wrap:anywhere]">
             {order.customerLabel && <div className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -264,14 +267,14 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
             </div>}
             {order.payments.map(part => <div key={part.id} className="flex flex-wrap items-start justify-between gap-x-2 py-2">
               <dt className="min-w-0">{t(`receipt.method.${part.method}`)}
-                {part.terminalReference && <bdi className="block break-words text-muted-foreground">{part.terminalReference}</bdi>}
+                {part.terminalReference && <bdi dir="ltr" className="block break-words text-muted-foreground">{part.terminalReference}</bdi>}
               </dt>
-              <dd className="num ms-auto font-semibold"><bdi>{money(part.amount)}</bdi></dd>
+              <dd className="num ms-auto font-semibold"><bdi dir="ltr">{money(part.amount)}</bdi></dd>
             </div>)}
           </dl>
           <label className="space-y-2 text-sm font-medium">
             <span>{t("orders.void.reason")}</span>
-            <Textarea rows={2} value={reason} maxLength={500} disabled={busy} onChange={event => setReason(event.target.value)} />
+            <Textarea dir="auto" required rows={2} value={reason} maxLength={500} disabled={busy} onChange={event => setReason(event.target.value)} />
           </label>
           {!!error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>

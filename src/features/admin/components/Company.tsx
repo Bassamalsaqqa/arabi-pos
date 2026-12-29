@@ -44,7 +44,7 @@ export function Company({ id }: { id: string }) {
       data-testid="edit-contact" onClick={() => { setSaved(false); setEdit(tenant); }}><Pencil />{text("contact")}</Button>
     </>} />
     {current.isError && <QueryState query={current} />}
-    <div className="space-y-4" data-testid="company-info">
+    <div className="surface-panel space-y-4 p-4 sm:p-6" data-testid="company-info">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
         {tenant.isPractice && <PracticeBadge />}
         <strong dir="ltr">{tenant.companyCode}</strong>
@@ -63,8 +63,8 @@ export function Company({ id }: { id: string }) {
     </div>
     <nav aria-label={text("companyRecord")} className="my-4 flex flex-wrap gap-2 sm:my-6">
       {tabs.map(key => <Link key={key} to={`?tenant=${id}&tab=${key}`} aria-current={key === tab ? "page" : undefined}
-        className={cn("flex min-h-11 items-center rounded-lg px-3 text-sm",
-          key === tab ? "bg-[hsl(var(--primary-soft))] font-semibold text-[hsl(var(--primary-text))]" : "hover:bg-muted")}>
+        className={cn("flex min-h-11 items-center rounded-xl px-4 font-semibold",
+          key === tab ? "bg-[hsl(var(--primary-soft))] font-semibold text-[hsl(var(--primary-text))]" : "bg-card hover:bg-muted")}>
         {text(key)}
       </Link>)}
     </nav>

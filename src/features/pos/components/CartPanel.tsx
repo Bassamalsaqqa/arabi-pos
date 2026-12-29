@@ -1,6 +1,6 @@
 import type { CardApproval } from "../hooks/useDiscountApproval";
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUpFromLine, BadgePercent, Banknote, CirclePause, Minus, Pencil, Plus, ReceiptText, StickyNote, Trash2, Undo2, Wallet, X } from "lucide-react";
+import { CheckCircle2, CreditCard, UserRound, ArrowUpFromLine, BadgePercent, Banknote, CirclePause, Minus, Pencil, Plus, ReceiptText, StickyNote, Trash2, Undo2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AmountInput } from "@/components/AmountInput";
 import { QuantityInput } from "@/components/QuantityInput";
@@ -9,7 +9,8 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMoney } from "@/hooks/useMoney";
-import { catalogName, stockLabel } from "@/utils/catalog";
+import { ProductThumbnail } from "@/components/ProductThumbnail";
+import { catalogImage, catalogName, stockLabel } from "@/utils/catalog";
 import { fitsUnit, formatQuantity, measuredUnit, quantityDraft, readMoney, readQuantityDraft } from "@/utils/numbers";
 import { cashRemaining, cashTenderOptions, cents, lineDiscountAmount, lineNetTotal, lineTotal, lineUnitPrice, lockedCashDisplay } from "../utils/cart";
 import type { PosCart } from "../hooks/usePosCart";
@@ -24,6 +25,7 @@ import { CustomerCode, TicketAccountWarning } from "./CustomerPicker";
 import { PaymentDialog } from "./PaymentDialog";
 
 interface CartPanelProps {
+  compactPayment?: boolean;
   storeReady: boolean;
   cart: PosCart;
   productsById: ReadonlyMap<string, Product>;
@@ -56,37 +58,37 @@ const TicketLine = memo(function TicketLine({ line, onAction }: { line: CartLine
   const measured = measuredUnit(line.product.unit);
   const editLabel = measured ? t(line.product.unit === "kg" ? "measure.editWeight" : "measure.editVolume") : t("pos.qtySet");
   const discountValue = line.discount?.type === "fixed" ? line.discount.value : lineDiscountAmount(line);
+  const image = line.product.imageUrl && catalogImage(line.product.imageUrl);
   const code = line.product.sku || line.product.barcode;
   const remove = () => onAction(line, "remove");
   return (
-    <article className="till-line">
-      <div className="grid grid-cols-[minmax(0,1fr)_fit-content(50%)] items-baseline gap-2 [overflow-wrap:anywhere]">
-        <div className="min-w-0 [overflow-wrap:anywhere]">
-          <div className="flex flex-wrap items-baseline gap-x-2 font-semibold">
-            <bdi>{catalogName(line.product, locale)}</bdi>
-            {code && <bdi className="text-sm font-medium text-muted-foreground">{code}</bdi>}
-          </div>
-          {modifiers && <div className="text-sm text-muted-foreground">{modifiers}</div>}
-        </div>
-        <div className="min-w-0 text-end">
-          <bdi className="num text-lg font-bold">{money(lineNetTotal(line))}</bdi>
-          {measured && <div className="text-sm text-muted-foreground">
-            <bdi>{money(lineUnitPrice(line))}</bdi> / {t(line.product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}
-          </div>}
-        </div>
-      </div>
-      {reason && <div className="flex flex-wrap gap-x-2 font-medium [overflow-wrap:anywhere]">
+    <article className="till-line" data-wide={lineTotal(line) >= 10000 || undefined}>
+      <button type="button" className="till-line-name"
+        onClick={event => onAction(line, "quantity", event.currentTarget)}>
+        <span className="sr-only">{locale === "ar" ? "تعديل " : "Edit "}</span>
+        {image && <ProductThumbnail src={image} className="size-12 shrink-0 object-contain" />}
+        <span className="min-w-0">
+          <bdi className="block text-[1.0625rem] font-bold">{catalogName(line.product, locale)}</bdi>
+          {modifiers && <span className="block text-sm">{modifiers}</span>}
+          {code && <bdi className="block text-sm text-muted-foreground">{code}</bdi>}
+          <span className="block text-sm text-muted-foreground">
+            <bdi dir="ltr">{money(lineUnitPrice(line))}</bdi>
+            {measured && <> / {t(line.product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}</>}
+          </span>
+        </span>
+      </button>
+      {reason && <div className="col-span-full order-last flex flex-wrap gap-x-2 font-medium [overflow-wrap:anywhere]">
         <span>{t("common.discount")} {line.discount?.type === "percentage" && <bdi dir="ltr">{line.discount.value}%</bdi>} · {reason}</span>
         <span>{t("common.quantity")} <bdi>{formatQuantity(line.quantity, line.product.unit, locale)}</bdi></span>
         {line.discount?.reasonCode === "other" && <bdi>{line.discount.reasonNote}</bdi>}
       </div>}
-      <div className="mt-1 flex flex-wrap items-center gap-1">
-        <div className={measured ? "min-w-0 flex-1" : "inline-flex items-center rounded-lg bg-muted"}>
+      <div className="till-line-actions">
+        <div dir={measured ? undefined : "ltr"} className={measured ? "min-w-0 basis-full" : "inline-flex items-center rounded-xl bg-muted"}>
           {!measured && <Button size="icon" variant="ghost" className="size-11 hover:bg-card"
             aria-label={(locale === "ar" ? "إنقاص الكمية " : "Decrease quantity ") + name}
-            onClick={() => line.quantity <= 1 ? remove() : onAction(line, "decrease")}><Minus /></Button>}
+            disabled={line.quantity <= 1} onClick={() => onAction(line, "decrease")}><Minus /></Button>}
           <Button type="button" variant={measured ? "outline" : "ghost"}
-            className={measured ? "min-h-12 w-full flex-wrap gap-1 whitespace-normal px-2 text-base" : "min-w-11 px-2 text-base font-bold"}
+            className={measured ? "min-h-12 w-full flex-wrap gap-1 whitespace-normal px-2 text-base" : "min-h-11 min-w-11 px-2 text-base font-bold"}
             aria-label={editLabel + " " + name + " · " + formatQuantity(line.quantity, line.product.unit, locale)}
             onClick={event => onAction(line, "quantity", event.currentTarget)}>
             <bdi className={measured ? "num text-xl font-bold [overflow-wrap:anywhere]" : "num"}>{formatQuantity(line.quantity, line.product.unit, locale)}</bdi>
@@ -96,13 +98,15 @@ const TicketLine = memo(function TicketLine({ line, onAction }: { line: CartLine
             aria-label={(locale === "ar" ? "زيادة الكمية " : "Increase quantity ") + name}
             onClick={() => onAction(line, "increase")}><Plus /></Button>}
         </div>
-        {!measured && <bdi className="num flex-1 text-center text-sm text-muted-foreground">{money(lineUnitPrice(line))}</bdi>}
-        <Button variant="ghost" className="min-h-11 min-w-11 px-1"
-          aria-label={t("pos.discount") + " " + name + (line.discount ? " · " + money(discountValue) : "")} onClick={() => onAction(line, "discount")}>
-          {line.discount ? <bdi className="num">{money(discountValue)}</bdi> : <BadgePercent />}
-        </Button>
-        <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive"
-          aria-label={t("common.delete") + " " + name} onClick={remove}>{measured ? <Trash2 /> : <X />}</Button>
+        <div className="flex w-full flex-wrap items-center justify-end">
+          <Button variant="ghost" className="min-h-11 min-w-11 px-1"
+            aria-label={t("pos.discount") + " " + name + (line.discount ? " · " + money(discountValue) : "")} onClick={() => onAction(line, "discount")}>
+            {line.discount ? <bdi className="num">{money(discountValue)}</bdi> : <BadgePercent />}
+          </Button>
+          <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive"
+            aria-label={t("common.delete") + " " + name} onClick={remove}><Trash2 /></Button>
+          <bdi dir="ltr" className="num text-lg font-bold">{money(lineNetTotal(line))}</bdi>
+        </div>
       </div>
     </article>
   );
@@ -112,10 +116,11 @@ const TicketRows = memo(function TicketRows({ lines, onAction }: { lines: CartLi
   return lines.map(line => <TicketLine key={line.key} line={line} onAction={onAction} />);
 });
 
-export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
+export function CartPanel({ compactPayment, storeReady, cart, productsById, cashReturn, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const [dialog, setDialog] = useState<"clear" | "payment" | "note" | "quantity" | "discount">();
+  const [paymentStart, setPaymentStart] = useState<"card" | "customer">();
   const [target, setTarget] = useState<CartLine>();
   const [draft, setDraft] = useState("");
   const [amount, setAmount] = useState(() => quantityDraft());
@@ -141,6 +146,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
   const retryHandback = cashReturn.retryRead ?? (cashReturn.probeFailed ? cashReturn.retryProbe : undefined);
   const unsavedCash = cart.failedCash?.kind === "entry" ? cart.failedCash.cashText : undefined;
   const checkEntry = cashAction === "check";
+  const showCash = (hasCash && cart.remainingDue > 0) || !!cart.cashText || cart.unconfirmedCash || !!cart.priorCashText || !!cart.failedCash || checkEntry;
   const previous = cart.priorCashText ? readMoney(cart.priorCashText)
     : unsavedCash !== undefined && cart.paidCash ? cart.cashReceived : undefined;
   const previousAmount = previous ? money(previous) : undefined;
@@ -152,9 +158,12 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
   const setCash = (value: string | number) => {
     if (takeCash && cashReturn.canEnter) cart.setCashReceived(value);
   };
+  const awaitingCash = hasCash && !cart.cashText && !cart.paidCash && !cart.payments.length;
   const validCash = readMoney(cart.cashText) != null;
   const discount = (cents(cart.subtotal) - cents(cart.total)) / 100;
+  const clearLabel = t(claimEnded ? "pos.claim.clear" : cart.heldLabel ? "pos.returnHeld" : "pos.clearCart");
   const canClear = !locked && count > 0;
+  const methodsDisabled = !count || busy || cart.unconfirmedCash || cart.paidCash || !!cart.priorCashText || cashReturn.blocked || (!cart.locked && (!acceptTender || !cart.enabled.length));
   const canHold = count > 0 && !reviewRequired && !locked && !cart.heldLabel;
   const key = target?.key;
   const targetName = target && (dialog === "quantity" || dialog === "discount") ? describeLine(target, { locale, t }).name : "";
@@ -186,22 +195,47 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
     prior.current = count;
   }, [count]);
 
+  const hold = (
+    <button type="button" className="pos-action-secondary" disabled={!canHold} onClick={onHold}>
+      <CirclePause />{compactPayment ? <span className="sr-only">{t("pos.holdCart")}</span> : t("pos.holdCart")}
+    </button>
+  );
+  const clear = (
+    <button type="button" className="pos-action-secondary" title={clearLabel} disabled={!canClear} onClick={() => setDialog("clear")}>
+      <Trash2 /><span className={!compactPayment && (cart.heldLabel || claimEnded) ? undefined : "sr-only"}>{clearLabel}</span>
+    </button>
+  );
+  const otherMethods = (
+    <button type="button" className="pos-action-secondary" disabled={methodsDisabled}
+      onClick={() => { setPaymentStart(undefined); setDialog("payment"); }}><Wallet />
+      {t(!removing ? "pos.otherMethods" : removing === "debt" || removing === "store_credit" ? "pos.reviewAmount" : "pos.reviewPart")}
+      {!!cart.payments.length && <bdi className="whitespace-nowrap">({cart.payments.length})</bdi>}</button>
+  );
+
   return (
     <section className="till-ticket" aria-label={t("pos.cart")}>
-      <header className="till-head">
-        <h2 className="min-w-0 flex-1 truncate text-base font-bold">
-          {cart.heldLabel || t("pos.cart")} <span className="text-muted-foreground">{count || ""}</span>
+      <header className="till-head till-actions">
+        <h2 className="min-w-0 flex-1 font-bold [overflow-wrap:anywhere]">
+          {cart.heldLabel || (locale === "ar" ? "الفاتورة" : "Ticket")} <span className="rounded-full bg-primary-soft px-2 text-sm text-primary">{count}</span>
         </h2>
+        {!compactPayment && hold}
         <Button variant="ghost" className="h-11 min-w-11 px-2" disabled={busy} onClick={onResume} aria-keyshortcuts="F4">
           <ArrowUpFromLine />{t("pos.resumeHeld")} <bdi>{heldCount ?? "—"}</bdi>
         </Button>
-        <Button variant="ghost" size="icon" className="size-11" disabled={!count || busy || cashReturn.blocked} aria-label={t("common.note")}
-          onClick={() => { setDraft(cart.note); setDialog("note"); }}>
-          <StickyNote className={cart.note ? "text-primary" : ""} />
-        </Button>
-        <Button variant="outline" className="h-11 min-w-11 px-2" disabled={!count || locked} onClick={() => { setTarget(undefined); setDialog("discount"); }}>
-          <BadgePercent />{t("pos.discount")}
-        </Button>
+        <div className="till-tools">
+          <Button variant="secondary" className="min-h-11 flex-1 whitespace-normal px-1" disabled={locked || methodsDisabled || !!cart.customerId || !takePayment || !cart.remainingDue}
+            onClick={() => { setPaymentStart("customer"); setDialog("payment"); }}>
+            <UserRound />{locale === "ar" ? "زبون" : "Customer"}
+          </Button>
+          <Button variant="outline" className="h-11 min-w-11 px-2" disabled={!count || locked} onClick={() => { setTarget(undefined); setDialog("discount"); }}>
+            <BadgePercent />{t("pos.discount")}
+          </Button>
+          <Button variant="ghost" size="icon" className="size-11" disabled={!count || busy || cashReturn.blocked} aria-label={t("common.note")}
+            onClick={() => { setDraft(cart.note); setDialog("note"); }}>
+            <StickyNote className={cart.note ? "text-primary" : ""} />
+          </Button>
+          {!compactPayment && clear}
+        </div>
       </header>
 
       <div ref={list} data-testid="ticket-lines" className="till-lines scroll-soft">
@@ -237,26 +271,45 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
               <bdi className="num">{validCash ? money(cart.cashReceived) : "—"}</bdi>
             </div>
           ) : <>
+            {discount > 0 && <small className="text-muted-foreground">
+              <span>{t("common.discount")}</span>
+              <bdi dir="ltr" className="num">{money(discount)}</bdi>
+            </small>}
             <div>
-              <span>{t("pos.saleDue")}{discount > 0 && <small className="ms-1 text-muted-foreground">{t("common.discount")} <bdi>{money(discount)}</bdi></small>}</span>
+              <span>{t("pos.saleDue")}</span>
               <bdi className="num">{remainingDue}</bdi>
             </div>
             {previousAmount ? <div>
               <span>{locale === "ar" ? "المبلغ السابق" : "Previous entry"}</span>
               <bdi className="num">{previousAmount}</bdi>
-            </div> : (outstanding > 0 || cart.paidCash) && <div className={validCash && !outstanding ? "text-primary" : "text-muted-foreground"}>
-              <span>{t(outstanding > 0 ? "pos.stillDue" : "pos.changeBack")}</span>
-              <bdi className="num" data-testid="change-due">{cart.cashText && !validCash ? "—" : money(outstanding || cart.changeDue)}</bdi>
+            </div> : (outstanding > 0 || cart.paidCash) && <div aria-hidden={awaitingCash || undefined}
+              className={awaitingCash ? "invisible" : validCash && !outstanding ? "till-change" : cart.cashText ? "till-short" : "text-muted-foreground"}>
+              <span className="till-result-label" data-alternate={t(outstanding > 0 ? "pos.changeBack" : "pos.stillDue")}>
+                <span>{t(outstanding > 0 ? "pos.stillDue" : "pos.changeBack")}</span>
+              </span>
+              <bdi className="num" data-testid={awaitingCash ? undefined : "change-due"}>
+                {awaitingCash ? "\u00a0" : cart.cashText && !validCash ? "—" : money(outstanding || cart.changeDue)}
+              </bdi>
             </div>}
           </>}
         </div>
+        {showCash && cashAction === "return" &&
+          <Button variant="outline" className="till-return-cash h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
+        {!compactPayment && <div className="till-methods till-actions">
+          {hasCash && <button type="button" className="till-cash-method" disabled={!takeCash} onClick={() => document.getElementById("cash-received")?.focus()}>
+            <Banknote />{t("receipt.method.cash")}
+          </button>}
+          {cart.enabled.includes("card") && <button type="button" disabled={methodsDisabled || !takePayment || !cart.remainingDue || !!removing}
+            onClick={() => { setPaymentStart("card"); setDialog("payment"); }}><CreditCard />{t("receipt.method.card")}</button>}
+          {otherMethods}
+        </div>}
         {cart.accountBlocked && <TicketAccountWarning cart={cart} />}
         {cashReturn.retryRead && cashAction !== "confirm" && dialog !== "payment" && <Button variant="outline" className="min-h-11" onClick={cashReturn.retryRead}>
           {t("common.retry")}
         </Button>}
         {storeReady && disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
-        {((hasCash && cart.remainingDue > 0) || !!cart.cashText || cart.unconfirmedCash || !!cart.priorCashText || !!cart.failedCash || checkEntry) && <>
-          <div className="till-cash">
+        {showCash && <>
+          <div className="till-cash" data-wide={cart.total >= 10000 || cashEntry.length > 7 || undefined}>
             <label htmlFor="cash-received" className="inline-flex items-center gap-1.5 font-semibold">
               <Banknote className="size-5" />{t("pos.cashTender")}
             </label>
@@ -268,8 +321,6 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
               }} />
             <NumericKeypad disabled={!takeCash} value={cart.cashText} onChange={setCash} triggerClassName="size-11" />
           </div>
-          {cashAction === "return" &&
-            <Button variant="outline" className="till-return-cash h-auto min-h-11 whitespace-normal" onClick={cashReturn.show}>{t("pos.clearTender")}</Button>}
           {unsavedCash !== undefined ? <>
             <p role="alert" className="text-destructive">{t("pos.keepCashOpen")}</p>
             <Button variant="outline" className="min-h-11" disabled={!cashReturn.canRetry}
@@ -285,29 +336,20 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
             {cashTenderOptions(cart.remainingDue).slice(0, 3).map((amount, index) =>
               <button key={amount} type="button" className="cash-chip" disabled={!takeCash}
                 aria-pressed={cart.cashReceived === amount} onClick={() => setCash(amount)}>
-                {index === 0 ? (locale === "ar" ? "بالضبط" : "Exact amount") : <bdi className="num">{money(amount)}</bdi>}
+                {index === 0 ? (locale === "ar" ? "بالضبط" : <span>Exact<span className="till-exact-detail"> amount</span></span>) : <bdi dir="ltr" className="num">{money(amount)}</bdi>}
               </button>)}
           </div>}
         </>}
         {storeReady && !cart.enabled.length && <p className="text-sm text-destructive">{t("pos.noEnabled")}</p>}
-        <div className="till-actions">
+        <div className={compactPayment ? "till-actions compact-actions" : "till-actions"}>
+          {compactPayment && <>{hold}{otherMethods}{clear}</>}
           <button type="button" className="pos-action-primary" aria-keyshortcuts="F8" onClick={onComplete} disabled={busy || !cart.canComplete}>
-            {t("pos.complete")} <kbd aria-hidden="true" className="hidden rounded border border-current/30 px-1.5 text-xs lg:inline-block">F8</kbd>
-          </button>
-          <button type="button" className="pos-action-secondary" disabled={!canHold} onClick={onHold}>
-            <CirclePause />{t("pos.holdCart")}
-          </button>
-          <button type="button" className="pos-action-secondary" disabled={!count || busy || cart.unconfirmedCash || cart.paidCash || !!cart.priorCashText || cashReturn.blocked || (!cart.locked && (!acceptTender || !cart.enabled.length))}
-            onClick={() => setDialog("payment")}><Wallet />
-            {t(!removing ? "pos.otherMethods" : removing === "debt" || removing === "store_credit" ? "pos.reviewAmount" : "pos.reviewPart")}
-            {!!cart.payments.length && <bdi className="whitespace-nowrap">({cart.payments.length})</bdi>}</button>
-          <button type="button" className="pos-action-secondary" disabled={!canClear} onClick={() => setDialog("clear")}>
-            <Trash2 />{t(claimEnded ? "pos.claim.clear" : cart.heldLabel ? "pos.returnHeld" : "pos.clearCart")}
+            <CheckCircle2 />{t("pos.complete")} <kbd aria-hidden="true" className="hidden rounded border border-current/30 px-1.5 text-xs lg:inline-block">F8</kbd>
           </button>
         </div>
       </div>
 
-      {dialog === "payment" && <PaymentDialog cardApproval={cardApproval} cart={cart} acceptTender={takePayment && !busy}
+      {dialog === "payment" && <PaymentDialog start={paymentStart} cardApproval={cardApproval} cart={cart} acceptTender={takePayment && !busy}
         retryRead={cashReturn.retryRead} close={close} />}
       {dialog === "discount" && <DiscountDialog open title={targetName ? t("pos.discount") + " · " + targetName : t("pos.discount")}
         current={key ? target?.discount : cart.orderDiscount} maximumFixed={target ? lineTotal(target) : cart.lines.reduce((sum, line) => sum + cents(lineNetTotal(line)), 0) / 100}
@@ -317,7 +359,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
           close();
         }} />}
       {(dialog === "quantity" || dialog === "note") && <Dialog open onOpenChange={open => { if (!open) close(); }}>
-        <DialogContent className="max-w-sm" onCloseAutoFocus={event => {
+        <DialogContent className="max-w-sm max-sm:w-[calc(100%-1rem)] max-sm:bottom-2 max-sm:rounded-b-3xl" onCloseAutoFocus={event => {
           if (dialog === "quantity" && quantityButton.current?.isConnected) {
             event.preventDefault();
             quantityButton.current.focus();
@@ -333,7 +375,7 @@ export function CartPanel({ storeReady, cart, productsById, cashReturn, busy, ac
             close();
           }}>
             {dialog === "note"
-              ? <Textarea autoFocus value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} aria-label={t("common.note")} />
+              ? <Textarea dir="auto" autoFocus value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} aria-label={t("common.note")} />
               : <div className="grid gap-2">
                 <QuantityInput autoFocus unit={unit} value={amount} label={t("common.quantity")} nameDetail={targetName}
                   onFocus={e => e.target.select()} onValueChange={setAmount}

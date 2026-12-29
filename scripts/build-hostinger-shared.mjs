@@ -80,7 +80,7 @@ function assemble(source, revision, output) {
 
   const required = [
     join(publicHtml, "index.html"),
-    join(publicHtml, "social-preview.jpg"),
+    join(publicHtml, "brand/social-ar-wide.png"),
     join(publicHtml, ".htaccess"),
     join(publicHtml, "api.php"),
     join(menuPublicHtml, "index.html"),

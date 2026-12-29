@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -16,6 +17,20 @@ import { brandTextColor, ensureReadableThemeText, sanitizeThemeSettings } from "
 export type ThemeSettings = StoreAppearanceSettings;
 
 export const DEFAULT_THEME: ThemeSettings = {
+  primary: "254 56% 52%",
+  primaryGlow: "253 66% 56%",
+  primarySoft: "254 100% 96%",
+  accent: "255 54% 45%",
+  accentForeground: "0 0% 100%",
+  accentSoft: "254 100% 96%",
+  sidebarBackground: "253 32% 17%",
+  sidebarForeground: "251 91% 95%",
+  sidebarMutedForeground: "251 20% 79%",
+  sidebarActiveBackground: "253 100% 90%",
+  sidebarActiveForeground: "256 53% 22%",
+};
+
+const OLIVE: ThemeSettings = {
   primary: "158 64% 32%",
   primaryGlow: "166 62% 42%",
   primarySoft: "154 45% 94%",
@@ -37,7 +52,8 @@ export interface ThemePreset {
 }
 
 export const THEME_PRESETS: ThemePreset[] = [
-  { id: "olive", labelAr: "زيتوني عصري (افتراضي)", labelEn: "Modern olive", theme: DEFAULT_THEME },
+  { id: "arabi", labelAr: "عربي", labelEn: "Arabi", theme: DEFAULT_THEME },
+  { id: "olive", labelAr: "زيتوني عصري", labelEn: "Modern olive", theme: OLIVE },
   {
     id: "indigo",
     labelAr: "نيلي",
@@ -148,18 +164,21 @@ function applyToRoot(theme: ThemeSettings) {
   const r = document.documentElement;
   const isDark = r.classList.contains("dark");
 
+  // Stored values must satisfy the integer HSL API. Use the precise design
+  // pairs only for untouched Arabi colors, leaving edited pairs intact.
+  const preset = (Object.keys(DEFAULT_THEME) as (keyof ThemeSettings)[]).every(key => theme[key] === DEFAULT_THEME[key]);
   const primaryText = brandTextColor(theme.primary, isDark);
-  r.style.setProperty("--primary", theme.primary);
-  r.style.setProperty("--primary-text", primaryText);
-  r.style.setProperty("--primary-foreground", ensureReadableThemeText(theme.primary, "0 0% 100%"));
+  r.style.setProperty("--primary", preset ? "var(--arabi-brand)" : theme.primary);
+  r.style.setProperty("--primary-text", preset ? "var(--arabi-purple)" : primaryText);
+  r.style.setProperty("--primary-foreground", preset ? "var(--arabi-on-brand)" : ensureReadableThemeText(theme.primary, "0 0% 100%"));
   r.style.setProperty("--primary-glow", theme.primaryGlow);
   // In dark mode derive a dark "soft" so it stays a dark tinted surface
   // (the light primarySoft from presets would otherwise blast white).
   r.style.setProperty(
     "--primary-soft",
-    isDark ? softFromHsl(theme.primary, 18) : theme.primarySoft,
+    preset ? "var(--arabi-tint)" : isDark ? softFromHsl(theme.primary, 18) : theme.primarySoft,
   );
-  r.style.setProperty("--ring", primaryText);
+  r.style.setProperty("--ring", preset ? "var(--arabi-focus)" : primaryText);
   r.style.setProperty("--accent", theme.accent);
   r.style.setProperty("--accent-foreground", ensureReadableThemeText(theme.accent, theme.accentForeground));
   r.style.setProperty(
@@ -168,7 +187,7 @@ function applyToRoot(theme: ThemeSettings) {
   );
   // Explicit store branding applies in both modes so the saved sidebar
   // controls remain authoritative.
-  r.style.setProperty("--sidebar-background", theme.sidebarBackground);
+  r.style.setProperty("--sidebar-background", preset ? "var(--arabi-rail)" : theme.sidebarBackground);
   r.style.setProperty("--sidebar-foreground", ensureReadableThemeText(theme.sidebarBackground, theme.sidebarForeground));
   r.style.setProperty("--sidebar-muted-foreground", ensureReadableThemeText(theme.sidebarBackground, theme.sidebarMutedForeground));
   r.style.setProperty("--sidebar-active-background", theme.sidebarActiveBackground);
@@ -180,18 +199,6 @@ function applyToRoot(theme: ThemeSettings) {
   r.style.setProperty("--sidebar-primary", theme.primary);
   r.style.setProperty("--sidebar-primary-foreground", ensureReadableThemeText(theme.primary, "0 0% 100%"));
   r.style.setProperty("--sidebar-ring", theme.primaryGlow);
-  r.style.setProperty(
-    "--gradient-primary",
-    `linear-gradient(135deg, hsl(${theme.primary}), hsl(${theme.primaryGlow}))`,
-  );
-  r.style.setProperty(
-    "--gradient-accent",
-    `linear-gradient(135deg, hsl(${theme.accent}), hsl(${theme.primaryGlow}))`,
-  );
-  r.style.setProperty(
-    "--shadow-glow",
-    `0 8px 32px -8px hsl(${theme.primary} / 0.35)`,
-  );
 }
 
 interface ThemeContextValue {
@@ -219,12 +226,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return DEFAULT_THEME;
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const next = store?.settings?.appearance ?? store?.theme;
     setThemeState(next ? sanitizeThemeSettings(next, DEFAULT_THEME) : DEFAULT_THEME);
   }, [store?.settings?.appearance, store?.theme]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyToRoot(preview ? sanitizeThemeSettings(preview, theme) : theme);
   }, [theme, resolved, preview]);
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChevronLeft, ShieldCheck } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { LangSwitch } from "@/components/LangSwitch";
 import { SunMoonSwitch } from "@/components/SunMoonSwitch";
@@ -14,7 +14,8 @@ import { usePlatform } from "./usePlatform";
 import "./platform.css";
 
 export default function AdminLoginPage() {
-  const { t, text } = usePlatform();
+  const { t, text, locale } = usePlatform();
+  const brand = locale === "ar" ? "AR" : "EN";
   const navigate = useNavigate();
   const network = useNetworkStatus();
   const [visible, show] = useState(false);
@@ -41,16 +42,15 @@ export default function AdminLoginPage() {
   return <div className="platform flex min-h-dvh flex-col">
     <header className="flex min-h-16 flex-wrap items-center justify-between bg-card px-4 sm:px-6 lg:px-8">
       <Button asChild variant="ghost" size="sm">
-        <Link to="/login"><ChevronLeft className="rtl:rotate-180" />{text("back")}</Link>
+        <Link to="/login"><ArrowLeft className="rtl:rotate-180" />{text("back")}</Link>
       </Button>
       <div className="flex items-center"><LangSwitch /><SunMoonSwitch /></div>
     </header>
     <main className="grid flex-1 place-items-center p-4 sm:p-6 lg:p-8">
       <section className="surface-panel w-full min-w-0 max-w-md space-y-6 p-4 sm:p-8">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 text-sm font-semibold text-primary">
-            <ShieldCheck aria-hidden className="size-5" /> {t("app.name")} · {text("console")}
-          </div>
+        <div className="space-y-2 text-center">
+          <img src={`/brand/${brand}-standard.svg`} alt={t("app.name")} className="mx-auto mb-5 h-16 max-w-full object-contain dark:hidden" />
+          <img src={`/brand/${brand}-reverse.svg`} alt={t("app.name")} className="mx-auto mb-5 hidden h-16 max-w-full object-contain dark:block" />
           <h1 className="text-2xl font-bold leading-snug">{text("signIn")}</h1>
           <p className="text-sm text-muted-foreground">{t("admin.login.subtitle")}</p>
         </div>

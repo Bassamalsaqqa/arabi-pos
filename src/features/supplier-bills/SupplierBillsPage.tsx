@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { ApplyCredit } from "./components/ApplyCredit";
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Pencil, Plus, Search, Users } from "lucide-react";
+import { AlertTriangle, Minus, Pencil, Plus, ReceiptText, Search, Users } from "lucide-react";
 import { useBusinessDay } from "@/hooks/useBusinessDay";
 import { AccountSummary } from "@/components/AccountSummary";
 import { EmptyState, PageContainer, PageHeader } from "@/components/PageHeader";
@@ -19,6 +19,12 @@ import { BillDialog } from "./components/BillDialog";
 import { BillPayment } from "./components/BillPayment";
 import { PaymentHistory } from "./components/PaymentHistory";
 import { SupplierEditor } from "./components/SupplierEditor";
+
+function supplierInitials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "؟";
+  return parts.length === 1 ? parts[0].slice(0, 1) : `${parts[0][0] ?? ""} ${parts[1][0] ?? ""}`;
+}
 
 export default function SupplierBillsPage() {
   const { t, locale } = useI18n();
@@ -75,97 +81,130 @@ export default function SupplierBillsPage() {
         ]} />}
       </div>
       {!!totals.data?.availableCredit && credits.isError && <QueryState query={credits} />}
-      <div className="mb-3 flex flex-wrap items-center gap-2 sm:gap-3">
+      <div className="mb-4 flex flex-wrap items-center gap-2 sm:gap-3">
         <div className="relative min-w-0 flex-1 basis-60">
           <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input type="search" aria-label={t("bills.search")} className="ps-9" placeholder={t("bills.searchHint")} value={search} onChange={e => setSearch(e.target.value)} />
+          <Input type="search" aria-label={t("bills.search")} className="min-h-12 rounded-xl bg-card ps-10 shadow-xs" placeholder={t("bills.searchHint")} value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <div className="flex min-w-0 max-w-full flex-wrap gap-1 rounded-xl bg-muted p-1">
-          {[false, true].map(only => <Button key={String(only)} variant="ghost" className="min-w-11 whitespace-normal px-3 aria-pressed:bg-card aria-pressed:shadow-sm"
+          {[false, true].map(only => <Button key={String(only)} variant="choice" className="min-h-11 min-w-11 scroll-my-2 whitespace-normal rounded-lg px-3.5 aria-pressed:shadow-xs"
             aria-pressed={unpaid === only} onClick={() => setUnpaid(only)}>{t(only ? "bills.open" : "common.all")}</Button>)}
         </div>
-        <Button variant="ghost" className="ms-auto whitespace-normal px-2 xl:hidden" onClick={() => {
+        {suppliers.isSuccess && !!vendors?.length && <Button variant="outline" className="ms-auto whitespace-normal rounded-xl xl:hidden" onClick={() => {
           supplierList.current?.focus({ preventScroll: true });
           supplierList.current?.scrollIntoView({ block: "start" });
-        }}><Users />{t("suppliers.title")}</Button>
+        }}><Users />{t("suppliers.title")}</Button>}
       </div>
-      <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem] xl:gap-6">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_21rem] xl:gap-6">
         <section ref={billList} tabIndex={-1} aria-label={t("bills.title")} className="min-w-0">
           {bill && <Button variant="outline" className="mb-3" onClick={() => focusBill()}>{t("history.clear")}</Button>}
-          {selected && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-primary-soft px-3 py-2 [overflow-wrap:anywhere]">
-            <div className="min-w-0"><strong><bdi>{selected.name}</bdi></strong><p className="text-sm text-muted-foreground">{[selected.phone, selected.note].filter(Boolean).join(" · ")}</p></div>
+          {selected && <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary-soft px-4 py-3 [overflow-wrap:anywhere]">
+            <div className="min-w-0">
+              <strong className="text-base font-bold"><bdi>{selected.name}</bdi></strong>
+              {(selected.phone || selected.note) && <p className="text-sm text-muted-foreground">{[selected.phone, selected.note].filter(Boolean).join(" · ")}</p>}
+            </div>
             <Button variant="outline" onClick={() => setSelected(undefined)}>{t("ledger.previous")}</Button>
           </div>}
           {bills.isError || bills.isPending ? <QueryState query={bills} /> : !rows?.length ?
-            <EmptyState title={t(needle || unpaid || selected || bill ? "bills.none" : "bills.empty")} /> :
-            <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
+            <div className="rounded-2xl border bg-card shadow-xs">
+              <EmptyState icon={<ReceiptText className="size-8" />} title={t(needle || unpaid || selected || bill ? "bills.none" : "bills.empty")} />
+            </div> :
+            <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-xs [container-type:inline-size]">
               {rows.map(b => {
                 const pending = api.supplierBills.pendingPayment(b.id);
                 const payable = b.remainingAmount > 0 && !b.needsReview;
                 const overdue = today && b.remainingAmount > 0 && b.dueDate && b.dueDate < today;
-                return <li key={b.id} className="grid min-w-0 grid-cols-1 items-center gap-x-4 gap-y-2 p-3 [overflow-wrap:anywhere] sm:px-4 [@container(min-width:38rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-                  <div>
+                const statusTone = overdue ? "danger" : b.status === "paid" ? "success" : b.status === "partial" ? "warning" : "neutral";
+                return <li key={b.id} className="grid min-w-0 grid-cols-1 items-center gap-x-4 gap-y-2.5 p-4 [overflow-wrap:anywhere] [@container(min-width:38rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-semibold"><bdi>{b.supplierName}</bdi></h2>
-                      <StatusPill tone={overdue ? "danger" : b.status === "paid" ? "success" : "neutral"}>
+                      <h2 className="text-base font-bold"><bdi>{b.supplierName}</bdi></h2>
+                      <StatusPill tone={statusTone}>
                         {t(overdue ? "bills.statusOverdue" : b.status === "paid" ? b.creditedAmount ? "supplier.settled" : "bills.statusPaid" : b.status === "partial" ? "bills.statusPartial" : "bills.statusUnpaid")}
                       </StatusPill>
                     </div>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      <bdi>{b.invoiceNumber || t(b.purchaseReceiptId ? "bills.source" : "bills.noReference")}</bdi>
+                      <bdi className="font-medium">{b.invoiceNumber || t(b.purchaseReceiptId ? "bills.source" : "bills.noReference")}</bdi>
                       {zone && " · " + formatDate(b.createdAt, locale, zone)}
                       {b.dueDate && " · " + t("bills.dueDate") + " " + formatDate(b.dueDate, locale)}
                     </p>
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 [&>button]:whitespace-normal">
-                    <div className="me-auto"><p className="text-sm text-muted-foreground">{t("bills.remaining")}</p><bdi className="num text-xl font-bold">{money(b.remainingAmount)}</bdi></div>
+                    <div className="me-auto rounded-xl bg-muted/60 px-3 py-1.5">
+                      <p className="text-xs font-medium text-muted-foreground">{t("bills.remaining")}</p>
+                      <bdi className="num text-xl font-bold">{money(b.remainingAmount)}</bdi>
+                    </div>
                     {payable && available.has(b.supplierId) &&
                       <Button variant="secondary" onClick={() => setCreditBill(b)}>{t("supplier.use")}</Button>}
-                    {(pending || payable) && <Button onClick={() => setPaying(b)}>
+                    {(pending || payable) && <Button variant={pending ? "secondary" : "default"} onClick={() => setPaying(b)}>
                       {t(pending ? "bills.reviewPayment" : "bills.payNow")}
                     </Button>}
                   </div>
-                  {b.needsReview && <p className="text-sm text-destructive col-span-full">{t("purchase.review")}</p>}
-                  <details className="col-span-full">
-                    <summary className="min-h-11 cursor-pointer py-2 text-sm tabular-nums">
-                      {t("common.total")} <bdi className="num font-medium">{money(b.totalAmount)}</bdi>
-                      {" · "}{t("bills.paid")} <bdi className="num font-medium">{money(b.paidAmount)}</bdi>
-                      {!!b.creditedAmount && <span> · {t("bills.credited")} <bdi>{money(b.creditedAmount)}</bdi></span>}
+                  {b.needsReview && <p className="surface-warning col-span-full flex items-center gap-2 px-3 py-2 text-sm font-semibold text-warning">
+                    <AlertTriangle aria-hidden className="size-4 shrink-0" />
+                    <span>{t("purchase.review")}</span>
+                  </p>}
+                  <details className="group col-span-full rounded-xl bg-muted/40 px-3">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-2 text-sm tabular-nums [&::-webkit-details-marker]:hidden">
+                      <span className="min-w-0">
+                        {t("common.total")} <bdi className="num font-semibold">{money(b.totalAmount)}</bdi>
+                        {" · "}{t("bills.paid")} <bdi className="num font-semibold">{money(b.paidAmount)}</bdi>
+                        {!!b.creditedAmount && <span> · {t("bills.credited")} <bdi className="num font-semibold">{money(b.creditedAmount)}</bdi></span>}
+                      </span>
+                      <span aria-hidden className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground shadow-xs">
+                        <Plus className="size-4 group-open:hidden" />
+                        <Minus className="hidden size-4 group-open:block" />
+                      </span>
                     </summary>
-                    {b.note && <p>{b.note}</p>}
-                    {b.purchaseOrderId && <Button variant="link" className="px-0" asChild>
-                      <Link to={"/purchase-orders?purchase=" + b.purchaseOrderId}>{t("supplier.openOrder")}</Link>
-                    </Button>}
-                    {!!b.credits?.length && <h3 className="mt-2 text-sm font-semibold">{t("supplier.creditHistory")}</h3>}
-                    {b.credits?.map(c => <div key={c.id} className="flex flex-wrap justify-between gap-2 border-t py-2 text-sm">
-                      <span>{zone && formatDate(c.createdAt, locale, zone) + " · "}{t("supplier.creditFrom")} <bdi>{c.invoiceNumber}</bdi></span>
-                      <bdi className="num">{money(c.amount)}</bdi>
-                    </div>)}
-                    <PaymentHistory bill={b} blocked={!!pending || bills.fetchStatus !== "idle"} />
+                    <div className="space-y-2 border-t pb-3 pt-2">
+                      {b.note && <p className="text-sm">{b.note}</p>}
+                      {b.purchaseOrderId && <Button variant="link" className="px-0" asChild>
+                        <Link to={"/purchase-orders?purchase=" + b.purchaseOrderId}>{t("supplier.openOrder")}</Link>
+                      </Button>}
+                      {!!b.credits?.length && <h3 className="mt-1 text-sm font-semibold">{t("supplier.creditHistory")}</h3>}
+                      {b.credits?.map(c => <div key={c.id} className="flex flex-wrap justify-between gap-2 border-t py-2 text-sm">
+                        <span>{zone && formatDate(c.createdAt, locale, zone) + " · "}{t("supplier.creditFrom")} <bdi>{c.invoiceNumber}</bdi></span>
+                        <bdi className="num font-semibold">{money(c.amount)}</bdi>
+                      </div>)}
+                      <PaymentHistory bill={b} blocked={!!pending || bills.fetchStatus !== "idle"} />
+                    </div>
                   </details>
                 </li>;
               })}
             </ul>}
         </section>
-        <aside className="min-w-0 divide-y rounded-2xl bg-card">
-          <h2 ref={supplierList} tabIndex={-1} className="flex scroll-mt-3 items-center gap-2 p-4 text-lg font-semibold"><Users className="size-4" />{t("suppliers.title")}</h2>
+        <aside className="min-w-0 divide-y overflow-hidden rounded-2xl border bg-card shadow-xs">
+          <h2 ref={supplierList} tabIndex={-1} className="flex scroll-mt-3 items-center gap-2 bg-muted/40 p-4 text-lg font-bold"><Users className="size-4 text-primary" />{t("suppliers.title")}</h2>
           {suppliers.isError || suppliers.isPending ? <QueryState query={suppliers} /> : !vendors?.length ?
-            <p className="p-4 text-sm text-muted-foreground">{t(needle ? "suppliers.none" : "suppliers.empty")}</p> : vendors.map(s =>
-              <div key={s.id} className="flex min-w-0 items-center gap-1 pe-2">
-                <button aria-current={selected?.id === s.id} className="flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl p-3 text-start hover:bg-muted aria-[current=true]:bg-primary-soft" onClick={() => {
-                  focusBill(); setSelected(s); setSearch(""); setUnpaid(false);
-                  billList.current?.focus({ preventScroll: true });
-                  billList.current?.scrollIntoView({ block: "start" });
-                }}>
-                  <span className="min-w-0 [overflow-wrap:anywhere]"><bdi className="block font-medium">{s.name}</bdi>
-                    {bills.isSuccess && <bdi className="num text-sm text-muted-foreground">{money((balances.get(s.id) ?? 0) / 100)}</bdi>}
-                    {available.has(s.id) && <span className="block text-sm">{t("supplier.available")} <bdi>
-                      {money((available.get(s.id) ?? 0) / 100)}
-                    </bdi></span>}</span>
-                  <ChevronRight className="size-4 shrink-0 rtl:rotate-180" />
-                </button>
-                <Button variant="ghost" size="icon" className="shrink-0" aria-label={t("suppliers.edit") + " · " + s.name} onClick={() => edit(s)}><Pencil /></Button>
-              </div>)}
+            <p className="p-4 text-sm text-muted-foreground">{t(needle ? "suppliers.none" : "suppliers.empty")}</p> : vendors.map(s => {
+              const isSelected = selected?.id === s.id;
+              const payable = (balances.get(s.id) ?? 0) / 100;
+              const credit = (available.get(s.id) ?? 0) / 100;
+              return (
+                <div key={s.id} className={`flex min-w-0 items-center gap-1 border-s-4 pe-2 transition-colors ${isSelected ? "border-s-primary bg-primary-soft" : "border-s-transparent hover:bg-muted/50"}`}>
+                  <button aria-current={isSelected} className="flex min-h-[4rem] min-w-0 flex-1 items-center gap-3 p-3 text-start" onClick={() => {
+                    focusBill(); setSelected(s); setSearch(""); setUnpaid(false);
+                    billList.current?.focus({ preventScroll: true });
+                    billList.current?.scrollIntoView({ block: "start" });
+                  }}>
+                    <span aria-hidden className={`grid size-10 shrink-0 place-items-center rounded-xl text-sm font-bold ${isSelected ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"}`}>
+                      <bdi>{supplierInitials(s.name)}</bdi>
+                    </span>
+                    <span className="min-w-0 flex-1 space-y-0.5 [overflow-wrap:anywhere]">
+                      <bdi className="block font-bold leading-snug">{s.name}</bdi>
+                      {bills.isSuccess && <bdi className={`num block text-sm font-semibold ${payable > 0 ? "text-foreground" : "text-muted-foreground"}`}>{money(payable)}</bdi>}
+                      {available.has(s.id) && (
+                        <StatusPill tone="success" className="text-xs">
+                          <span>{t("supplier.available")}</span>
+                          <bdi className="num font-bold">{money(credit)}</bdi>
+                        </StatusPill>
+                      )}
+                    </span>
+                  </button>
+                  <Button variant="ghost" size="icon" className="shrink-0" aria-label={t("suppliers.edit") + " · " + s.name} onClick={() => edit(s)}><Pencil /></Button>
+                </div>
+              );
+            })}
         </aside>
       </div>
       {editor && <SupplierEditor supplier={editor === "new" ? undefined : editor} onClose={() => edit(undefined)}

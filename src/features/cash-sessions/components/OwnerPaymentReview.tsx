@@ -91,7 +91,7 @@ function ReviewDialog({ close }: { close: () => void }) {
     }
   };
   return <Dialog open onOpenChange={open => { if (!open && !pending) close(); }}>
-    <DialogContent className="max-h-[94dvh] overflow-y-auto sm:max-w-sm">
+    <DialogContent className="[overflow-wrap:anywhere]">
       <DialogHeader>
         <DialogTitle>{t("access.ownerReview")}</DialogTitle>
         <DialogDescription>{t(payment ? "access.saved" : "access.ownerLookup")}</DialogDescription>
@@ -106,7 +106,7 @@ function ReviewDialog({ close }: { close: () => void }) {
         <OwnerPaymentDetails payment={payment} reference={reference} />
         <div className="space-y-2">
           <Label htmlFor="settlement-reason">{t("access.reason")}</Label>
-          <Input id="settlement-reason" className="h-11" maxLength={500} disabled={pending} readOnly={retrying}
+          <Input id="settlement-reason" dir="auto" className="h-12" maxLength={500} disabled={pending} readOnly={retrying}
             value={reason} onChange={event => setReason(event.target.value)} />
         </div>
         <Label className="flex min-h-11 cursor-pointer items-start gap-3 leading-relaxed">

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Check, CheckCircle2, ChevronRight, Copy, ExternalLink } from "lucide-react";
+import { Check, CheckCircle2, Copy, ExternalLink } from "lucide-react";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -75,7 +75,7 @@ export function Handoff({ result: { tenant, owner }, source }: { result: Company
     </section>
     {source && <RetirementChecklist source={source} />}
     <Button asChild variant="link" className="w-full underline">
-      <Link to={"/admin/tenants?tenant=" + tenant.id}>{text("companyRecord")}<ChevronRight aria-hidden className="rtl:rotate-180" /></Link>
+      <Link to={"/admin/tenants?tenant=" + tenant.id}>{text("companyRecord")}</Link>
     </Button>
   </div>;
 }

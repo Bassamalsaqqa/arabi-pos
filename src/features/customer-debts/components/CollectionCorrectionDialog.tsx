@@ -51,34 +51,35 @@ export function CollectionCorrectionDialog({ customer, original, onClose, onReco
   // An interrupted response may already have posted. Only resubmit the same command.
   const locked = post.isPending || post.isError;
   return <Dialog open onOpenChange={open => !open && !post.isPending && onClose()}>
-    <DialogContent className="max-h-[94dvh] max-w-md overflow-y-auto [overflow-wrap:anywhere]">
-      <DialogHeader className="pe-6">
-        <DialogTitle>{t("collection.correct")}</DialogTitle>
+    <DialogContent className="max-h-[94dvh] max-w-md overflow-y-auto rounded-2xl [overflow-wrap:anywhere]">
+      <DialogHeader className="pe-8">
+        <DialogTitle className="text-xl font-bold">{t("collection.correct")}</DialogTitle>
         <DialogDescription><bdi>{customer.name}</bdi> · <bdi>{original.referenceNumber}</bdi></DialogDescription>
       </DialogHeader>
-      <div className="grid gap-2 rounded-lg bg-muted p-3">
+      <div className="grid gap-2.5 rounded-xl bg-muted/70 p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          {original.method && t(`expenses.method.${original.method}`)}
-          <bdi className="num text-xl font-bold">{money(original.amount)}</bdi>
+          <span className="text-sm font-medium text-muted-foreground">{original.method && t(`expenses.method.${original.method}`)}</span>
+          <bdi className="num text-2xl font-bold">{money(original.amount)}</bdi>
         </div>
-        <div className="flex flex-wrap justify-between gap-2 border-t pt-2">
-          {t("collection.debtAfter")}<bdi className="num font-bold">{money(after)}</bdi>
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-t pt-2.5 text-sm">
+          <span className="font-medium text-muted-foreground">{t("collection.debtAfter")}</span>
+          <bdi className="num text-base font-bold">{money(after)}</bdi>
         </div>
       </div>
-      <p className="text-sm font-medium">{t("collection.restoreDebt")}</p>
-      <label className="grid gap-1 text-sm font-medium">
+      <p className="surface-warning px-3.5 py-2.5 text-sm font-semibold text-warning">{t("collection.restoreDebt")}</p>
+      <label className="grid gap-1.5 text-sm font-semibold">
         {t("bills.correctionReason")}
-        <Textarea autoFocus required rows={2} maxLength={500} disabled={locked} value={reason} onChange={e => setReason(e.target.value)} />
+        <Textarea className="rounded-xl bg-muted/50" autoFocus required rows={2} maxLength={500} disabled={locked} value={reason} onChange={e => setReason(e.target.value)} />
       </label>
-      <label className="flex min-h-11 items-center gap-3 font-medium">
+      <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl bg-muted/60 px-3.5 py-2 text-sm font-semibold">
         <input type="checkbox" className="size-5 shrink-0 accent-primary" disabled={locked} checked={verified}
           onChange={e => setVerified(e.target.checked)} />
         {t("collection.checkUnreceived")}
       </label>
-      {error && <p role="alert" className="text-destructive">{error}</p>}
-      <DialogFooter className="gap-2">
+      {error && <p role="alert" className="surface-danger px-3.5 py-2.5 text-sm font-medium">{error}</p>}
+      <DialogFooter className="sticky bottom-0 gap-2 bg-card pt-2">
         <Button variant="outline" disabled={post.isPending} onClick={onClose}>{t(post.isError ? "common.close" : "common.cancel")}</Button>
-        <Button disabled={!valid || post.isPending || blocked} onClick={() => post.mutate()}>
+        <Button size="lg" disabled={!valid || post.isPending || blocked} onClick={() => post.mutate()}>
           {t(post.isPending ? "common.loading" : "bills.saveCorrection")}
         </Button>
       </DialogFooter>

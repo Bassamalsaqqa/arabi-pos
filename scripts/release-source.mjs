@@ -59,8 +59,11 @@ export function copyBackend(source, dest, revision) {
 export function checkWebFiles(root, menu) {
   if (!lstatSync(root).isDirectory()) throw new Error("Expected a web directory.");
   const shared = new Set(["index.html", ".htaccess", "api.php", "app-icon.svg", "favicon.ico", "favicon.svg",
-    "site.webmanifest", "social-preview.jpg", "robots.txt", "alexandria-OFL.txt"]);
+    "site.webmanifest", "social-preview.jpg", "robots.txt", "IBMPlexSansArabic-OFL.txt", "Manrope-OFL.txt"]);
+  for (const icon of ["apple-touch-icon", "icon-32", "icon-192", "icon-512", "maskable"]) shared.add("brand/" + icon + ".png");
   if (menu) shared.add("social.php");
+  else for (const asset of ["AR-standard.svg", "EN-standard.svg", "AR-reverse.svg", "EN-reverse.svg", "mark.svg", "social-ar-wide.png"])
+    shared.add("brand/" + asset);
   for (const name of files(root)) {
     if (shared.has(name) || /^assets\/[\w.-]+\.(?:js|css|woff2|jpg|png|svg|webp)$/.test(name)) continue;
     if (!menu && /^showcase\/[\w-]+\.(?:png|jpg|webp)$/.test(name)) continue;

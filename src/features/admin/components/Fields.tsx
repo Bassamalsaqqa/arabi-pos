@@ -4,7 +4,7 @@ import { ArrowLeft, Eye, EyeOff, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
+import { PlatformChoice } from "./PlatformChoice";
 import type { PlatformKey } from "@/i18n/platform";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/http";
@@ -42,11 +42,8 @@ export function Field({ id, label, hint, className, ...input }: ComponentProps<t
   </div>;
 }
 
-export function Choice({ label, id, ...select }: ComponentProps<typeof NativeSelect> & { id: string; label: string }) {
-  return <div className="grid min-w-0 content-start gap-1.5">
-    <Label htmlFor={id}>{label}</Label>
-    <NativeSelect id={id} {...select} />
-  </div>;
+export function Choice(props: ComponentProps<typeof PlatformChoice> & { id: string }) {
+  return <PlatformChoice segments {...props} />;
 }
 
 export function Password({ value, update, minimum }: { value: string; update: (value: string) => void; minimum: number }) {

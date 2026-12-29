@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Minus, Plus } from "lucide-react";
 import { AmountInput } from "@/components/AmountInput";
 import { Money } from "@/components/Money";
 import { QuantityInput } from "@/components/QuantityInput";
 import { QueryState } from "@/components/QueryState";
+import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -32,7 +34,7 @@ interface Props {
 const field = "grid min-w-0 content-start gap-1.5 text-sm font-medium";
 const grid = "grid min-w-0 gap-3 sm:grid-cols-2";
 const toggle = "flex min-h-11 cursor-pointer items-center justify-between gap-3 font-medium";
-const disclosure = "cursor-pointer py-3 font-semibold";
+const sectionBtn = "flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-2 py-2 text-start text-base font-semibold hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring";
 
 export function ProductDialog(props: Props) {
   // An explicit reload replaces the whole editing session, including its original unit and retry state.
@@ -56,6 +58,9 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
   const [draft, setDraft] = useState(initial);
   const groups = useQuery({ queryKey: ["modifierGroups"], queryFn: () => api.modifiers.list() });
   const [badPhoto, setBadPhoto] = useState("");
+  const [openOther, setOpenOther] = useState(false);
+  const [openModifiers, setOpenModifiers] = useState(false);
+  const [openMenu, setOpenMenu] = useState(false);
   const image = catalogImage(draft.imageUrl);
   const invalidPhoto = draft.imageUrl !== initial.imageUrl && !!draft.imageUrl.trim() && (!image || badPhoto === image);
   const refresh = useMutation({
@@ -170,7 +175,7 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
     </div>;
   };
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <DialogContent className="max-w-2xl gap-3 [@media(min-height:32rem)]:grid-rows-[auto_minmax(0,1fr)_auto] [@media(min-height:32rem)]:overflow-hidden" aria-busy={pending}>
+    <DialogContent className="max-w-2xl gap-3 rounded-3xl [@media(min-height:32rem)]:grid-rows-[auto_minmax(0,1fr)_auto] [@media(min-height:32rem)]:overflow-hidden" aria-busy={pending}>
       <DialogHeader>
         <DialogTitle>{copyFrom ? <>{t("products.duplicate")} · <bdi>{catalogName(copyFrom, locale)}</bdi></>
           : t(product ? "common.edit" : "products.add")}</DialogTitle>
@@ -178,6 +183,10 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
       </DialogHeader>
       <div className="scroll-soft min-w-0 p-1 [@media(min-height:32rem)]:overflow-y-auto">
         <fieldset className="min-w-0 space-y-3" disabled={pending || unitConflict}>
+          {image && image !== badPhoto && <div className="flex justify-center rounded-2xl bg-muted/40 p-3">
+            <img src={image} loading="lazy" key={image} alt="" referrerPolicy="no-referrer"
+              className="size-24 rounded-xl object-contain" onError={() => setBadPhoto(image)} />
+          </div>}
           <div className={grid}>
             <label className={field}>{t("common.name")}
               <Input autoFocus dir="auto" maxLength={160} autoComplete="off" {...bind("primary")} /></label>
@@ -187,8 +196,8 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
               <Input data-barcode="" dir="ltr" autoComplete="off" maxLength={80} {...bind("barcode")} /></label>
             {category}
           </div>
-          {sameName && <p role="alert" className="text-sm text-destructive">{t("catalog.copyCode")}</p>}
-          <div className="rounded-xl bg-muted/50 px-3 py-1">
+          {sameName && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t("catalog.copyCode")}</p>}
+          <div className="rounded-2xl bg-muted/50 px-3.5 py-1.5">
             <label className={toggle}>{t("products.trackStock")}
               <Switch checked={draft.trackStock} disabled={!!product?.trackStock && !!product.stockQty} onCheckedChange={v => change("trackStock", v)} /></label>
             {!!product?.stockQty && <p className="pb-2 text-sm text-muted-foreground">{product.trackStock ? t("catalog.trackingLock") :
@@ -197,43 +206,65 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
               <div className={grid + " [overflow-wrap:anywhere]"}>
                 {unit}
                 {product ? <div className={field}>{t("products.stock.current")}
-                  <bdi className="py-2 text-lg">{formatQuantity(product.stockQty ?? 0, product.unit, locale)}</bdi></div> : quantity("opening")}
+                  <bdi className="py-2 text-lg font-bold">{formatQuantity(product.stockQty ?? 0, product.unit, locale)}</bdi></div> : quantity("opening")}
                 {cost}
                 {quantity("threshold")}
               </div>
             </div>}
             {!draft.trackStock && exactCost && <div className={grid + " pb-3"}>{unit}{cost}</div>}
           </div>
-          <details>
-            <summary className={disclosure}>{t("catalog.other")}</summary>
-            <div className={grid}>
-              <label className={field}>{t(locale === "ar" ? "catalog.english" : "catalog.arabic")}
-                <Input dir="auto" maxLength={160} {...bind("secondary")} /></label>
-              <label className={field}>{t("products.sku")}<Input dir="ltr" maxLength={80} {...bind("sku")} /></label>
-              {!draft.trackStock && !exactCost && <>{unit}{cost}</>}
-              <label className={field}>{t("products.type")}
-                <NativeSelect value={draft.productType} onChange={event => change("productType", event.target.value as ProductType)}>
-                  {types.map(key => <option key={key} value={key}>{t(`products.type.${key}`)}</option>)}
-                </NativeSelect></label>
-            </div>
-            <label className={toggle}>{t("products.soldOut")}
-              <Switch checked={draft.soldOut} onCheckedChange={v => change("soldOut", v)} /></label>
-          </details>
-          {groups.isError ? <QueryState query={groups} /> : !!groups.data?.length && <details>
-            <summary className={disclosure}>{t("nav.modifiers")} · {draft.modifierGroupIds.length}</summary>
-            {groups.data.map(group => <label key={group.id} className="flex min-h-11 cursor-pointer items-center gap-3 [overflow-wrap:anywhere]">
-              <input type="checkbox" className="size-5 shrink-0 accent-primary" checked={draft.modifierGroupIds.includes(group.id)}
-                onChange={event => change("modifierGroupIds", event.target.checked ?
-                  [...draft.modifierGroupIds, group.id] : draft.modifierGroupIds.filter(id => id !== group.id))} />
-              <bdi>{catalogName(group, locale)}</bdi></label>)}
-          </details>}
-          <details>
-            <summary className={disclosure}>{t("catalog.menu")}</summary>
-            <div className={grid}>
+          <div className="rounded-2xl bg-muted/40 p-2">
+            <button type="button" aria-expanded={openOther} onClick={() => setOpenOther(v => !v)} className={sectionBtn}>
+              <span className="flex flex-wrap items-center gap-2">
+                <span>{t("catalog.other")}</span>
+                {!openOther && draft.soldOut && <StatusPill tone="warning">{t("products.soldOut")}</StatusPill>}
+              </span>
+              {openOther ? <Minus aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : <Plus aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+            </button>
+            {openOther && <div className="space-y-3 px-2 pb-2 pt-2">
+              <div className={grid}>
+                <label className={field}>{t(locale === "ar" ? "catalog.english" : "catalog.arabic")}
+                  <Input dir="auto" maxLength={160} {...bind("secondary")} /></label>
+                <label className={field}>{t("products.sku")}<Input dir="ltr" maxLength={80} {...bind("sku")} /></label>
+                {!draft.trackStock && !exactCost && <>{unit}{cost}</>}
+                <label className={field}>{t("products.type")}
+                  <NativeSelect value={draft.productType} onChange={event => change("productType", event.target.value as ProductType)}>
+                    {types.map(key => <option key={key} value={key}>{t(`products.type.${key}`)}</option>)}
+                  </NativeSelect></label>
+              </div>
+              <label className={toggle}>{t("products.soldOut")}
+                <Switch checked={draft.soldOut} onCheckedChange={v => change("soldOut", v)} /></label>
+            </div>}
+          </div>
+          {groups.isError ? <QueryState query={groups} /> : !!groups.data?.length && <div className="rounded-2xl bg-muted/40 p-2">
+            <button type="button" aria-expanded={openModifiers} onClick={() => setOpenModifiers(v => !v)} className={sectionBtn}>
+              <span className="flex flex-wrap items-center gap-2">
+                <span>{t("nav.modifiers")}</span>
+                <StatusPill tone={draft.modifierGroupIds.length ? "primary" : "neutral"}>{draft.modifierGroupIds.length}</StatusPill>
+              </span>
+              {openModifiers ? <Minus aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : <Plus aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+            </button>
+            {openModifiers && <div className="px-2 pb-2 pt-1">
+              {groups.data.map(group => <label key={group.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2 hover:bg-muted/60 [overflow-wrap:anywhere]">
+                <input type="checkbox" className="size-5 shrink-0 accent-primary" checked={draft.modifierGroupIds.includes(group.id)}
+                  onChange={event => change("modifierGroupIds", event.target.checked ?
+                    [...draft.modifierGroupIds, group.id] : draft.modifierGroupIds.filter(id => id !== group.id))} />
+                <bdi>{catalogName(group, locale)}</bdi></label>)}
+            </div>}
+          </div>}
+          <div className="rounded-2xl bg-muted/40 p-2">
+            <button type="button" aria-expanded={openMenu} onClick={() => setOpenMenu(v => !v)} className={sectionBtn}>
+              <span className="flex flex-wrap items-center gap-2">
+                <span>{t("catalog.menu")}</span>
+                {!openMenu && draft.menuVisible && <StatusPill tone="info">{locale === "ar" ? "ظاهر" : "Visible"}</StatusPill>}
+              </span>
+              {openMenu ? <Minus aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : <Plus aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+            </button>
+            {openMenu && <div className={grid + " px-2 pb-2 pt-2"}>
               <label className={field + " sm:col-span-2"}>{t("common.imageUrl")}
                 <Input dir="ltr" placeholder="https://…" maxLength={500} {...bind("imageUrl")} aria-invalid={invalidPhoto} /></label>
               {image && image !== badPhoto && <img src={image} loading="lazy" key={image} alt="" referrerPolicy="no-referrer"
-                className="size-24 rounded-lg object-contain sm:col-span-2" onError={() => setBadPhoto(image)} />}
+                className="size-24 rounded-xl object-contain sm:col-span-2" onError={() => setBadPhoto(image)} />}
               {invalidPhoto && <p role="alert" className="text-sm text-destructive sm:col-span-2">{t("catalog.photoFailed")}</p>}
               <label className={field}>{t("catalog.descAr")}<Textarea dir="rtl" maxLength={2000} {...bind("descriptionAr")} /></label>
               <label className={field}>{t("catalog.desc")}<Textarea dir="ltr" maxLength={2000} {...bind("description")} /></label>
@@ -241,16 +272,16 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
                 <Switch checked={draft.menuVisible} onCheckedChange={v => change("menuVisible", v)} /></label>
               <label className={field}>{t("catalog.position")}<Input dir="ltr" inputMode="numeric" maxLength={9}
                 aria-invalid={!!draft.menuSortOrder && !/^-?[0-9٠-٩۰-۹]+$/.test(draft.menuSortOrder)} {...bind("menuSortOrder")} /></label>
-            </div>
-          </details>
+            </div>}
+          </div>
         </fieldset>
       </div>
       <div className="space-y-2">
-        {unitConflict ? <p role="alert" className="text-sm text-destructive">
+        {unitConflict ? <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">
           {refresh.isError && (locale === "ar" ? "تعذّر تحميل المنتج. " : "Couldn’t reload the product. ")}
           {locale === "ar" ? "تغيّرت وحدة البيع. أعد تحميل المنتج وأدخل تعديلاتك من جديد." :
             "The sale unit changed. Reload the product and re-enter your changes."}
-        </p> : error && <p role="alert" className="text-sm text-destructive">{stale && refresh.isError ? t("catalog.costUnavailable") : error}</p>}
+        </p> : error && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{stale && refresh.isError ? t("catalog.costUnavailable") : error}</p>}
         {(unitConflict || stale) && <Button variant="outline" disabled={refresh.isPending} onClick={() => refresh.mutate(reviewed?.cost?.toFixed(2) ?? "")}>
           {refresh.isPending ? t("common.loading") : unitConflict ? (locale === "ar" ? "إعادة تحميل المنتج" : "Reload product") : t("catalog.reviewCost")}
         </Button>}

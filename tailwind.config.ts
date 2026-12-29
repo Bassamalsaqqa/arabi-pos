@@ -14,8 +14,8 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: ['Cairo', 'Inter', 'system-ui', 'sans-serif'],
-        latin: ['Inter', 'Cairo', 'system-ui', 'sans-serif'],
+        sans: ['Manrope', 'IBM Plex Sans Arabic', 'system-ui', 'sans-serif'],
+        latin: ['Manrope', 'IBM Plex Sans Arabic', 'system-ui', 'sans-serif'],
       },
       textColor: { primary: { DEFAULT: "hsl(var(--primary-text))" } },
       colors: {

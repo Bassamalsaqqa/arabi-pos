@@ -45,19 +45,19 @@ export function PaymentHistory({ bill, blocked }: { bill: SupplierBill; blocked:
   }
 
   return <>
-    <h3 className="mt-2 font-semibold">{t("bills.paymentHistory")}</h3>
+    <h3 className="mt-2 text-sm font-bold">{t("bills.paymentHistory")}</h3>
     {!bill.payments.length && <p className="pt-2 text-sm text-muted-foreground">{t("bills.emptyPayments")}</p>}
     {bill.payments.map(p => {
       if (p.reversalOfId && originals.has(p.reversalOfId)) return null;
       const linked = corrections.get(p.id);
       const canCorrect = allowed && p.canReverse === true && p.billId === bill.id && p.amount > 0 && !p.reversalOfId && !linked;
-      return <div key={p.id} className="grid min-w-0 gap-2 border-t py-3 text-sm"
+      return <div key={p.id} className={`grid min-w-0 gap-2 border-t py-3 text-sm ${linked ? "rounded-xl bg-card/80 px-3" : ""}`}
         role={linked ? "group" : undefined} aria-label={linked ? t("bills.corrected") : undefined}>
         <PaymentLine payment={p} label={linked ? t("bills.original") : p.reversalOfId ? t("bills.correction") : undefined} />
-        {linked?.map(c => <div key={c.id} className="border-s-2 border-primary ps-3">
+        {linked?.map(c => <div key={c.id} className="border-s-4 border-s-primary ps-3">
           <PaymentLine payment={c} label={t("bills.correction")} />
         </div>)}
-        {canCorrect && <Button variant="secondary" className="justify-self-start whitespace-normal" onClick={() => select(p.id)}>{t("bills.correct")}</Button>}
+        {canCorrect && <Button variant="secondary" size="sm" className="justify-self-start whitespace-normal" onClick={() => select(p.id)}>{t("bills.correct")}</Button>}
         {selected === p.id && !linked && <CorrectionDialog bill={bill} payment={p} enabled={canCorrect} onClose={() => select(undefined)} />}
       </div>;
     })}
@@ -89,22 +89,23 @@ function CorrectionDialog({ bill, payment, enabled, onClose }: {
   const busy = correction.isPending;
   const canSubmit = enabled && (correction.retryOnly || valid) && !busy && !correction.isSuccess;
   return <Dialog open onOpenChange={open => { if (!open && !submitting.current) onClose(); }}>
-    <DialogContent className="max-w-md [overflow-wrap:anywhere]">
+    <DialogContent className="max-w-md rounded-2xl [overflow-wrap:anywhere]">
       <DialogHeader>
-        <DialogTitle>{t("bills.correct")}</DialogTitle>
+        <DialogTitle className="text-xl font-bold">{t("bills.correct")}</DialogTitle>
         <DialogDescription><bdi>{bill.supplierName}</bdi>{bill.invoiceNumber && <> · <bdi>{bill.invoiceNumber}</bdi></>}</DialogDescription>
       </DialogHeader>
-      <div className="grid gap-2 rounded-lg bg-muted p-3 text-sm">
+      <div className="grid gap-2.5 rounded-xl bg-muted/70 p-4 text-sm">
         <PaymentLine payment={payment} />
-        {!correction.retryOnly && (ineligible ? <p role="alert">{t("bills.ineligible")}</p>
-          : after === undefined ? <QueryState query={balance} /> : <div className="flex flex-wrap justify-between gap-1 border-t pt-2">
-            {t("bills.afterCorrection")}<bdi className="num font-bold">{money(after)}</bdi>
+        {!correction.retryOnly && (ineligible ? <p role="alert" className="font-semibold text-warning">{t("bills.ineligible")}</p>
+          : after === undefined ? <QueryState query={balance} /> : <div className="flex flex-wrap items-baseline justify-between gap-2 border-t pt-2.5">
+            <span className="font-medium text-muted-foreground">{t("bills.afterCorrection")}</span>
+            <bdi className="num text-lg font-bold">{money(after)}</bdi>
           </div>)}
       </div>
-      <label className="grid gap-1 text-sm font-medium">{t("bills.correctionReason")}
-        <Textarea dir="auto" required maxLength={500} disabled={correction.locked || ineligible} value={reason} onChange={e => setReason(e.target.value)} />
+      <label className="grid gap-1.5 text-sm font-semibold">{t("bills.correctionReason")}
+        <Textarea className="rounded-xl bg-muted/50" dir="auto" required maxLength={500} disabled={correction.locked || ineligible} value={reason} onChange={e => setReason(e.target.value)} />
       </label>
-      <label className="flex min-h-11 cursor-pointer items-start gap-3">
+      <label className="flex min-h-12 cursor-pointer items-start gap-3 rounded-xl bg-muted/60 px-3.5 py-2.5 text-sm font-medium">
         <Checkbox className="mt-0.5 size-5" checked={correction.retryOnly || confirmed} disabled={correction.locked || after === undefined}
           onCheckedChange={v => {
             if (v && correction.isError) correction.reset();
@@ -113,12 +114,12 @@ function CorrectionDialog({ bill, payment, enabled, onClose }: {
         {t(payment.method === "cash" ? "bills.cashUnpaid" : "bills.unpaidConfirmed")}
       </label>
       {correction.isError && (billBalanceChanged(correction.error)
-        ? after !== undefined && <p role="alert" className="text-destructive">{t("bills.reviewCorrection")}</p>
-        : <p role="alert" className="text-destructive">{explain(correction.error)}</p>)}
-      {correction.isSuccess && <p role="alert" className="text-destructive">{t("bills.checkCorrection")}</p>}
-      <DialogFooter>
+        ? after !== undefined && <p role="alert" className="surface-danger px-3.5 py-2.5 text-sm font-medium">{t("bills.reviewCorrection")}</p>
+        : <p role="alert" className="surface-danger px-3.5 py-2.5 text-sm font-medium">{explain(correction.error)}</p>)}
+      {correction.isSuccess && <p role="alert" className="surface-warning px-3.5 py-2.5 text-sm font-medium text-warning">{t("bills.checkCorrection")}</p>}
+      <DialogFooter className="sticky bottom-0 bg-card pt-2">
         <Button variant="outline" disabled={busy} onClick={onClose}>{t("common.cancel")}</Button>
-        <Button disabled={!canSubmit} onClick={() => {
+        <Button size="lg" disabled={!canSubmit} onClick={() => {
           if (!canSubmit || submitting.current) return;
           submitting.current = true;
           correction.mutate(undefined, {

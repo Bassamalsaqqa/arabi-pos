@@ -1,4 +1,5 @@
 import { Plus, Trash2 } from "lucide-react";
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -9,8 +10,10 @@ type Slots = StoreOnlineMenu["schedule"][string];
 
 export function MenuHours({ draft, patch }: { draft: StoreOnlineMenu; patch: PatchMenu }) {
   const { t } = useI18n();
-  return <details className="surface-panel min-w-0">
-    <summary className="cursor-pointer px-4 py-4 text-lg font-semibold sm:px-6">{t("menu.hours")}</summary>
+  return <details className="group surface-panel min-w-0">
+    <summary className="flex cursor-pointer items-center gap-2 px-4 py-4 text-lg font-semibold sm:px-6">
+      {t("menu.hours")}<DisclosureIndicator />
+    </summary>
     <div className="px-4 pb-2 sm:px-6">
       <p className="mb-4 text-sm text-muted-foreground">{t("menu.hoursTip", { zone: draft.timezone })}</p>
       {menuDays.map(day => {

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { ReturnOutcome } from "./ReturnOutcome";
 import { useLedger } from "@/hooks/useLedger";
 import { ReceiptDateTime } from "@/components/ReceiptDateTime";
 import { formatMoney, useI18n } from "@/i18n/I18nProvider";
@@ -17,12 +18,13 @@ export function PendingReturns({ claims }: { claims: CollectionReturn[] }) {
   const { t } = useI18n();
   const [id, select] = useState<string>();
   const selected = claims.find(c => c.id === id);
-  return <section className="mb-4 divide-y rounded-xl border border-warning/60 bg-card px-4">
-    <h2 className="py-3 font-bold">{t("collection.title")} · {claims.length}</h2>
+  return <section className="mb-4 divide-y rounded-2xl bg-card px-4 [overflow-wrap:anywhere]">
+    <h2 className="-mx-4 rounded-t-2xl bg-[hsl(var(--arabi-honey))] px-4 py-3 text-lg font-bold text-[hsl(var(--arabi-warn))]">{t("collection.title")} · {claims.length}</h2>
     {claims.map(claim => <div key={claim.id} className="flex flex-wrap items-center gap-3 py-3">
       <Details claim={claim} />
-      <Button variant="outline" onClick={() => select(claim.id)}>
-        {t("collection.review")}<span className="sr-only"> {claim.number}</span>
+      <Button variant="outline" aria-label={t("collection.review") + " " + claim.number}
+        onClick={() => select(claim.id)}>
+        {t("collection.review")}
       </Button>
     </div>)}
     {selected && <Review key={selected.id} claim={selected} onClose={() => select(undefined)} />}
@@ -36,9 +38,9 @@ function Details({ claim }: { claim: CollectionReturn }) {
   return <div className="min-w-0 flex-1 basis-60 space-y-1 [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-baseline justify-between gap-1 font-semibold">
       <bdi>{claim.customer}</bdi>
-      <span>{t(`expenses.method.${claim.method}`)} · <bdi className="num">{formatMoney(claim.amount, claim.currency ?? currency, locale)}</bdi></span>
+      <span>{t(`expenses.method.${claim.method}`)} · <bdi dir="ltr" className="num text-lg">{formatMoney(claim.amount, claim.currency ?? currency, locale)}</bdi></span>
     </div>
-    <div className="text-sm"><bdi>{claim.number}</bdi> · <bdi>{claim.operator}</bdi>{claim.register && <> · <bdi>{claim.register}</bdi></>}</div>
+    <div className="text-sm"><bdi dir="ltr">{claim.number}</bdi> · <bdi>{claim.operator}</bdi>{claim.register && <> · <bdi>{claim.register}</bdi></>}</div>
     <span className="text-sm text-muted-foreground"><ReceiptDateTime iso={claim.reservedAt} timeZone={zone} /></span>
   </div>;
 }
@@ -69,31 +71,24 @@ function Review({ claim, onClose }: { claim: CollectionReturn; onClose: () => vo
     onSettled: () => { void refresh(); },
   });
   return <Dialog open onOpenChange={open => !open && !save.isPending && onClose()}>
-    <DialogContent className="max-w-md gap-3 [overflow-wrap:anywhere]">
+    <DialogContent className="gap-3 [overflow-wrap:anywhere]">
       <DialogHeader>
         <DialogTitle>{t("collection.review")}</DialogTitle>
-        <DialogDescription>{t("collection.noRepeat")}</DialogDescription>
+        <DialogDescription className="rounded-xl bg-[hsl(var(--arabi-honey))] p-3 text-base font-medium text-[hsl(var(--arabi-warn))]">{t("collection.noRepeat")}</DialogDescription>
       </DialogHeader>
-      <div className="rounded-lg bg-muted p-3">
+      <div className="rounded-xl bg-muted p-3">
         <Details claim={claim} />
-        <p className="mt-1 text-sm">{claim.reason}</p>
+        <p className="mt-1 text-sm"><bdi>{claim.reason}</bdi></p>
       </div>
-      <fieldset className="grid min-w-0 gap-2 text-sm" disabled={save.isPending}>
-        <legend className="font-semibold">{t("collection.outcome")}</legend>
-        <div className="flex flex-wrap gap-x-4">
-          {(["cancelled", "returned"] as const).map(value => (
-            <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2">
-              <input type="radio" name="outcome" className="size-5 accent-primary" checked={decision === value}
-                onChange={() => { decide(value); verify(false); setReference(""); }} />
-              {t(`collection.${value}`)}
-            </label>
-          ))}
-        </div>
+      <fieldset className="grid min-w-0 gap-3" disabled={save.isPending}>
+        <ReturnOutcome name="outcome" decision={decision} onChange={value => {
+          decide(value); verify(false); setReference(""); setReason("");
+        }} />
         <label className="space-y-1 font-medium">{t("drawer.reviewNote")}
-          <Textarea rows={2} maxLength={500} required value={reason} onChange={e => setReason(e.target.value)} />
+          <Textarea dir="auto" rows={2} maxLength={500} required value={reason} onChange={e => setReason(e.target.value)} />
         </label>
         {card && <label className="space-y-1 font-medium">{t("ledger.referenceTerminal")} ({t("common.optional")})
-          <Input maxLength={100} value={reference} onChange={e => { setReference(e.target.value); verify(false); }} />
+          <Input dir="auto" maxLength={100} value={reference} onChange={e => { setReference(e.target.value); verify(false); }} />
         </label>}
         <label className="flex min-h-11 items-center gap-3">
           <input type="checkbox" className="size-5 shrink-0 accent-primary" checked={stopped} onChange={e => stop(e.target.checked)} />

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface SummaryValue {
@@ -22,7 +21,7 @@ export function AccountSummary({ items, className }: { items: SummaryValue[]; cl
         );
         const contents = <>
           <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-muted-foreground max-sm:flex-[1_1_7rem] sm:justify-between">
-            {item.label}{item.onSelect && <ChevronRight className="size-4 shrink-0 rtl:rotate-180" aria-hidden />}
+            {item.onSelect ? <span className="font-semibold text-primary underline underline-offset-4">{item.label}</span> : item.label}
           </span>
           <span className="max-w-full text-xl font-bold leading-snug max-sm:ms-auto max-sm:w-max max-[360px]:text-lg sm:text-2xl">
             <bdi className="num">{item.value}</bdi>

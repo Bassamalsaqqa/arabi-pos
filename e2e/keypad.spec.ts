@@ -31,7 +31,7 @@ async function checkKeys(dialog: Locator) {
 }
 
 async function checkActions(page: Page) {
-  const actions = page.locator(".till-actions > button");
+  const actions = page.locator(".pos-action-primary, .pos-action-secondary");
   await expect(actions).toHaveCount(4);
   for (const button of await actions.all()) await expect(button).toBeInViewport({ ratio: 1 });
   const issues = await actions.evaluateAll(buttons => buttons.flatMap(button => {
@@ -73,12 +73,22 @@ test.describe("touch tender", () => {
         await expect(page.locator(".till-switch ~ p[role=status]").first()).toBeVisible();
         await expect(page.locator(".till-workspace")).toHaveAttribute("data-separate", "true");
         await expect(pay).toBeInViewport({ ratio: 1 });
+        // Exercise a fallback-to-webfont swap even if the browser cached the font before reload.
+        const fallback = width === 320 && locale === "en"
+          ? await page.addStyleTag({ content: ".till-switch button { font-family: system-ui; }" })
+          : null;
         before = await pay.boundingBox();
         if (earlyTap) {
           await tap(page, pay);
           await expect(pay).toHaveAttribute("aria-pressed", "true");
+          expect(await pay.boundingBox()).toEqual(before);
           await expect(loading.first()).toBeInViewport({ ratio: 1 });
           await expect(page.locator(".till-payment")).toBeHidden();
+        }
+        if (fallback) {
+          await fallback.evaluate(el => el.remove());
+          await page.evaluate(() => document.fonts.ready);
+          expect(await pay.boundingBox()).toEqual(before);
         }
       } finally {
         store.release();
@@ -205,7 +215,15 @@ test.describe("touch tender", () => {
         await page.getByRole("main").evaluate(el => { el.scrollTop = 0; });
         await tap(page, resume);
         await expect(resume).toHaveCount(0);
-        await expect(page.getByTestId("show-ticket")).toContainText("4.00");
+        const ticket = page.getByTestId("show-ticket");
+        const total = ticket.locator("bdi");
+        await expect(ticket).toHaveAttribute("aria-pressed", "false");
+        await expect(total).toContainText("4.00");
+        await expect(total).toBeInViewport({ ratio: 1 });
+        await tap(page, ticket);
+        await expect(ticket).toHaveAttribute("aria-pressed", "true");
+        await expect(total).toContainText("4.00");
+        await expect(total).toBeInViewport({ ratio: 1 });
         await tap(page, page.getByTestId("show-pay"));
         await expect(page.locator("#cash-received")).toBeEnabled();
         const current = await request.get(base + "/cash-sessions/" + next.id + "/stats", { headers });
@@ -431,9 +449,27 @@ for (const [profile, chromium, webkit] of [
       await page.setViewportSize(portrait);
       await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
       const show = profile === "phone" ? "show-pay" : "show-ticket";
-      await tap(page, page.getByTestId(show));
       const cash = page.locator("#cash-received");
-      await tap(page, cash);
+      await expect(cash).toBeHidden();
+      // Tap where the field first appears. A fresh measurement after the pane
+      // opens can miss a layout shift between the first paint and touch-down.
+      const firstTarget = await cash.evaluateHandle(field => ({
+        point: new Promise<{ x: number; y: number }>(resolve => {
+          const observer = new ResizeObserver(() => {
+            const box = field.getBoundingClientRect();
+            if (!box.width || !box.height) return;
+            observer.disconnect();
+            resolve({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+          });
+          observer.observe(field);
+        }),
+      }));
+      await tap(page, page.getByTestId(show));
+      await expect(cash).toBeEnabled();
+      await expect(cash).toBeInViewport({ ratio: 1 });
+      const point = await firstTarget.evaluate(target => target.point);
+      await firstTarget.dispose();
+      await page.touchscreen.tap(point.x, point.y);
       await expect(cash).toBeFocused();
       const open = page.getByRole("button", { name: ar ? "فتح لوحة الأرقام" : "Open numeric keypad", exact: true });
       await tap(page, open);

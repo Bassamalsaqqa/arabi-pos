@@ -73,42 +73,42 @@ export function BillPayment({ bill, onClose }: { bill: Pick<SupplierBill, "id" |
   const error = pay.isError ? explain(pay.error) : undefined;
   return (
     <Dialog open onOpenChange={next => !next && !pay.isPending && onClose()}>
-      <DialogContent className="max-w-lg gap-3 [overflow-wrap:anywhere]">
+      <DialogContent className="max-w-lg gap-3.5 rounded-2xl [overflow-wrap:anywhere]">
         <DialogHeader>
-          <DialogTitle>{t(pending ? "bills.reviewPayment" : "bills.payNow")}</DialogTitle>
+          <DialogTitle className="text-xl font-bold">{t(pending ? "bills.reviewPayment" : "bills.payNow")}</DialogTitle>
           <DialogDescription><bdi>{bill.supplierName}</bdi>{bill.invoiceNumber && <> · <bdi>{bill.invoiceNumber}</bdi></>}</DialogDescription>
         </DialogHeader>
-        {pending === "unavailable" ? <p role="alert" className="text-destructive">{t("tender.cannotSave")}</p> :
-          saved ? <p role="alert" className="rounded-lg bg-muted p-3 text-sm">{t("bills.unconfirmed")}</p> :
+        {pending === "unavailable" ? <p role="alert" className="surface-danger p-3.5 text-sm font-medium">{t("tender.cannotSave")}</p> :
+          saved ? <p role="alert" className="surface-warning p-3.5 text-sm font-medium text-warning">{t("bills.unconfirmed")}</p> :
           !current ? <QueryState query={balance} /> : <>
-            <div role="status" className="flex flex-wrap items-center justify-between gap-2">
-              {t("bills.remaining")}<bdi className="num text-xl font-bold">{money(current.remainingAmount)}</bdi>
+            <div role="status" className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-muted/70 px-4 py-3">
+              {t("bills.remaining")}<bdi className="num text-2xl font-bold">{money(current.remainingAmount)}</bdi>
             </div>
-            {!payable && <p role="alert">{t(current.needsReview ? "purchase.review" : current.creditedAmount ? "supplier.settled" : "bills.statusPaid")}</p>}
+            {!payable && <p role="alert" className="surface-warning p-3 text-sm font-medium text-warning">{t(current.needsReview ? "purchase.review" : current.creditedAmount ? "supplier.settled" : "bills.statusPaid")}</p>}
           </>}
-        <fieldset className="grid min-w-0 grid-cols-1 gap-3" disabled={!!pending || pay.isPending} aria-label={t("bills.payNow")}>
+        <fieldset className="grid min-w-0 grid-cols-1 gap-3.5" disabled={!!pending || pay.isPending} aria-label={t("bills.payNow")}>
           <PaymentMethodField methods={["cash", "card", "transfer"]} value={method} onChange={setMethod} />
           {!pending && cash && (shift.isPending || shift.isError ? <QueryState query={shift} /> :
-            !shift.data && <Link className="flex min-h-11 items-center text-primary underline" to="/cash-sessions">{t("bills.requireSession")}</Link>)}
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-1">
-              <label htmlFor="bill-payment" className="text-sm font-medium">{t("common.amount")}</label>
-              {!pending && <Button variant="link" disabled={!payable} onClick={() => payable && editAmount(current.remainingAmount.toFixed(2))}>{t("ledger.payAll")}</Button>}
+            !shift.data && <Link className="surface-warning flex min-h-11 items-center px-3.5 py-2 text-sm font-semibold text-warning underline" to="/cash-sessions">{t("bills.requireSession")}</Link>)}
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="bill-payment" className="text-sm font-semibold">{t("common.amount")}</label>
+              {!pending && <Button variant="secondary" size="sm" disabled={!payable} onClick={() => payable && editAmount(current.remainingAmount.toFixed(2))}>{t("ledger.payAll")}</Button>}
             </div>
-            <AmountInput id="bill-payment" autoFocus={!pending} required value={draft} onValueChange={editAmount} className="h-14 text-2xl font-bold md:text-2xl"
+            <AmountInput id="bill-payment" autoFocus={!pending} required value={draft} onValueChange={editAmount} className="min-h-14 rounded-xl bg-muted/50 text-2xl font-bold md:text-2xl"
               aria-invalid={exceeds} aria-describedby={exceeds ? "bill-overpayment" : undefined} />
           </div>
-          <label className="space-y-1 text-sm font-medium">{t("common.note")} ({t("common.optional")})
-            <Input dir="auto" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
+          <label className="space-y-1.5 text-sm font-semibold">{t("common.note")} ({t("common.optional")})
+            <Input className="min-h-11 rounded-xl bg-muted/50" dir="auto" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
           </label>
         </fieldset>
-        {exceeds ? <p id="bill-overpayment" role="alert" className="text-destructive">{t("ledger.invalidBalance")}</p> :
-          payable && remaining != null && <div role="status" className="flex flex-wrap justify-between gap-1 rounded-lg bg-muted p-3">
-            {t("ledger.remaining")}<bdi className="num font-bold">{money(remaining)}</bdi>
+        {exceeds ? <p id="bill-overpayment" role="alert" className="surface-danger px-3.5 py-2.5 text-sm font-semibold">{t("ledger.invalidBalance")}</p> :
+          payable && remaining != null && <div role="status" className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-[hsl(var(--success-soft))] px-4 py-3 text-[hsl(var(--success))]">
+            {t("ledger.remaining")}<bdi className="num text-xl font-bold">{money(remaining)}</bdi>
           </div>}
         {error && !exceeds && pending !== "unavailable" && (!saved || error !== t("ledger.retry")) &&
-          <p role="alert" className="text-destructive">{error}</p>}
-        <DialogFooter>
+          <p role="alert" className="surface-danger px-3.5 py-2.5 text-sm font-medium">{error}</p>}
+        <DialogFooter className="sticky bottom-0 bg-card pt-2">
           <Button variant="outline" onClick={onClose} disabled={pay.isPending}>{t(pending ? "common.close" : "common.cancel")}</Button>
           <Button size="lg" disabled={!canSubmit} onClick={submit}>
             {t(saved ? "bills.retryPayment" : "common.confirm")}

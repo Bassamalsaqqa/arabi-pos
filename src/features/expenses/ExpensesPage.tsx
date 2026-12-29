@@ -43,21 +43,23 @@ export default function ExpensesPage() {
     <PageContainer>
       <div className="page-grid">
         <PageHeader title={t("expenses.title")} actions={
-          <Button onClick={() => setEditing("new")}>
+          <Button size="lg" onClick={() => setEditing("new")}>
             {!pendingExpense && <Plus />}{t(pendingExpense ? "expense.review" : "expenses.add")}
           </Button>
         } />
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div role="group" aria-label={t("common.date")} className="grid max-w-full grid-cols-2 gap-1 rounded-xl bg-muted p-1">
-            {[true, false].map(value => <Button key={String(value)} variant={today === value ? "outline" : "ghost"}
-              className="whitespace-normal px-3" aria-pressed={today === value} onClick={() => setToday(value)}>{t(value ? "common.today" : "history.all")}</Button>)}
+            {[true, false].map(value => <Button key={String(value)} variant="choice"
+              className="whitespace-normal rounded-lg px-4 aria-pressed:shadow-xs" aria-pressed={today === value} onClick={() => setToday(value)}>{t(value ? "common.today" : "history.all")}</Button>)}
           </div>
-          <label className="flex min-h-11 cursor-pointer items-center gap-3">
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-1 text-sm font-medium">
             <Switch checked={includeReversed} onCheckedChange={showReversed} />{t("expense.includeReversed")}
           </label>
         </div>
         {list.isError || list.isPending ? <QueryState query={list} /> : !list.data.length ?
-          <EmptyState icon={<Receipt />} title={t(today ? "expense.emptyToday" : "expense.empty")} /> : <>
+          <div className="rounded-2xl border bg-card shadow-xs">
+            <EmptyState icon={<Receipt className="size-8" />} title={t(today ? "expense.emptyToday" : "expense.empty")} />
+          </div> : <>
             <AccountSummary items={[
               { label: t("expense.total"), emphasis: true, value: money(total()) },
               { label: t("ledger.expenseCash"), value: money(total(true)) },
@@ -113,36 +115,37 @@ function ExpenseDialog({ original, categories, zone, onClose }: {
   const message = saved?.paymentMethod === "cash" ? t("expense.cashPending") : rejectedShift ? t("expense.shiftRejected") : save.message;
   return (
     <Dialog open onOpenChange={next => !next && !save.isPending && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md rounded-2xl">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className="text-xl font-bold">{title}</DialogTitle>
           {original && <DialogDescription>{t("expense.reasonHelp")}</DialogDescription>}
         </DialogHeader>
-        {message && <p role="alert" className={saved ? "rounded-lg bg-muted p-3 text-sm" : "text-destructive"}>{message}</p>}
+        {message && <p role="alert" className={saved ? "surface-warning p-3.5 text-sm font-medium text-warning" : "surface-danger p-3.5 text-sm font-medium"}>{message}</p>}
         <fieldset className="grid min-w-0 gap-4" disabled={save.locked || save.isPending} aria-label={title}>
-          {original ? <div className="space-y-1 rounded-xl bg-muted p-3 [overflow-wrap:anywhere]">
-            <p className="flex flex-wrap justify-between gap-1 font-semibold">
-              <bdi>{original.category}</bdi><bdi className="num">{money(original.amount)}</bdi>
+          {original ? <div className="space-y-1.5 rounded-xl bg-muted/70 p-4 [overflow-wrap:anywhere]">
+            <p className="flex flex-wrap items-baseline justify-between gap-2">
+              <bdi className="text-base font-bold">{original.category}</bdi>
+              <bdi className="num text-2xl font-bold">{money(original.amount)}</bdi>
             </p>
-            <p className="text-sm">{t(`expenses.method.${original.paymentMethod}`)}{zone && <> · <bdi>{formatDateTime(original.createdAt, locale, zone)}</bdi></>}</p>
+            <p className="text-sm text-muted-foreground">{t(`expenses.method.${original.paymentMethod}`)}{zone && <> · <bdi>{formatDateTime(original.createdAt, locale, zone)}</bdi></>}</p>
             {original.reference && <p className="text-sm text-muted-foreground"><bdi>{original.reference}</bdi></p>}
           </div> : <>
-            <label className="space-y-1 text-sm font-medium">{t("expenses.category")}
-              <Input autoFocus={!save.locked} list="expense-categories" maxLength={120} required value={category} onChange={e => setCategory(e.target.value)} />
+            <label className="space-y-1.5 text-sm font-semibold">{t("expenses.category")}
+              <Input className="min-h-11 rounded-xl bg-muted/50" autoFocus={!save.locked} list="expense-categories" maxLength={120} required value={category} onChange={e => setCategory(e.target.value)} />
             </label>
             <datalist id="expense-categories">{categories.map(c => <option key={c} value={c} />)}</datalist>
-            <label className="space-y-1 text-sm font-medium">{t("common.amount")}
-              <AmountInput required value={draft} onValueChange={setDraft} className="h-14 text-2xl font-bold" />
+            <label className="space-y-1.5 text-sm font-semibold">{t("common.amount")}
+              <AmountInput required value={draft} onValueChange={setDraft} className="min-h-14 rounded-xl bg-muted/50 text-2xl font-bold" />
             </label>
             <PaymentMethodField methods={["cash", "card", "transfer", "other"]} value={method} onChange={setMethod} />
             {!save.locked && method === "cash" && (session.isError || session.isPending ? <QueryState query={session} /> : !session.data &&
-              <Link to="/cash-sessions" className="flex min-h-11 items-center font-semibold text-primary underline">{t("expenses.requireSession")}</Link>)}
-            <label className="space-y-1 text-sm font-medium">{t("ledger.reference")}{!required && " (" + t("common.optional") + ")"}
-              <Input required={required} maxLength={120} value={reference} onChange={e => setReference(e.target.value)} />
+              <Link to="/cash-sessions" className="surface-warning flex min-h-11 items-center px-3.5 py-2 text-sm font-semibold text-warning underline">{t("expenses.requireSession")}</Link>)}
+            <label className="space-y-1.5 text-sm font-semibold">{t("ledger.reference")}{!required && " (" + t("common.optional") + ")"}
+              <Input className="min-h-11 rounded-xl bg-muted/50" required={required} maxLength={120} value={reference} onChange={e => setReference(e.target.value)} />
             </label>
           </>}
-          <label className="space-y-1 text-sm font-medium">{t(original ? "ledger.reason" : "common.note")}
-            <Input required={!!original} maxLength={original ? 500 : 2000} value={note} onChange={e => setNote(e.target.value)} />
+          <label className="space-y-1.5 text-sm font-semibold">{t(original ? "ledger.reason" : "common.note")}
+            <Input className="min-h-11 rounded-xl bg-muted/50" required={!!original} maxLength={original ? 500 : 2000} value={note} onChange={e => setNote(e.target.value)} />
           </label>
         </fieldset>
         <DialogFooter className="sticky bottom-0 bg-card pt-2">

@@ -382,7 +382,7 @@ for (const locale of ["ar", "en"] as const) {
     api.listPlans.mockResolvedValue([trial, plan, { ...plan, id: "basic", code: "basic", monthlyPrice: null },
       { ...plan, id: "other", code: "other", currency: "USD" }]);
     mount(locale);
-    const select = await screen.findByLabelText(ar ? "الخطة" : "Plan");
+    const select = await screen.findByLabelText(ar ? "الخطة" : "Plan", { selector: "select" });
     expect(select).toHaveValue("");
     expect(within(select).getAllByRole("option").map(option => option.getAttribute("value"))).toEqual(["", "pro"]);
     const options = screen.getByTestId("setup-options");
@@ -425,7 +425,7 @@ for (const locale of ["ar", "en"] as const) {
   it("defaults only to a free trial and never silently switches to a paid rate · " + locale, async () => {
     api.listPlans.mockResolvedValue([{ ...trial, active: true, yearlyPrice: 25 }, plan]);
     mount(locale);
-    const select = await screen.findByLabelText(ar ? "الخطة" : "Plan");
+    const select = await screen.findByLabelText(ar ? "الخطة" : "Plan", { selector: "select" });
     expect(select).toHaveValue("trial");
     expect(select).not.toBeVisible();
     fireEvent.change(document.querySelector("#interval")!, { target: { value: "yearly" } });
@@ -579,12 +579,9 @@ for (const locale of ["ar", "en"] as const) {
     mount(locale, admin ? <AdminLoginPage /> : <LoginPage />);
     const toggle = await screen.findByRole("button", { name: ar ? "إظهار كلمة المرور" : "Show password" });
     if (!admin) {
-      const photo = document.querySelector("picture img");
-      expect(photo).toHaveAttribute("fetchpriority", "low");
-      expect(photo).not.toHaveAttribute("src");
-      const source = document.querySelector("picture source");
-      expect(source).toHaveAttribute("media", "(min-width: 1024px)");
-      expect(source).toHaveAttribute("srcset");
+      const logo = screen.getByRole("img", { name: ar ? "عربي" : "Arabi POS" });
+      expect(logo).toHaveAttribute("src", "/brand/" + locale.toUpperCase() + "-standard.svg");
+      expect(document.querySelector("picture, img[src$='.jpg']")).toBeNull();
     }
     const password = document.getElementById("password")!;
     document.querySelectorAll('form input:not([type="checkbox"])').forEach(input => expect(input).toHaveClass("md:text-base"));

@@ -93,58 +93,59 @@ function PaymentEntry({ customer, opening, onClose, onRecorded }: PaymentEvents 
 
   return (
     <Dialog open onOpenChange={next => !next && !post.isPending && onClose()}>
-      <DialogContent className="max-h-[94dvh] max-w-md overflow-y-auto [overflow-wrap:anywhere]">
+      <DialogContent className="max-h-[94dvh] max-w-md overflow-y-auto rounded-2xl [overflow-wrap:anywhere]">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className="text-xl font-bold">{title}</DialogTitle>
           <DialogDescription>{opening ? t("ledger.openingHelp") : customer.name}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-3">
-          <span>{opening ? customer.name : t("debts.balance")}</span>
-          <bdi className="num text-xl font-bold">{money(customer.totalDebt)}</bdi>
+        <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-muted/70 px-4 py-3">
+          <span className="text-sm font-medium text-muted-foreground">{opening ? customer.name : t("debts.balance")}</span>
+          <bdi className="num text-2xl font-bold">{money(customer.totalDebt)}</bdi>
         </div>
         {!opening && devices.isError && <QueryState query={devices} />}
-        {wrongRegister && <Link to="/cash-sessions" className="flex min-h-11 items-center font-semibold text-primary underline">{t("pos.checkRegister")}</Link>}
-        {tender.ready === false && <Link to="/cash-sessions" className="flex min-h-11 items-center font-semibold text-primary underline">{t("tender.reconcile")}</Link>}
+        {wrongRegister && <Link to="/cash-sessions" className="surface-warning flex min-h-11 items-center px-3.5 py-2 text-sm font-semibold text-warning underline">{t("pos.checkRegister")}</Link>}
+        {tender.ready === false && <Link to="/cash-sessions" className="surface-warning flex min-h-11 items-center px-3.5 py-2 text-sm font-semibold text-warning underline">{t("tender.reconcile")}</Link>}
         <fieldset className="grid min-w-0 gap-4" disabled={locked || post.isPending || !tender.ready || wrongRegister}>
         {!opening && <PaymentMethodField methods={methods} value={method}
           onChange={m => { setMethod(m); setConfirmed(false); setReference(""); }} />}
         {cash && (session.isPending || session.isError ? <QueryState query={session} /> :
-          !session.data && <Link className="flex min-h-11 items-center font-medium text-primary underline" to="/cash-sessions">{t("ledger.needDrawer")}</Link>)}
-        {opening && <label className="space-y-1 text-sm font-medium">{t("ledger.date")}
-          <Input type="date" value={day} max={today} disabled={!today} required onChange={event => setDay(event.target.value)} />
+          !session.data && <Link className="surface-warning flex min-h-11 items-center px-3.5 py-2 text-sm font-semibold text-warning underline" to="/cash-sessions">{t("ledger.needDrawer")}</Link>)}
+        {opening && <label className="space-y-1.5 text-sm font-semibold">{t("ledger.date")}
+          <Input className="min-h-11 rounded-xl bg-muted/50" type="date" value={day} max={today} disabled={!today} required onChange={event => setDay(event.target.value)} />
         </label>}
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center justify-between">
-            <Label htmlFor="account-amount">{t("common.amount")}</Label>
-            {!opening && <Button variant="link" size="sm" onClick={() => setDraft(customer.totalDebt.toFixed(2))}>{t("ledger.payAll")}</Button>}
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label htmlFor="account-amount" className="text-sm font-semibold">{t("common.amount")}</Label>
+            {!opening && <Button variant="secondary" size="sm" onClick={() => setDraft(customer.totalDebt.toFixed(2))}>{t("ledger.payAll")}</Button>}
           </div>
-          <AmountInput id="account-amount" autoFocus required className="h-14 text-2xl font-bold" value={draft} onValueChange={setDraft} />
+          <AmountInput id="account-amount" autoFocus required className="min-h-14 rounded-xl bg-muted/50 text-2xl font-bold" value={draft} onValueChange={setDraft} />
         </div>
-        {!opening && method === "card" && <label className="space-y-1 text-sm font-medium">
+        {!opening && method === "card" && <label className="space-y-1.5 text-sm font-semibold">
           {t("ledger.referenceTerminal")} ({t("common.optional")})
-          <Input maxLength={100} value={reference} onChange={event => setReference(event.target.value)} />
+          <Input className="min-h-11 rounded-xl bg-muted/50" maxLength={100} value={reference} onChange={event => setReference(event.target.value)} />
         </label>}
-        <label className="space-y-1 text-sm font-medium">
+        <label className="space-y-1.5 text-sm font-semibold">
           {t(opening ? "ledger.source" : "common.note")}
           {!opening && " (" + t("common.optional") + ")"}
-          <Textarea required={opening} rows={2} maxLength={500} value={note} onChange={event => setNote(event.target.value)} />
+          <Textarea className="rounded-xl bg-muted/50" required={opening} rows={2} maxLength={500} value={note} onChange={event => setNote(event.target.value)} />
         </label>
         </fieldset>
-        {needsConfirmation && !locked && <p className="text-sm text-muted-foreground">{t("tender.noRepeat")}</p>}
-        {needsConfirmation && <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
-          <input className="size-5 accent-primary" type="checkbox" checked={confirmed} disabled={!ready || locked} onChange={event => {
+        {needsConfirmation && !locked && <p className="rounded-xl bg-muted/60 px-3.5 py-2.5 text-sm text-muted-foreground">{t("tender.noRepeat")}</p>}
+        {needsConfirmation && <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl bg-muted/60 px-3.5 py-2 text-sm font-semibold">
+          <input className="size-5 shrink-0 accent-primary" type="checkbox" checked={confirmed} disabled={!ready || locked} onChange={event => {
             if (event.target.checked && !tender.checkpoint(record)) return;
             setConfirmed(event.target.checked);
             if (event.target.checked) lock(true);
           }} />
           {t("ledger.received")}
         </label>}
-        {amount != null && (balance < 0 ? <p role="alert" className="text-destructive">{t("ledger.invalidBalance")}</p> :
-          <div role="status" className="flex flex-wrap justify-between gap-1 border-t pt-3">
-            {t(opening ? "debts.balance" : "ledger.remaining")}<bdi className="num font-bold">{money(balance)}</bdi>
+        {amount != null && (balance < 0 ? <p role="alert" className="surface-danger px-3.5 py-2.5 text-sm font-semibold">{t("ledger.invalidBalance")}</p> :
+          <div role="status" className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-[hsl(var(--success-soft))] px-4 py-3 text-[hsl(var(--success))]">
+            <span className="text-sm font-semibold">{t(opening ? "debts.balance" : "ledger.remaining")}</span>
+            <bdi className="num text-xl font-bold">{money(balance)}</bdi>
           </div>)}
-        {post.isError && <p role="alert" className="text-destructive">{explain(post.error)}</p>}
-        {locked && <Link to="/cash-sessions" className="flex min-h-11 items-center font-semibold text-primary underline">{t("tender.link")}</Link>}
+        {post.isError && <p role="alert" className="surface-danger px-3.5 py-2.5 text-sm font-medium">{explain(post.error)}</p>}
+        {locked && <Link to="/cash-sessions" className="surface-warning flex min-h-11 items-center px-3.5 py-2 text-sm font-semibold text-warning underline">{t("tender.link")}</Link>}
         <DialogFooter className="sticky bottom-0 bg-card py-2">
           <Button variant="outline" disabled={post.isPending} onClick={onClose}>{t("common.cancel")}</Button>
           <Button size="lg" disabled={!valid || post.isPending} onClick={() => {

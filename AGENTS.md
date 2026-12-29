@@ -25,6 +25,10 @@ process is required. Mock mode remains demo/test-only and must be explicitly sel
 - Financial/inventory workflows must use database transactions and idempotency
   where retries could duplicate a write.
 - Do not commit secrets, tokens, production `.env` files, or customer data.
+- For process diagnostics, select only the PID, parent PID, executable name,
+  resource counters and elapsed time (for example, `ps -o pid,ppid,comm,nlwp,etime`).
+  Never capture full arguments or environments. Filter integration diagnostics
+  to known safe fields before output, including errors and tool results.
 
 ## Production Workflow
 
@@ -61,6 +65,7 @@ process is required. Mock mode remains demo/test-only and must be explicitly sel
 
 ## Verification
 
+- While tests run, continue useful work within the approved scope that does not depend on their results. Keep track of the revision under test and recheck affected workflows after changes.
 - Run `npm run build` after architecture or TypeScript changes.
 - Run `npm run lint` and `npm test` before declaring a production phase green.
 - When `backend/` exists, run `php artisan test` for every backend change.

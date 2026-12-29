@@ -94,7 +94,7 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
   };
 
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <DialogContent className="max-w-2xl [@media(min-height:32rem)]:grid-rows-[auto_minmax(8rem,1fr)_auto]" aria-busy={pending}>
+    <DialogContent className="max-w-2xl rounded-3xl [@media(max-height:32rem)]:gap-2 [@media(max-height:32rem)]:p-3 [@media(min-height:32rem)]:grid-rows-[auto_minmax(8rem,1fr)_auto]" aria-busy={pending}>
       <DialogHeader>
         <DialogTitle>{t(batch ? "products.import.preview" : "products.import")}</DialogTitle>
         <DialogDescription className="[overflow-wrap:anywhere]">
@@ -106,7 +106,7 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
       </DialogHeader>
       <div className="scroll-soft min-w-0 space-y-3 p-1 [@media(min-height:32rem)]:overflow-y-auto">
         {batch ? <PreviewRows preview={batch.preview} categories={categories} /> : <>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl bg-muted/45 p-3.5">
             <div className="flex w-full flex-wrap items-baseline gap-x-2 gap-y-1 text-sm [overflow-wrap:anywhere]">
               <span id={fileId + "-label"} className="font-semibold">{ar ? "ملف المنتجات" : "Product file"}</span>
               <span role="status" id={fileId + "-status"} className="text-muted-foreground">
@@ -118,12 +118,12 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
                 aria-labelledby={fileId + "-label " + fileId + "-action"} aria-describedby={fileId + "-status"}
                 onChange={e => { const file = e.target.files?.[0]; if (file) void load(file); e.target.value = ""; }} />
               <span id={fileId + "-action"} className={buttonVariants({ variant: "secondary",
-                className: "cursor-pointer peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-not-allowed peer-disabled:opacity-60",
+                className: "min-h-11 cursor-pointer peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-not-allowed peer-disabled:opacity-60",
               })}>
                 <FileUp aria-hidden />{ar ? "اختر ملفًا" : "Choose file"}
               </span>
             </label>
-            <Button variant="outline" onClick={() => {
+            <Button variant="outline" className="min-h-11" onClick={() => {
               const category = categories.find(c => c.active);
               downloadCsv(catalogExample(category ? catalogName(category, locale) : ar ? "عام" : "General"), "products-example.csv");
             }}><Download />{ar ? "تنزيل نموذج" : "Download example"}</Button>
@@ -133,20 +133,20 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
               : "In Excel, set barcode and SKU to Text to keep leading zeros. Enter prices like 1.05 or ١٫٠٥."}
           </p>
           {sheet && <>
-            <label className="flex min-h-11 items-center gap-2 font-medium">
-              <input className="size-5 shrink-0" type="checkbox" disabled={pending} checked={policy === "update"}
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl bg-muted/40 px-3 font-medium">
+              <input className="size-5 shrink-0 accent-primary" type="checkbox" disabled={pending} checked={policy === "update"}
                 onChange={e => setPolicy(e.target.checked ? "update" : "create")} />
               {ar ? "تحديث المنتجات المطابقة بالرمز أيضاً" : "Also update products with matching codes"}
             </label>
             <p className="text-sm text-muted-foreground">{ar
               ? "الخانات الفارغة تُبقي البيانات كما هي. الكمية الافتتاحية للأصناف الجديدة فقط."
               : "Blank cells keep existing values. Opening quantities apply only to new products."}</p>
-            <h3 className="font-semibold">{ar ? "طابق الأعمدة" : "Match columns"}</h3>
-            <div className="divide-y">
+            <h3 className="text-base font-bold">{ar ? "طابق الأعمدة" : "Match columns"}</h3>
+            <div className="divide-y rounded-2xl bg-muted/35 px-3">
               {sheet.headers.map((header, index) => (
-                <label key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] items-center gap-2 py-2">
+                <label key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] items-center gap-2 py-2.5">
                   <span className="min-w-0 text-sm [overflow-wrap:anywhere]">
-                    <bdi className="font-medium">{header}</bdi>
+                    <bdi className="font-semibold">{header}</bdi>
                     <bdi className="mt-1 block truncate text-muted-foreground">{sheet.rows[0][index] || "—"}</bdi>
                   </span>
                   <NativeSelect disabled={pending}
@@ -166,7 +166,7 @@ export function CatalogImportDialog({ categories, onClose, onChanged }: {
         </>}
       </div>
       <div className="space-y-2">
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={() => { if (batch) { setBatch(undefined); setError(""); } else onClose(); }}>
             {batch ? ar ? "تعديل الأعمدة" : "Edit columns" : t("common.cancel")}

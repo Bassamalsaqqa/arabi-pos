@@ -46,6 +46,24 @@ export function modifierSelectionsValid(
   return groups.every(group => allowedChoices(group, selected[group.key]?.length ?? 0));
 }
 
+export function safeHttpsUrl(value?: string | null): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!/^https:\/\//i.test(trimmed) || /\s/.test(trimmed)) return undefined;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return undefined;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && parsed.hostname && !parsed.username && !parsed.password
+      ? parsed.href
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function setMenuDocumentMetadata(input: { title: string; description: string; slug: string; themeColor: string }): void {
   document.title = input.title;
   document.querySelector('meta[name="description"]')?.setAttribute("content", input.description);

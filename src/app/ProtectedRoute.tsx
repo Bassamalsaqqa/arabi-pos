@@ -3,7 +3,7 @@ import { SessionQueries } from "./SessionQueries";
 import { Navigate, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
 import { useAuth } from "./AuthProvider";
-import { hasAbility, type AppAbility } from "./abilities";
+import { firstAllowedRoute, hasAbility, type AppAbility } from "./abilities";
 
 export function ProtectedRoute({ children, ability }: { children: ReactNode; ability?: AppAbility }) {
   const { user, selectedStore, abilities, loading, unavailable, signedOut } = useAuth();
@@ -20,6 +20,6 @@ export function ProtectedRoute({ children, ability }: { children: ReactNode; abi
   if (!selectedStore && location.pathname !== "/select-store") {
     return <Navigate to="/select-store" replace />;
   }
-  if (!hasAbility(abilities, ability)) return <Navigate to={hasAbility(abilities, "pos.sell") ? "/pos" : "/login"} replace />;
+  if (!hasAbility(abilities, ability)) return <Navigate to={firstAllowedRoute(abilities)} replace />;
   return <SessionQueries key={[user.tenantId, user.id, selectedStore?.id, user.role, ...abilities].join(":")}>{children}</SessionQueries>;
 }

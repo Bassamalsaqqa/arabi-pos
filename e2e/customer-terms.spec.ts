@@ -70,6 +70,17 @@ for (const locale of ["ar", "en"] as const) {
       await expect(days).toHaveAttribute("aria-invalid", "true");
       await expect(days).toHaveAccessibleDescription(/0.*365/);
       await expect(button(manager, save)).toBeDisabled();
+      await credit.fill("10.255");
+      const summary = form.locator("summary");
+      await summary.press("Enter");
+      await expect(days).toBeHidden();
+      await expect(summary.getByText(/0.*365/)).toBeVisible();
+      await expect(summary.getByText(/100\.00/)).toBeVisible();
+      await expect(button(manager, save)).toBeDisabled();
+      await summary.press("Space");
+      await expect(days).toHaveValue("366");
+      await expect(credit).toHaveValue("10.255");
+      await credit.fill(ar ? "١٠٫٢٥" : "10.25");
       await days.fill(ar ? "١٤" : "14");
       await expect(days).toHaveAttribute("aria-invalid", "false");
       await button(manager, save).click();

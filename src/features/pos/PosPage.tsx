@@ -25,7 +25,7 @@ import { catalogName, stockLabel } from "@/utils/catalog";
 import type { Order, Product } from "@/types";
 import { TicketFeedback } from "./components/TicketFeedback";
 import { CartPanel } from "./components/CartPanel";
-import { CategoryRail } from "./components/CategoryRail";
+import { TicketQuantities } from "./ticketQuantities";
 import { HeldCartsDialog } from "./components/HeldCartsDialog";
 import { ModifierDialog } from "./components/ModifierDialog";
 import { OpenSessionDialog } from "./components/OpenSessionDialog";
@@ -118,18 +118,34 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     const fit = () => {
       till.style.maxHeight = viewport && viewport.scale === 1 && viewport.height < window.innerHeight
         ? `calc(100% - ${window.innerHeight - viewport.height}px)` : "";
+      // The rail changes width at 864px. A portrait tablet has no rail,
+      // so available width alone cannot distinguish it from a desktop.
+      till.dataset.single = String(window.innerWidth < 864 || till.clientHeight < 472);
       setSeparatePayment(pay.offsetWidth > 0);
     };
     fit();
     const observer = new ResizeObserver(fit);
+    observer.observe(till);
     observer.observe(pay);
-    viewport?.addEventListener("resize", fit);
+    const fitKeyboard = () => {
+      fit();
+      const field = document.activeElement;
+      if (till.style.maxHeight && field?.id === "cash-received" && till.contains(field)) {
+        field.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    };
+    viewport?.addEventListener("resize", fitKeyboard);
     return () => {
       observer.disconnect();
-      viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("resize", fitKeyboard);
     };
   }, [restricted]);
   const cart = usePosCart(scope, session?.id, store?.settings?.payments);
+  const quantities = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const { product, quantity } of cart.lines) totals.set(product.id, (totals.get(product.id) ?? 0) + quantity);
+    return totals;
+  }, [cart.lines]);
   const focusSearch = () => {
     setPane("products");
     requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
@@ -146,7 +162,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     }
     if (clear) cart.clearCart();
     setPane("products");
-  }, cart.clearCart, approval.required);
+  }, cart.clearCart, approval.required, cart.commandId);
 
   const claims = useHeldOrders(scope, cart, catalog.byId, () => {
     // Another register may have changed the product links or the rules during the hold.
@@ -428,10 +444,12 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     <div ref={canvas} className="pos-canvas" data-scan-ready={!!scanSession}>
       <PosTopBarActions open={!!session} />
       <RecoveryDialog checkout={checkout} />
-      <div className="till-switch" role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
-        <button type="button" aria-pressed={activePane === "products"} onClick={focusSearch}>{t("nav.products")}</button>
+      <div className="till-switch" data-wide={cart.total >= 10000 || undefined} data-pane={activePane} role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
+        <button type="button" aria-pressed={activePane === "products"} onClick={focusSearch}>
+          {t("nav.products")}
+        </button>
         <button type="button" ref={ticketButton} aria-pressed={activePane === "ticket"} onClick={() => setPane("ticket")} data-testid="show-ticket">
-          {locale === "ar" ? "الفاتورة" : "Ticket"} ({cart.lines.length}) · <bdi>{money(cart.total)}</bdi>
+          {locale === "ar" ? "الفاتورة" : "Ticket"} ({cart.lines.length}) {activePane !== "pay" && <bdi dir="ltr">{money(cart.total)}</bdi>}
         </button>
         <button type="button" ref={payButton} className="till-pay" data-testid="show-pay"
           aria-pressed={activePane === "pay"} onClick={openPayment}>{locale === "ar" ? "الدفع" : "Pay"}</button>
@@ -481,6 +499,12 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       </p>}
       {((productQuery.isRefetching && cart.lines.length > 0) || (waitingForOptions && modifiers.isFetching)) &&
         <p role="status" className="p-2 text-center text-sm">{t("common.loading")}</p>}
+      {/* A rival till can replenish stock before our refresh. Keep the rejected
+          attempt visible until this ticket changes, without forcing a cash return. */}
+      {checkout.stockRejected && !busy && !reviewRequired && showCorrections &&
+        <p role="alert" className="border-b bg-muted px-3 py-2 text-sm font-semibold">
+          {locale === "ar" ? "تغيّر المخزون ولم يُسجّل البيع. راجع الفاتورة قبل المحاولة مجددًا." : "Stock changed. The sale was not recorded. Check the ticket before trying again."}
+        </p>}
       {showCorrections && catalogVerified && (changes.length > 0 || checkout.reviewPrice) &&
         <TicketChanges cart={cart} changes={changes} onChoose={!canEditOptions ? undefined : change => {
           setEditing(change);
@@ -501,12 +525,14 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           {session && session.id === openedId && t("session.opened")}
         </div>
         <div className={ready ? "contents" : "hidden"}>
-          <CategoryRail categories={categoryQuery.data ?? []} products={products} activeCategoryId={activeCategoryId} onSelect={setCategory} />
-          <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} categoryId={activeCategoryId} products={products}
-            searchIndex={catalog.search} clearSearchRef={clearSearch} onProductClick={chooseProduct}
-            onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
+          <TicketQuantities.Provider value={quantities}>
+            <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} products={products}
+              categories={categoryQuery.data ?? []} categoryId={activeCategoryId} onCategory={setCategory}
+              searchIndex={catalog.search} clearSearchRef={clearSearch} onProductClick={chooseProduct}
+              onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
+          </TicketQuantities.Provider>
         </div>
-        <CartPanel storeReady={!!store} cart={{ ...cart, canComplete }} cashReturn={cashReturn} productsById={catalog.byId}
+        <CartPanel compactPayment={activePane === "pay"} storeReady={!!store} cart={{ ...cart, canComplete }} cashReturn={cashReturn} productsById={catalog.byId}
           reviewRequired={reviewRequired} acceptTender={!blocked && validTicket} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
           onHold={() => {
             if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;

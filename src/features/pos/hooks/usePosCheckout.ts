@@ -42,7 +42,7 @@ function matchesReceipt(saved: PendingCheckout, posted: Order) {
 }
 
 export function usePosCheckout(scope: string, userId: string, sessionId: string | undefined,
-  onCompleted: (order: Order, clear: boolean) => void, onSettled: () => void, approvalRequired: boolean) {
+  onCompleted: (order: Order, clear: boolean) => void, onSettled: () => void, approvalRequired: boolean, ticketRevision?: string) {
   const qc = useQueryClient();
   const { register, restricted, refreshSession, user, selectedStore } = useAuth();
   const storeId = selectedStore?.id;
@@ -82,6 +82,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     return () => { verifying.current = null; };
   }, [pending, canSettle, unposted, supervisors, discountApproval]);
   const missingGrant = useRef("");
+  const [stockRejection, setStockRejection] = useState<string>();
   const [reviewPrice, setReviewPrice] = useState(false);
   const lock = useRef(false);
   const checked = useRef("");
@@ -189,6 +190,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
 
   const send = async (command: PendingCheckout, approvalToken?: string, decision?: PaymentReview) => {
     if (!currentSession()) return;
+    setStockRejection(undefined);
     const recovering = !!pending && runtimeConfig.apiMode === "remote";
     try {
       if (decision) {
@@ -234,6 +236,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         const stale = Object.keys(fields ?? {}).some(k => k.startsWith("items.") || k === "delta");
         setReviewPrice(stale && !fields?.delta);
         if (fields?.delta) {
+          setStockRejection(ticketRevision);
           // Keep payment blocked until the competing sale's stock is visible.
           await qc.invalidateQueries({ queryKey: ["products", "pos"] });
           if (!currentSession()) return;
@@ -252,7 +255,10 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
         if (fields?.cashSessionId) void qc.invalidateQueries({ queryKey: ["session"] });
         if (fields?.customerId || fields?.payments) void qc.invalidateQueries({ queryKey: ["customers"] });
         if (fields?.heldOrderId) void qc.invalidateQueries({ queryKey: ["held-orders"] });
-        toast.error(t(Object.keys(fields ?? {}).some(k => /\.(scannedCodes|chosenCodes|expectedUnit)$/.test(k)) ? "pos.rescan" : stale ? "pos.changedPrice" : fields?.heldOrderId ? "pos.claim.ended"
+        // TicketChanges owns catalogue recovery, including rescan and cash-return guidance.
+        // A toast here would cover that alert on short screens.
+        if (stale) return;
+        toast.error(t(fields?.heldOrderId ? "pos.claim.ended"
           : fields?.register ? "pos.checkRegister" : fields?.cashSessionId ? "orders.refundDialog.requireSession"
           : fields?.customerId ? "pos.checkCredit" : fields?.approval ? "pos.checkApproval" : "pos.checkPayment"));
         return;
@@ -408,6 +414,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
   }
 
   return {
+    stockRejected: !!stockRejection && stockRejection === ticketRevision,
     busy, pending, unposted, corrupt, reviewPrice, ownerReview, supervisors, verifySupervisor, discountApproval, verifiedItems, canSettle,
     approveDiscount: (token: string) => { if (discountApproval && token) void run(undefined, token); },
     dismissReview: () => setReviewPrice(false),

@@ -1,6 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 
 export async function checkTill(page: Page) {
+  // Wait for the till's ResizeObserver before choosing the single-pane control.
+  await expect.poll(() => page.locator(".pos-canvas").evaluate(till =>
+    till.getAttribute("data-single") === String(innerWidth < 864 || till.clientHeight < 472),
+  )).toBe(true);
   const show = page.getByTestId("show-ticket");
   if (await show.isVisible()) await show.click();
   const rows = page.getByTestId("ticket-lines");

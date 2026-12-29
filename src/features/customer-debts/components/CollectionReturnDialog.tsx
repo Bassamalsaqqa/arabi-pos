@@ -76,41 +76,42 @@ export function CollectionReturnDialog({ customer, original, onClose, onRecorded
     : post.error ? explain(post.error) : reserve.error ? explain(reserve.error)
     : claim && !pending.isFetching && pending.isSuccess && !ready ? t("collection.reviewed") : undefined;
   return <Dialog open onOpenChange={next => !next && !busy && onClose()}>
-    <DialogContent className="max-h-[94dvh] max-w-md overflow-y-auto [overflow-wrap:anywhere]">
-      <DialogHeader className="pe-6">
-        <DialogTitle>{t("ledger.reversal")}</DialogTitle>
+    <DialogContent className="max-h-[94dvh] max-w-md overflow-y-auto rounded-2xl [overflow-wrap:anywhere]">
+      <DialogHeader className="pe-8">
+        <DialogTitle className="text-xl font-bold">{t("ledger.reversal")}</DialogTitle>
         <DialogDescription><bdi>{customer.name}</bdi> · <bdi>{original.referenceNumber}</bdi></DialogDescription>
       </DialogHeader>
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-3">
-        {original.method && t(`expenses.method.${original.method}`)}
+      <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-muted/70 px-4 py-3.5">
+        <span className="text-sm font-medium text-muted-foreground">{original.method && t(`expenses.method.${original.method}`)}</span>
         <bdi className="num text-2xl font-bold">{money(original.amount)}</bdi>
       </div>
       {!claim ? <>
-        <label className="space-y-1 text-sm font-medium">
+        <label className="space-y-1.5 text-sm font-semibold">
           {t("ledger.reason")}
-          <Textarea autoFocus required rows={2} maxLength={500} disabled={busy || blocked} value={reason} onChange={e => setReason(e.target.value)} />
+          <Textarea className="rounded-xl bg-muted/50" autoFocus required rows={2} maxLength={500} disabled={busy || blocked} value={reason} onChange={e => setReason(e.target.value)} />
         </label>
-        {!error && <p className="text-sm text-muted-foreground">{t("collection.before")}</p>}
+        {!error && <p className="rounded-xl bg-muted/60 px-3.5 py-2.5 text-sm text-muted-foreground">{t("collection.before")}</p>}
       </> : <>
-        <p className="text-sm">{claim.reason}</p>
+        <p className="text-sm font-medium">{claim.reason}</p>
         {pending.isError && <QueryState query={pending} />}
         {!error && !pending.isError && <>
-          <div className="flex flex-wrap justify-between gap-2 rounded-lg bg-muted p-3">
-            {t("collection.balance")}<bdi className="num font-bold">{money((Math.round(claim.balanceBefore * 100) + Math.round(claim.amount * 100)) / 100)}</bdi>
+          <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-muted/70 px-4 py-3">
+            <span className="text-sm font-medium text-muted-foreground">{t("collection.balance")}</span>
+            <bdi className="num text-lg font-bold">{money((Math.round(claim.balanceBefore * 100) + Math.round(claim.amount * 100)) / 100)}</bdi>
           </div>
-          <p className="text-sm" role="status">{t(record ? "collection.noRepeat" : ready ? "collection.once" : "tender.check")}</p>
-          {claim.method === "card" && <label className="space-y-1 text-sm font-medium">
+          <p className="surface-warning px-3.5 py-2.5 text-sm font-semibold text-warning" role="status">{t(record ? "collection.noRepeat" : ready ? "collection.once" : "tender.check")}</p>
+          {claim.method === "card" && <label className="space-y-1.5 text-sm font-semibold">
             {t("ledger.referenceTerminal")} ({t("common.optional")})
-            <Input maxLength={100} value={reference} disabled={!ready || !!record} onChange={e => setReference(e.target.value)} />
+            <Input className="min-h-11 rounded-xl bg-muted/50" maxLength={100} value={reference} disabled={!ready || !!record} onChange={e => setReference(e.target.value)} />
           </label>}
-          <label className="flex min-h-11 items-center gap-3 font-medium">
+          <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl bg-muted/60 px-3.5 py-2 text-sm font-semibold">
             <input type="checkbox" className="size-5 shrink-0 accent-primary" disabled={!ready || !!record} checked={!!record} onChange={confirm} />
             <span>{t("ledger.returnFunds")} · <bdi>{money(claim.amount)}</bdi> · {t(`expenses.method.${claim.method}`)}</span>
           </label>
         </>}
       </>}
-      {error && <p role="alert" className="text-destructive">{error}</p>}
-      <DialogFooter className="gap-2">
+      {error && <p role="alert" className="surface-danger px-3.5 py-2.5 text-sm font-medium">{error}</p>}
+      <DialogFooter className="sticky bottom-0 gap-2 bg-card pt-2">
         {(claim || error) ? <Button variant={blocked || post.isError ? "default" : "outline"} asChild aria-disabled={busy}>
           <Link to="/cash-sessions" onClick={e => { if (busy) e.preventDefault(); }}>{t("tender.link")}</Link>
         </Button> : <Button variant="outline" disabled={busy} onClick={onClose}>{t("common.cancel")}</Button>}

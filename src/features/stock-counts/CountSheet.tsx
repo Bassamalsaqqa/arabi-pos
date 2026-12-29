@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Check, RefreshCw, ScanBarcode } from "lucide-react";
+import { ArrowRight, Check, RefreshCw, ScanBarcode, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { PageHeader } from "@/components/PageHeader";
+import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -40,6 +41,8 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
   const { save, drafts, dirty, conflict, clear } = edits;
   const resetSave = save.reset;
   const editing = count.status === "counting";
+  const SearchIcon = editing ? ScanBarcode : Search;
+  const searchLabel = editing ? t("count.scan") : locale === "ar" ? "ابحث عن صنف" : "Find an item";
   const reviewing = count.status === "review";
   const action = useMutation({
     mutationFn: async (next: Action) => {
@@ -76,6 +79,9 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
   const missing = count.items.filter(needsCount).length;
   const errors = count.items.some(blocked);
   const changedCount = count.items.filter(row => row.variance).length;
+  const doneCount = count.items.length - missing;
+  const draftCount = Object.keys(drafts).length;
+  const progressPct = count.totalLines > 0 ? Math.min(100, Math.round((doneCount / count.totalLines) * 100)) : 0;
 
   const next = editing && count.items.length > 1 && !conflict && !edits.pending
     ? edits.invalid ?? count.items.find(item => item.available && needsCount(item) && !drafts[item.id]) : undefined;
@@ -86,6 +92,12 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     target?.focus({ preventScroll: focusTarget.center });
     if (focusTarget.center) target?.scrollIntoView({ block: "center" });
   }, [focusTarget]);
+  // The last scan moves to the first row. Keep the scanner and its result together.
+  useLayoutEffect(() => {
+    if (first && scanner.current === document.activeElement) {
+      scanner.current?.scrollIntoView({ block: "start" });
+    }
+  }, [first, drafts]);
   const reveal = useCallback((id: string, recount: boolean) => {
     setFilter("all");
     setSearch("");
@@ -122,6 +134,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     edits.scan(row, key);
   };
   useEffect(() => {
+    if (!editing) return;
     const input = scanner.current;
     const receive = (event: Event) => scan((event as CustomEvent<string>).detail);
     input?.addEventListener(scanEvent, receive);
@@ -136,18 +149,29 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
         <Button size="icon" variant="ghost" disabled={busy} onClick={reload} aria-label={t("count.refresh")}><RefreshCw /></Button></div>
     </div>
     <PageHeader title={count.name} divider={false}
-      actions={next?.available && <Button variant="secondary" className="whitespace-normal" disabled={busy} onClick={() => reveal(next.id, false)}>
+      actions={next?.available && <Button variant="secondary" className="min-h-11 whitespace-normal" disabled={busy} onClick={() => reveal(next.id, false)}>
         {edits.invalid ? (locale === "ar" ? "راجع الكمية" : "Check quantity")
           : (locale === "ar" ? "الصنف التالي للجرد" : "Next uncounted item")}
       </Button>}
-      subtitle={t("count.progress", { done: count.items.length - missing, all: count.totalLines }) +
+      subtitle={t("count.progress", { done: doneCount, all: count.totalLines }) +
       " · " + t("count.onlyChanged") + " " + changedCount} />
-    {count.notes && <p className="mb-3 text-muted-foreground [overflow-wrap:anywhere]">{count.notes}</p>}
-    {(editing || count.items.length > 5) && <div className="mb-3 grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
+    <div className="mb-3 space-y-2 rounded-2xl bg-card p-3.5">
+      {count.totalLines > 0 && <div aria-hidden className="h-2 w-full overflow-hidden rounded-full bg-muted">
+        <div className={`h-full rounded-full transition-[width] ${progressPct === 100 ? "bg-[hsl(var(--success))]" : "bg-primary"}`} style={{ width: `${progressPct}%` }} />
+      </div>}
+      <div className="flex flex-wrap items-center gap-2 text-sm tabular-nums">
+        <StatusPill tone={missing === 0 ? "success" : "neutral"}>{t("count.onlyPending")} · {missing}</StatusPill>
+        <StatusPill tone={changedCount > 0 ? "warning" : "neutral"}>{t("count.onlyChanged")} · {changedCount}</StatusPill>
+        {editing && draftCount > 0 && <StatusPill tone="warning">{t("count.waiting")} · {draftCount}</StatusPill>}
+      </div>
+    </div>
+    {count.notes && <p className="mb-3 rounded-xl bg-muted/50 px-3.5 py-2.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">{count.notes}</p>}
+    {editing && <p id="count-scan-hint" className="mb-3 text-sm text-muted-foreground">{t("count.scanHint")}</p>}
+    {(editing || count.items.length > 5) && <div className="mb-3 grid min-w-0 gap-2 rounded-2xl bg-card p-3 sm:grid-cols-[minmax(0,1fr)_14rem]">
       <div className="relative min-w-0">
-        <ScanBarcode className="pointer-events-none absolute start-3 top-3 size-5 text-muted-foreground" />
-        <Input ref={scanner} className="ps-10 md:text-base" data-barcode="" disabled={busy} value={search} autoComplete="off"
-          aria-label={t("count.scan")} placeholder={t("count.scan")} onChange={e => { setSearch(e.target.value); setLimit(40); }}
+        <SearchIcon aria-hidden className="pointer-events-none absolute start-3 top-3 size-5 text-muted-foreground" />
+        <Input ref={scanner} className="min-h-11 scroll-mt-2 ps-10 md:text-base" aria-describedby={editing ? "count-scan-hint" : undefined} data-barcode={editing ? "" : undefined} disabled={busy} value={search} autoComplete="off"
+          aria-label={searchLabel} placeholder={searchLabel} onChange={e => { setSearch(e.target.value); setLimit(40); }}
           onKeyDown={e => {
             if (editing && e.key === "Enter") {
               e.preventDefault();
@@ -155,14 +179,13 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
             }
           }} />
       </div>
-      <NativeSelect aria-label={t("common.status")} value={filter} onChange={event => { setFilter(event.target.value); setLimit(40); }}>
+      <NativeSelect className="min-h-11" aria-label={t("common.status")} value={filter} onChange={event => { setFilter(event.target.value); setLimit(40); }}>
         <option value="all">{t("common.all")}</option>
         {editing && <option value="pending">{t("count.onlyPending")}</option>}
         {editing && <option value="dirty">{t("count.waiting")}</option>}
         <option value="delta">{t("count.onlyChanged")}</option>
       </NativeSelect>
     </div>}
-    {editing && <p className="mb-3 text-sm text-muted-foreground">{t("count.scanHint")}</p>}
     <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
       {rows.slice(0, limit).map(({ item }) => <CountRow key={item.id} row={item} draft={editing ? drafts[item.id] : undefined}
         busy={busy} status={count.status} onChange={edits.update} onRecount={recount} />)}
@@ -177,8 +200,8 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
       {editing && conflict && <Button variant="outline" disabled={busy} className="whitespace-normal" onClick={() => reveal(conflict.id, true)}>
         {t("count.showConflict")}
       </Button>}
-      {error ? <p role="alert" className="text-sm text-destructive">{t(countError(error))}</p> :
-        editing && !busy && edits.pending && <p role="alert" className="text-sm text-warning">{t("catalog.noSave")}</p>}
+      {error ? <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t(countError(error))}</p> :
+        editing && !busy && edits.pending && <p role="alert" className="rounded-xl bg-[hsl(var(--warning-soft))] px-3 py-2 text-sm text-[hsl(var(--warning))]">{t("catalog.noSave")}</p>}
       <div className={cn(
         "flex flex-wrap items-center justify-end gap-2",
         editing && dirty && "max-sm:grid max-sm:grid-cols-3 max-sm:items-stretch max-sm:[&>button]:whitespace-normal max-sm:[&>button]:px-1 max-sm:[&>button]:[overflow-wrap:anywhere]",
@@ -197,13 +220,13 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
       </div>
     </div>}
     {confirm && <Dialog open onOpenChange={v => { if (!v && !action.isPending) { setConfirm(undefined); action.reset(); } }}>
-      <DialogContent aria-busy={action.isPending}>
+      <DialogContent className="rounded-3xl" aria-busy={action.isPending}>
         <DialogHeader>
           <DialogTitle>{t(`count.${confirm}`)} · <bdi>{count.name}</bdi></DialogTitle>
           <DialogDescription>{t(confirm === "approve" ? "count.final" : confirm === "reopen" ? "count.reopenHint" : "count.cancelHint")}</DialogDescription>
         </DialogHeader>
-        <p>{t("count.onlyChanged")} · {changedCount}</p>
-        {action.error && <p role="alert" className="text-sm text-destructive">{t(countError(action.error))}</p>}
+        <p className="rounded-xl bg-muted/50 px-3 py-2 text-sm font-semibold tabular-nums">{t("count.onlyChanged")} · {changedCount}</p>
+        {action.error && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t(countError(action.error))}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => { setConfirm(undefined); action.reset(); }}>{t("common.close")}</Button>
           <Button variant={confirm === "cancel" ? "destructive" : "default"} disabled={busy} onClick={() => action.mutate(confirm)}>

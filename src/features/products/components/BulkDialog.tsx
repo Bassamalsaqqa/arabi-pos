@@ -79,11 +79,11 @@ export function BulkDialog({ selected, onClose, onChanged }: {
   }, onChanged);
   const columns = "grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 py-3 text-sm tabular-nums [overflow-wrap:anywhere] sm:text-base [&>:last-child]:text-end";
   return <Dialog open onOpenChange={next => { if (!next && !pending) onClose(); }}>
-    <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" aria-busy={pending}>
+    <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-3xl" aria-busy={pending}>
       <DialogHeader><DialogTitle>{t("products.bulk")} · {products.length}</DialogTitle></DialogHeader>
       <div className="scroll-soft min-h-0 space-y-3 overflow-y-auto p-1">
         <fieldset disabled={pending} className={`grid min-w-0 gap-3 text-sm font-medium ${percent ? "" : "sm:grid-cols-2"}`}>
-          <label className="grid min-w-0 content-start gap-1">{t("common.actions")}
+          <label className="grid min-w-0 content-start gap-1.5">{t("common.actions")}
             <NativeSelect value={operation} onChange={event => {
               setOperation(event.target.value as Operation);
               setDecrease(false);
@@ -95,28 +95,28 @@ export function BulkDialog({ selected, onClose, onChanged }: {
           </label>
           {percent && <ChangeDirection label={t("catalog.percent")} text={draft} decrease={decrease}
             onChange={(subtract, text) => { setDecrease(subtract); setDraft(text); }} />}
-          {availability ? <label className="grid gap-1">{t("common.status")}
+          {availability ? <label className="grid gap-1.5">{t("common.status")}
             <NativeSelect value={draft} onChange={event => setDraft(event.target.value)}>
               <option value="" disabled>—</option>
               <option value="true">{t("products.soldOut")}</option>
               <option value="false">{t("products.available")}</option>
             </NativeSelect>
-          </label> : <div className="grid content-start gap-1">
+          </label> : <div className="grid content-start gap-1.5">
             <label htmlFor="bulk-value">{t(percent ? "catalog.percent" : price ? "common.price" : "common.cost")}</label>
             <AmountInput id="bulk-value" signed={percent} value={draft} onValueChange={setDraft} />
           </div>}
         </fieldset>
-        <div className="divide-y">
-          <div className={columns + " font-medium text-muted-foreground"}><span>{t("common.name")}</span>
+        <div className="divide-y rounded-2xl bg-muted/40 px-3">
+          <div className={columns + " font-semibold text-muted-foreground"}><span>{t("common.name")}</span>
             <span>{t("catalog.before")}</span><span>{t("catalog.new")}</span></div>
           {preview.map(({ product, original, after }) => <div key={product.id} className={columns}>
-            <bdi>{catalogName(product, locale)}</bdi>{original}
+            <bdi className="font-medium">{catalogName(product, locale)}</bdi>{original}
             <span className="font-bold">{noChange ? original : <bdi>{validation ? "—" : encode(after)}</bdi>}</span>
           </div>)}
         </div>
       </div>
       <div className="space-y-2">
-        {(error || validation) && <p role="alert" className="text-sm text-destructive">{error || validation}</p>}
+        {(error || validation) && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{error || validation}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={onClose}>{t("common.cancel")}</Button>
           <Button disabled={pending || noChange || !!validation || value == null || error === t("catalog.stale")} onClick={() => submit()}>

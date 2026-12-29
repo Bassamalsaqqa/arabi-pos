@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { RotateCcw } from "lucide-react";
 import { useStore } from "@/app/StoreProvider";
+import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
@@ -35,19 +36,19 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
   };
   const needsReview = order.receipts.some(r => r.items.some(i => i.returnableQuantity == null));
   return <div className="space-y-5 [overflow-wrap:anywhere]">
-    {order.note && <p className="text-sm text-muted-foreground">{order.note}</p>}
-    {order.closeReason && <p className="rounded-lg bg-muted p-3 text-sm">{order.closeReason}</p>}
-    {needsReview && <p role="alert" className="rounded-lg border border-destructive p-3 text-sm">{t("purchase.review")}</p>}
+    {order.note && <p className="rounded-xl bg-muted/50 px-3.5 py-2.5 text-sm text-muted-foreground">{order.note}</p>}
+    {order.closeReason && <p className="rounded-xl bg-muted px-3.5 py-2.5 text-sm">{order.closeReason}</p>}
+    {needsReview && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3.5 py-2.5 text-sm font-medium text-destructive">{t("purchase.review")}</p>}
     {!!order.receipts.length && <section>
-      <h2 className="mb-2 text-lg font-semibold">{t("purchase.deliveries")}</h2>
+      <h2 className="mb-2 text-lg font-bold">{t("purchase.deliveries")}</h2>
       <ul className="space-y-3">{order.receipts.slice().reverse().map(receipt => {
         const { bill } = receipt;
         const pending = bill && api.supplierBills.pendingPayment(bill.id);
         const linkable = receipt.netAmount > 0 && receipt.items.every(i => i.returnableQuantity === i.acceptedQuantity);
-        return <li key={receipt.id} className="space-y-2 rounded-2xl bg-card p-3 sm:p-4">
+        return <li key={receipt.id} className="space-y-3 rounded-2xl bg-card p-3.5 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <bdi className="font-semibold">{receipt.supplierInvoiceNumber || t("purchase.receipt")}</bdi>
+              <bdi className="text-base font-bold">{receipt.supplierInvoiceNumber || t("purchase.receipt")}</bdi>
               <p className="text-sm text-muted-foreground">{date(receipt.receivedAt)}</p>
             </div>
             <div className="text-end"><p className="text-sm text-muted-foreground">{t(bill ? "bills.remaining" : "purchase.net")}</p>
@@ -56,24 +57,24 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
             {bill ? <>
-              <Link className="inline-flex min-h-11 items-center gap-1 font-medium text-primary underline underline-offset-4" to={"/supplier-bills?bill=" + bill.id}>
+              <Link className="inline-flex min-h-11 items-center gap-1 font-semibold text-primary underline underline-offset-4" to={"/supplier-bills?bill=" + bill.id}>
                 {t("common.total")} <bdi>{money(bill.totalAmount)}</bdi>
               </Link>
               <span>{t("bills.paid")} <bdi>{money(bill.paidAmount)}</bdi></span>
               <span>{t("bills.credited")} <bdi>{money(bill.creditedAmount ?? 0)}</bdi></span>
-            </> : <span>{t("purchase.noBill")}</span>}
+            </> : <StatusPill tone="neutral">{t("purchase.noBill")}</StatusPill>}
             {!!receipt.discountAmount && <span>{t("common.discount")} <bdi>{money(receipt.discountAmount)}</bdi></span>}
           </div>
           {receipt.note && <p className="text-sm text-muted-foreground">{receipt.note}</p>}
-          <ul className="divide-y">{receipt.items.map(item => <li key={item.id} className="grid grid-cols-1 items-baseline gap-1 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
-            <bdi className="font-medium">{title(item.itemId)}</bdi>
-            <span className="flex flex-wrap gap-x-3 tabular-nums sm:justify-end">
+          <ul className="divide-y rounded-xl bg-muted/35 px-3">{receipt.items.map(item => <li key={item.id} className="grid grid-cols-1 items-center gap-1.5 py-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+            <bdi className="font-semibold">{title(item.itemId)}</bdi>
+            <span className="flex flex-wrap items-center gap-2 tabular-nums sm:justify-end">
               {pricedQuantity(item.itemId, item.acceptedQuantity, item.unitCost)}
-              {!!item.discountAmount && <span>{t("common.discount")} <bdi>{money(item.discountAmount)}</bdi></span>}
-              {!!item.damagedQuantity && <span>{t("purchase.damaged")} {quantity(item.itemId, item.damagedQuantity)}</span>}
-              {!!item.rejectedQuantity && <span>{t("purchase.rejected")} {quantity(item.itemId, item.rejectedQuantity)}</span>}
-              {!!item.backorderedQuantity && <span>{t("purchase.backordered")} {quantity(item.itemId, item.backorderedQuantity)}</span>}
-              <bdi className="ms-auto text-end font-semibold sm:ms-0 sm:min-w-24">{money(item.netAmount)}</bdi>
+              {!!item.discountAmount && <StatusPill tone="info">{t("common.discount")} <bdi>{money(item.discountAmount)}</bdi></StatusPill>}
+              {!!item.damagedQuantity && <StatusPill tone="danger">{t("purchase.damaged")} {quantity(item.itemId, item.damagedQuantity)}</StatusPill>}
+              {!!item.rejectedQuantity && <StatusPill tone="danger">{t("purchase.rejected")} {quantity(item.itemId, item.rejectedQuantity)}</StatusPill>}
+              {!!item.backorderedQuantity && <StatusPill tone="warning">{t("purchase.backordered")} {quantity(item.itemId, item.backorderedQuantity)}</StatusPill>}
+              <bdi className="ms-auto text-end font-bold sm:ms-0 sm:min-w-24">{money(item.netAmount)}</bdi>
             </span>
           </li>)}</ul>
           {pending && <Button onClick={() => onPay(receipt)}>{t("bills.reviewPayment")}</Button>}
@@ -86,34 +87,34 @@ export function OrderHistory({ order, onReturn, onPay, onLink }: {
       })}</ul>
     </section>}
     {!!order.returns.length && <section>
-      <h2 className="mb-2 text-lg font-semibold">{t("purchase.returnHistory")}</h2>
+      <h2 className="mb-2 text-lg font-bold">{t("purchase.returnHistory")}</h2>
       <ul className="divide-y rounded-2xl bg-card tabular-nums">{order.returns.slice().reverse().map(row => {
         const receipt = order.receipts.find(r => r.items.some(i => i.id === row.items[0]?.receiptItemId));
-        return <li key={row.id} className="space-y-1 p-3 sm:px-4">
+        return <li key={row.id} className="space-y-1.5 p-3.5 sm:px-4">
           <div className="flex flex-wrap justify-between gap-2">
-            <bdi className="font-semibold">{row.reason}</bdi>
-            <span className="text-muted-foreground">{date(row.returnedAt)} <bdi>{receipt?.supplierInvoiceNumber}</bdi></span>
+            <bdi className="font-bold">{row.reason}</bdi>
+            <span className="text-sm text-muted-foreground">{date(row.returnedAt)} <bdi>{receipt?.supplierInvoiceNumber}</bdi></span>
           </div>
           {row.items.map(item => <div className="flex flex-wrap justify-between gap-2" key={item.itemId}>
             <span><bdi>{title(item.itemId)}</bdi> · {quantity(item.itemId, item.quantity)}</span>
-            <bdi>{item.amount != null ? money(item.amount) : "—"}</bdi>
+            <bdi className="font-semibold">{item.amount != null ? money(item.amount) : "—"}</bdi>
           </div>)}
-          {row.creditAmount != null && <p className="font-medium">{t("purchase.credit")} <bdi>{money(row.creditAmount)}</bdi></p>}
+          {row.creditAmount != null && <p className="font-semibold text-primary">{t("purchase.credit")} <bdi>{money(row.creditAmount)}</bdi></p>}
         </li>;
       })}</ul>
     </section>}
     <section>
-      <h2 className="mb-2 text-lg font-semibold">{t("purchase.lines")}</h2>
-      <ul className="divide-y rounded-2xl bg-card tabular-nums">{order.items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3 sm:px-4">
-        <div><bdi className="font-semibold">{title(item.id)}</bdi>
-          <p className="text-muted-foreground">{pricedQuantity(item.id, item.orderedQuantity, item.estimatedUnitCost)}</p></div>
-        {!!order.receipts.length && <div className="flex flex-wrap gap-x-4 gap-y-1">
-          <span>{t("purchase.accepted")} {quantity(item.id, item.acceptedQuantity)}</span>
-          {!!item.returnedQuantity && <span>{t("purchase.returned")} {quantity(item.id, item.returnedQuantity)}</span>}
-          {!!outstanding(item) && <span>{t("purchase.left")} {quantity(item.id, outstanding(item))}</span>}
+      <h2 className="mb-2 text-lg font-bold">{t("purchase.lines")}</h2>
+      <ul className="divide-y rounded-2xl bg-card tabular-nums">{order.items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 p-3.5 sm:px-4">
+        <div><bdi className="font-bold">{title(item.id)}</bdi>
+          <p className="text-sm text-muted-foreground">{pricedQuantity(item.id, item.orderedQuantity, item.estimatedUnitCost)}</p></div>
+        {!!order.receipts.length && <div className="flex flex-wrap gap-2">
+          <StatusPill tone="success">{t("purchase.accepted")} {quantity(item.id, item.acceptedQuantity)}</StatusPill>
+          {!!item.returnedQuantity && <StatusPill tone="neutral">{t("purchase.returned")} {quantity(item.id, item.returnedQuantity)}</StatusPill>}
+          {!!outstanding(item) && <StatusPill tone="warning">{t("purchase.left")} {quantity(item.id, outstanding(item))}</StatusPill>}
         </div>}
       </li>)}</ul>
-      <div className="flex flex-wrap justify-end gap-3 py-3 text-lg">{t("purchase.estimate")} <bdi className="num font-semibold">{money(order.estimatedTotal)}</bdi></div>
+      <div className="flex flex-wrap items-baseline justify-end gap-3 py-3 text-lg">{t("purchase.estimate")} <bdi className="num text-xl font-bold">{money(order.estimatedTotal)}</bdi></div>
     </section>
   </div>;
 }

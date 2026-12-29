@@ -353,3 +353,22 @@ test("a 31st line is blocked and all 30 long Arabic lines survive reload and cli
   expect(urls).toHaveLength(0);
   expect(await ledger()).toEqual(original);
 });
+
+test("enlarged category navigation keeps the selected middle section current", async ({ page, request }) => {
+  const { address } = await menuFixture(request);
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.goto(address);
+  const links = page.locator(".category-bar a");
+  await expect(links.nth(2)).toBeAttached();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "150%";
+    await document.fonts.ready;
+  });
+  await links.nth(1).click();
+  await expect.poll(() => page.locator(".category").nth(1).evaluate(section =>
+    Math.abs(section.getBoundingClientRect().top - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)),
+  )).toBeLessThan(2);
+  await expect(links.nth(1)).toHaveAttribute("aria-current", "location");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(links.first()).toHaveAttribute("aria-current", "location");
+});

@@ -112,19 +112,19 @@ export default function ProductsPage() {
   return <PageContainer>
     <PageHeader title={t("products.title")} divider={false}
       actions={<Button size="lg" onClick={() => openDialog({ action: "add" })} disabled={!loaded}><Plus />{t("products.add")}</Button>} />
-    <div className="grid min-w-0 grid-cols-2 gap-2 sm:gap-3 md:grid-cols-[minmax(15rem,2fr)_repeat(2,minmax(0,1fr))]">
+    <div className="mb-3 grid min-w-0 grid-cols-2 gap-2 rounded-2xl bg-card p-3 sm:gap-3 md:grid-cols-[minmax(15rem,2fr)_repeat(2,minmax(0,1fr))]">
       <div className="relative col-span-2 min-w-0 md:col-span-1">
         <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 size-4 text-muted-foreground" />
-        <Input ref={input} className="ps-9 [&:not(:placeholder-shown)]:pe-12 md:text-base" data-barcode="" autoComplete="off" aria-label={t("catalog.search")} placeholder={t("catalog.searchHint")}
+        <Input ref={input} className="min-h-11 ps-9 [&:not(:placeholder-shown)]:pe-12 md:text-base" data-barcode="" autoComplete="off" aria-label={t("catalog.search")} placeholder={t("catalog.searchHint")}
           value={search} onChange={event => { reset(); setSearch(event.target.value); }} />
-        {search && <Button variant="ghost" size="icon" className="absolute end-0 top-0"
+        {search && <Button variant="ghost" size="icon" className="absolute end-0 top-0 min-h-11 min-w-11"
           aria-label={locale === "ar" ? "مسح البحث" : "Clear search"} onClick={() => { reset(); setSearch(""); input.current?.focus(); }}><X /></Button>}
       </div>
-      <NativeSelect value={category} aria-label={t("common.category")} onChange={event => { reset(); setCategory(event.target.value); }}>
+      <NativeSelect className="min-h-11" value={category} aria-label={t("common.category")} onChange={event => { reset(); setCategory(event.target.value); }}>
         <option value="">{t("pos.allCategories")}</option>
         {categories.data?.map(c => <option value={c.id} key={c.id}>{catalogName(c, locale)}</option>)}
       </NativeSelect>
-      <NativeSelect value={low === "1" ? "low" : low === "sellable" ? low : status} aria-label={t("common.status")} onChange={event => {
+      <NativeSelect className="min-h-11" value={low === "1" ? "low" : low === "sellable" ? low : status} aria-label={t("common.status")} onChange={event => {
         reset();
         const value = event.target.value;
         setLow(value === "low" ? "1" : value === "sellable" ? value : undefined);
@@ -157,7 +157,7 @@ export default function ProductsPage() {
       {shown.length ? <ul className="min-w-0 divide-y rounded-2xl bg-card [container-type:inline-size]">
         {shown.map(p => <ProductRow key={p.id} product={p} category={byId.get(p.categoryId)} selected={selection.has(p.id)}
           onSelect={toggleOne} openDialog={openDialog} />)}
-      </ul> : <EmptyState title={t(products.data!.length ? "catalog.none" : "catalog.first")} icon={<Package />} />}
+      </ul> : <EmptyState title={t(products.data!.length ? "catalog.none" : "catalog.first")} icon={<Package className="size-8" />} />}
       {filtered.length > limit && <Button className="mt-4 w-full" variant="outline" onClick={() => setLimit(limit + pageSize)}>
         {t("figures.showMore")} <bdi>{shown.length} / {filtered.length}</bdi></Button>}
     </>}

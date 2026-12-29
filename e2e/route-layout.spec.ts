@@ -91,7 +91,7 @@ function routes(scope: "merchant" | "admin" | "public" | "menu", views: View[]) 
             await page.evaluate(() => localStorage.setItem("pos.locale", "en"));
             await page.reload();
           } else {
-            await page.getByRole("button", { name: "English", exact: true }).click({ timeout: 5000 });
+            await (path === "/settings" ? page.getByRole("banner") : page).getByRole("button", { name: "English", exact: true }).click({ timeout: 5000 });
           }
         }
         const dir = locale === "ar" ? "rtl" : "ltr";
@@ -117,7 +117,7 @@ function routes(scope: "merchant" | "admin" | "public" | "menu", views: View[]) 
             if (size === phone) {
               await page.evaluate(() => document.fonts.ready);
               if (scope === "admin") {
-                const title = page.locator('header a[href="/admin"] span:last-child').first();
+                const title = page.locator('header a[href="/admin"]').first();
                 await expect(title).toHaveText(label(platformText.console, locale));
                 expect(await title.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
               }
@@ -177,7 +177,7 @@ routes("admin", [
 routes("public", [
   ["/login", "health", "login.title", m => m.locator("#companyCode")],
   ["/admin/login", "health", platformText.signIn, m => m.locator("#email")],
-  ["/unknown", "health", "login.notFound", m => m.locator('a[href="/pos"]')],
+  ["/unknown", "health", "login.notFound", m => m.locator('a[href="/login"]')],
   ["/admin/unknown", "health", "login.notFound", m => m.locator('a[href="/admin"]')],
 ]);
 

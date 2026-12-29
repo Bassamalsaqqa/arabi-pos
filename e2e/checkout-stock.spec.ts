@@ -71,9 +71,13 @@ for (const locale of ["en", "ar"] as const) {
 
     const amounts = page.locator(".till-amounts");
     const clear = page.getByRole("button", { name: ar ? "أعد النقد للزبون وامسح المبلغ" : "Return cash and clear the amount" });
+    const review = page.getByRole("alert").filter({ hasText: ar ? "تغيّر السعر أو التوفّر" : "A price or availability changed" });
+    await expect(review).toContainText(ar ? "أعد النقد للزبون أولًا" : "Return the cash to the customer");
+    expect(await page.locator('[data-sonner-toast][data-type="error"]').count()).toBe(0);
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: width === 320 ? 568 : 720 });
       await expect(clear).toBeEnabled();
+      await expect(review).toBeInViewport({ ratio: 1 });
       await expect(amounts).toContainText(ar ? "أعد المبلغ كاملًا" : "Return the full amount");
       await expect(amounts).toContainText("10.00");
       await expect(amounts).not.toContainText(/7\.00|Change to give|Amount due|رجّع للزبون|المطلوب/);
@@ -137,4 +141,29 @@ test("a missing sale reply and depleted stock never instruct a cash return", asy
   await expect(page.getByRole("dialog")).toContainText("Sale awaiting confirmation");
   await expect(page.locator(".till-grid")).toContainText("Out of stock");
   await checkPending();
+});
+
+test("a stock rejection remains clear if stock is replenished before the response arrives", async ({ page, request }) => {
+  const { product, post, stats } = await prepare(request, page);
+  const cash = page.locator("#cash-received");
+  await cash.fill("10.00");
+  const stock = "/products/" + product.id + "/stock-movements";
+  await post(stock, { delta: -1, reason: "damage" });
+  await page.route("**/api/v1/orders", async route => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(422);
+    await post(stock, { delta: 1, reason: "restock" });
+    await route.fulfill({ response });
+  }, { times: 1 });
+  const complete = page.locator(".pos-action-primary");
+  await complete.click();
+  const warning = page.getByRole("alert").filter({ hasText: "Stock changed. The sale was not recorded." });
+  await expect(warning).toBeVisible();
+  await expect(page.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
+  await expect(cash).toHaveValue("10.00");
+  expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+  await complete.click();
+  await expect(page.locator("[data-receipt]")).toContainText("7.00");
+  await expect(warning).toHaveCount(0);
+  expect(await stats()).toMatchObject({ orders: 1, expectedCash: 3 });
 });

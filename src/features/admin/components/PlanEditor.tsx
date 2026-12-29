@@ -1,3 +1,4 @@
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -208,8 +209,8 @@ export function PlanEditor({ plan, affected, close, onDenied }: {
             onChange={e => update({ ...form, [key]: toWesternDigits(e.target.value) })} />)}
         </div>
       </div>
-      <details className="px-4 sm:px-6">
-        <summary className="cursor-pointer py-4 font-medium">{text("planDetails")}</summary>
+      <details className="group px-4 sm:px-6">
+        <summary className="cursor-pointer py-4 font-medium">{text("planDetails")}<DisclosureIndicator /></summary>
         <div className="grid gap-4 pb-4 sm:pb-6 sm:grid-cols-2">
           {([["descriptionAr", "arDescription"], ["description", "enDescription"], ["featuresAr", "arFeatures"], ["features", "enFeatures"]] as const)
             .map(([key, label]) => <div key={key} className="grid gap-1.5">

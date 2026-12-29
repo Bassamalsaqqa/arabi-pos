@@ -19,6 +19,8 @@ Record the first attempt and each retest separately. Log completion, help, secon
 
 Repeat the ₪3 sale at 360×390 with 125% text and 568×320 in landscape. Use the operator's normal reading distance and give no hints. Ask what is due and how much change to give. Watch which control they choose first, whether they can read both amounts, and where repeated wording or extra taps slow them down. Record any missed touch or hidden action. Count taps to the receipt separately from time spent waiting for it.
 
+At 200% text, repeat in both languages at 320 × 568, 568 × 320 and 640 × 360 with the phone’s normal keyboard. Use a disposable ₪100 item with a ₪10 discount and no tax. Enter ₪50, check the ₪40 shortage and verify that completion is blocked. Correct the entry to ₪100, dismiss the keyboard and check that the cashier can read ₪90 due, ₪100 received and ₪10 change together while tapping Complete sale. Check for a single receipt and a ₪90 increase in expected drawer cash. Record any obscured amount, unexpected movement or repeated scrolling.
+
 On a fresh ticket, ask them to correct a mistaken ₪10 entry before taking payment. After they clear the field, check that they can distinguish the ₪3 due from the previous ₪10. Cancel the confirmation and verify the ticket is intact. Correct the entry, then check for one sale, one stock deduction and the right drawer total. Record any point where they think cash should be handed back twice.
 
 ## Devices · P means pending in both languages

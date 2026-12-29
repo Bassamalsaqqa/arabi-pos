@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertCircle, ChevronRight, Plus, RefreshCw, X } from "lucide-react";
+import { AlertCircle, BadgeCheck, Store, Building2, Plus, RefreshCw, X } from "lucide-react";
 import { AccountSummary } from "@/components/AccountSummary";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -11,6 +11,7 @@ import { searchKey } from "@/utils/searchKey";
 import { api } from "@/services/api";
 import type { FollowUp, PlatformOverview } from "@/types/platform";
 import { PracticeBadge } from "./components/Practice";
+import { companiesQuery } from "./queries";
 import { AdminShell } from "./AdminShell";
 import { usePlatform } from "./usePlatform";
 
@@ -19,20 +20,41 @@ const initialLimit = 6;
 export default function AdminOverviewPage() {
   const { text, day } = usePlatform();
   const summary = useQuery({ queryKey: ["admin", "overview"], queryFn: api.admin.overview, staleTime: 0, retry: false });
+  const companies = useQuery(companiesQuery);
   const overview = summary.data;
   return <AdminShell>
     <PageHeader title={text("recent")} divider={false} subtitle={overview && day(overview.asOf)}
       actions={<>
-        <Button size="icon" variant="outline" aria-label={text("refresh")} disabled={summary.isFetching} onClick={() => void summary.refetch()}>
+        <Button size="icon" variant="outline" aria-label={text("refresh")} disabled={summary.isFetching || companies.isFetching} onClick={() => {
+          void summary.refetch();
+          void companies.refetch();
+        }}>
           <RefreshCw className={summary.isFetching ? "motion-safe:animate-spin" : ""} />
         </Button>
         <Button asChild><Link to="/admin/tenants?new=1"><Plus />{text("newShop")}</Link></Button>
       </>} />
     {!summary.isSuccess ? <QueryState query={summary} /> : <div className="space-y-6">
+      <Highlights data={summary.data} practice={companies.isSuccess ? companies.data.filter(c => c.isPractice).length : undefined} />
+      {companies.isError && <QueryState query={companies} />}
       <Attention key={summary.data.attention.length > initialLimit ? "searchable" : "short"} rows={summary.data.attention} />
       <Totals data={summary.data} />
     </div>}
   </AdminShell>;
+}
+
+function Highlights({ data, practice }: { data: PlatformOverview; practice?: number }) {
+  const { text, locale } = usePlatform();
+  const metrics = [
+    [locale === "ar" ? "متاجر التدريب" : "Practice shops", practice, Store, ""],
+    [locale === "ar" ? "اشتراكات نشطة" : "Active subscriptions", data.activeSubscriptions, BadgeCheck, "platform-good"],
+    [text("shops"), data.companies, Building2, "platform-info"],
+  ] as const;
+  return <dl className="platform-metrics">
+    {metrics.map(([label, value, Icon, tone]) => <div key={label}>
+      <dt className="flex items-center justify-between gap-2 font-bold">{label}<Icon aria-hidden className={`platform-icon ${tone}`} /></dt>
+      <dd className="num font-bold"><bdi>{value ?? "—"}</bdi></dd>
+    </div>)}
+  </dl>;
 }
 
 function followUpDateLabel(row: FollowUp) {
@@ -98,7 +120,7 @@ function Attention({ rows }: { rows: FollowUp[] }) {
               {row.overdue > 0 && <bdi className="num font-bold text-foreground">{amount(row.overdue)}</bdi>}
               {date && <span>{text(followUpDateLabel(row))} <bdi className="whitespace-nowrap">{day(date)}</bdi></span>}
             </span>
-            <ChevronRight aria-hidden className="hidden size-4 text-muted-foreground rtl:rotate-180 sm:block" />
+            <span className="col-span-2 text-sm font-bold text-primary sm:col-auto">{text("details")}</span>
           </Link>
         </li>;
       })}
@@ -121,7 +143,7 @@ function Totals({ data }: { data: PlatformOverview }) {
       <h2 id="month-totals" className="text-lg font-semibold">{text("billing")}</h2>
       <span className="text-sm text-muted-foreground"><bdi>{day(data.periodStart)}</bdi> – <bdi>{day(data.asOf)}</bdi></span>
     </div>
-    {data.incomplete && <div className="flex items-start gap-3 rounded-lg border border-amber-600/60 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100" role="status">
+    {data.incomplete && <div className="flex items-start gap-3 rounded-lg border platform-warning p-3 text-sm" role="status">
       <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
       <div className="space-y-1">
         <strong>{text("incomplete")}</strong>

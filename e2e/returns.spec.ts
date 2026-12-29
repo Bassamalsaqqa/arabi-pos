@@ -221,9 +221,15 @@ for (const locale of ["ar", "en"] as const) {
     const actions = ar ? ["إنقاص الكمية", "تعديل الكمية", "زيادة الكمية", "حذف", "خصم"]
       : ["Decrease quantity", "Edit quantity", "Increase quantity", "Delete", "Discount"];
     for (const size of sizes) {
-      for (const action of actions) {
-        await expect(page.getByRole("button", { name: `${action} ${ar ? "حليب" : "Milk"} · ${size}` })).toBeEnabled();
-      }
+      const control = (action: string) => page.getByRole("button", { name: `${action} ${ar ? "حليب" : "Milk"} · ${size}` });
+      const [decrease, edit, increase, remove, discount] = actions.map(control);
+      for (const button of [edit, increase, remove, discount]) await expect(button).toBeEnabled();
+      await expect(remove).toHaveCount(1);
+      await expect(decrease).toBeDisabled();
+      await increase.click();
+      await expect(decrease).toBeEnabled();
+      await decrease.click();
+      await expect(decrease).toBeDisabled();
     }
     await page.getByRole("button", { name: ar ? /تعديل الكمية.*كبير/ : /Edit quantity.*Large/ }).click();
     await expect(dialog.getByRole("textbox", { name: sizes[1] })).toHaveValue("1");

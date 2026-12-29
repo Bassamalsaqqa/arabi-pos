@@ -28,7 +28,7 @@ export default function AdminSettingsPage() {
 }
 
 function PolicyForm({ policy, reload }: { policy: PlatformPolicy; reload: () => void }) {
-  const { t, text } = usePlatform();
+  const { t, text, locale } = usePlatform();
   const [draft, setDraft] = useState<{ initial: PlatformPolicy; min: string; trial: string }>();
   const initial = draft?.initial ?? policy;
   const min = draft?.min ?? String(policy.minimumPasswordLength);
@@ -56,8 +56,8 @@ function PolicyForm({ policy, reload }: { policy: PlatformPolicy; reload: () => 
   });
   const stale = failedField(save.error) === "revision";
   const fields = [
-    ["password-minimum", "passwordMin", "passwordHint", min, (value: string) => edit(value, trial), 6, 64],
-    ["trial-days", "trialDays", "trialHint", trial, (value: string) => edit(min, value), 1, 90],
+    ["password-minimum", "passwordMin", "passwordHint", min, (value: string) => edit(value, trial), 6, 64, initial.minimumPasswordLength],
+    ["trial-days", "trialDays", "trialHint", trial, (value: string) => edit(min, value), 1, 90, initial.trialDurationDays],
   ] as const;
   return <form className="max-w-2xl divide-y surface-panel" onSubmit={e => {
     e.preventDefault();
@@ -75,6 +75,24 @@ function PolicyForm({ policy, reload }: { policy: PlatformPolicy; reload: () => 
           onChange={e => setter(toWesternDigits(e.target.value))} />
       </div>
     ))}
+    {changed && <div className="space-y-2 p-4 sm:p-6">
+      <dl aria-live="polite" className="space-y-2">
+        {fields.map(([id, label, , value, , low, high, previous]) => {
+          if (value && +value === previous) return null;
+          return <div key={id} className="flex flex-wrap items-baseline justify-between gap-2">
+            <dt>{text(label)}</dt>
+            <dd className="num font-bold">
+              {+value >= low && +value <= high && value.length <= 2
+                ? (locale === "ar" ? `من ${previous} إلى ${value}` : `From ${previous} to ${value}`)
+                : <span className="text-destructive"><bdi>{low} – {high}</bdi></span>}
+            </dd>
+          </div>;
+        })}
+      </dl>
+      <Button type="button" variant="outline" disabled={save.isPending || stale} onClick={() => { setDraft(undefined); save.reset(); }}>
+        {locale === "ar" ? "استعادة القيم المحفوظة" : "Restore saved values"}
+      </Button>
+    </div>}
     <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-6">
       <Button type="submit" data-testid="save-policy" disabled={!changed || !valid || save.isPending || stale}>
         {t(save.isPending ? "common.loading" : "common.save")}

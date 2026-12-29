@@ -1,6 +1,6 @@
 import { useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Pencil, RefreshCw } from "lucide-react";
+import { Pencil, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -17,10 +17,10 @@ function PlanCompanies({ plan, count }: { plan: PlanDefinition; count?: number }
   const { text, name } = usePlatform();
   if (!count) return <dl><Pair label={text("affected")}>{count}</Pair></dl>;
   return <Link to={"/admin/subscriptions?plan=" + encodeURIComponent(plan.id)}
-    className="flex min-h-11 items-center justify-between gap-2 text-sm font-medium text-primary hover:underline">
+    className="flex min-h-11 items-center justify-between gap-2 text-sm font-medium text-primary underline underline-offset-4">
     <span>{text("affected")}<span className="sr-only"> · <bdi>{name(plan)}</bdi></span></span>
-    <span className="flex items-center gap-1 font-semibold">
-      {count}<ChevronRight aria-hidden className="size-4 shrink-0 rtl:rotate-180" />
+    <span className="platform-state">
+      {count}
     </span>
   </Link>;
 }
@@ -55,13 +55,13 @@ export default function AdminPlansPage() {
       {plans.data?.map(plan => <section key={plan.id} className="flex min-w-0 flex-col gap-4 surface-panel p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold"><bdi>{name(plan)}</bdi></h2>
-          <span className={plan.active ? "text-sm font-medium text-primary" : "text-sm font-medium text-destructive"}>
+          <span className={plan.active ? "platform-state platform-good" : "platform-state platform-stop"}>
             {text(plan.active ? "active" : "planRetired")}
           </span>
         </div>
         <div>
           <dl className="space-y-0.5">
-            <Pair label={text("monthlyPrice")}><span className="num text-base">{amount(plan.monthlyPrice, plan.currency)}</span></Pair>
+            <Pair label={text("monthlyPrice")}><span className="num text-xl font-bold">{amount(plan.monthlyPrice, plan.currency)}</span></Pair>
             <Pair label={text("yearlyPrice")}>{amount(plan.yearlyPrice, plan.currency)}</Pair>
           </dl>
           <PlanCompanies plan={plan} count={companies.isSuccess && plans.isSuccess ? affected(plan)?.length : undefined} />

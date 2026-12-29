@@ -1,6 +1,9 @@
 import { useEffect } from "react";
 import { Check, ShoppingBasket } from "lucide-react";
 import { DEFAULT_THEME, THEME_PRESETS, useTheme } from "@/app/ThemeProvider";
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
+import { TextSize } from "@/components/TextSize";
+import { useAuth } from "@/app/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -50,6 +53,7 @@ export function ShopSettings({ settings, patch, currencyLocked, timezoneLocked, 
             onChange={defaultLocale => patch("localization", {
               defaultLocale, availableLocales: Array.from(new Set([...localization.availableLocales, defaultLocale])),
             })} hint={t("settings.localeHint")} />
+          <TextSize />
           {questionsAvailable && <SettingToggle label={t("questions.title")} hint={t("questions.optIn")}
             checked={settings.operations.ownerQuestions === true}
             onChange={ownerQuestions => patch("operations", { ownerQuestions })} />}
@@ -57,8 +61,10 @@ export function ShopSettings({ settings, patch, currencyLocked, timezoneLocked, 
       </SettingsSection>
     </div>
     <Appearance settings={settings} patch={patch} invalidLogo={invalidLogo} />
-    <details className="surface-panel min-w-0 px-4 open:pb-4 sm:px-6 sm:open:pb-6">
-      <summary className="cursor-pointer py-4 text-lg font-semibold">{t("settings.parameters")}</summary>
+    <details className="group surface-panel min-w-0 px-4 open:pb-4 sm:px-6 sm:open:pb-6">
+      <summary className="flex cursor-pointer items-center gap-2 py-4 text-lg font-semibold">
+        {t("settings.parameters")}<DisclosureIndicator />
+      </summary>
       <p className="text-sm text-muted-foreground">{t("settings.preferencesHint")}</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label={t("settings.businessType")}>{id => <Input id={id} dir="auto" maxLength={80} value={profile.businessType ?? ""}
@@ -90,6 +96,7 @@ const Presets = {
 
 function Appearance({ settings, patch, invalidLogo }: Editor & { invalidLogo: boolean }) {
   const { t, locale } = useI18n();
+  const { tenant, selectedStore } = useAuth();
   const { previewTheme } = useTheme();
   const { appearance, sidebar, profile } = settings;
   useEffect(() => {
@@ -140,6 +147,9 @@ function Appearance({ settings, patch, invalidLogo }: Editor & { invalidLogo: bo
             <div className="truncate text-sm text-sidebar-muted">{sidebar.tagline || profile.businessType}</div>
           </div>
         </div>
+        <p className="text-sm text-sidebar-muted">
+          <bdi>{locale === "ar" ? tenant?.nameAr || tenant?.name : tenant?.name}</bdi> · <bdi>{locale === "ar" ? selectedStore?.nameAr || selectedStore?.name : selectedStore?.name}</bdi>
+        </p>
         <div className="flex items-center gap-2 rounded-lg bg-sidebar-active p-3 text-sidebar-active-foreground">
           <ShoppingBasket className="size-5" />{t("nav.pos")}
         </div>

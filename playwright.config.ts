@@ -33,7 +33,7 @@ export default defineConfig({
     },
     ...(process.env.E2E_WEBKIT === "1" ? [{
       name: "webkit",
-      testMatch: /keypad\.spec\.ts$/,
+      testMatch: /(?:keypad|till-readability)\.spec\.ts$/,
       use: devices["Desktop Safari"],
     }] : []),
   ],

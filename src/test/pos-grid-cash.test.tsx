@@ -69,7 +69,7 @@ function openTill(locale: "en" | "ar", seed?: (client: QueryClient) => void) {
     <TopBarSlotProvider><PosPage /></TopBarSlotProvider>
   </i18n.I18nProvider></QueryClientProvider></MemoryRouter>);
 
-  return { container, client };
+  return { container, client, payment: () => within(container.querySelector<HTMLElement>(".till-payment")!) };
 }
 
 const scope = ticketScope("shop", "owner");
@@ -814,8 +814,9 @@ it.each([
     expect(readDraft(localStorage.getItem(acceptedKey(scope)))).toMatchObject(protectedCash);
     expect(root.querySelector(".pos-action-primary")).toBeDisabled();
     expect(screen.queryByTestId("change-due")).toBeNull();
-    expect(screen.getByRole("button", { name: /Use .*\.00/ })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /Keep .*\.00/ })).toBeEnabled();
+    const choices = within(root).getByRole("group", { name: "How much cash did you receive?" });
+    expect(within(choices).getByRole("button", { name: /Use .*\.00/ })).toBeEnabled();
+    expect(within(choices).getByRole("button", { name: /Keep .*\.00/ })).toBeEnabled();
     expect(api.orders.checkout).not.toHaveBeenCalled();
   };
   check(container);
@@ -1478,11 +1479,11 @@ it("keeps cash neutral after a catalogue error and returns the full tender only 
 it("waits for a successful customer lookup after an error before offering a cash return", async () => {
   restoreCash(false, customer.id);
   vi.mocked(api.customerDebts.listCustomers).mockRejectedValueOnce(new Error("Unavailable")).mockResolvedValueOnce([]);
-  const { container } = openTill("ar");
+  const { container, payment } = openTill("ar");
   const retry = await screen.findByText(dictionaries.ar["common.retry"]);
   await expectNeutralCash(container, "ar");
   fireEvent.click(retry);
-  expect(await screen.findByText(dictionaries.ar["pos.clearTender"])).toBeEnabled();
+  expect(await payment().findByText(dictionaries.ar["pos.clearTender"])).toBeEnabled();
   expect(container.querySelector(".till-amounts")).toHaveTextContent(dictionaries.ar["pos.returnFullCash"]);
   expect(screen.queryByTestId("change-due")).toBeNull();
   expect(container.querySelector(".pos-action-primary")).toBeDisabled();
@@ -1534,8 +1535,8 @@ it("rechecks a peer’s cash return before the storage event reaches the till", 
 it.each(["same ticket", "other device", "other ticket"])("saves the decision before showing the full amount and checks identity on reload (%s)", async scenario => {
   restoreCash(false, customer.id);
   vi.mocked(api.customerDebts.listCustomers).mockResolvedValueOnce([]).mockResolvedValue([customer]);
-  openTill("en");
-  await screen.findByText(dictionaries.en["pos.returnFullCash"]);
+  const initial = openTill("en");
+  await initial.payment().findByText(dictionaries.en["pos.returnFullCash"]);
   expect(screen.getByLabelText(dictionaries.en["common.note"])).toBeDisabled();
   cleanup();
   if (scenario === "other device") localStorage.setItem("pos.v2.device", "replacement");
@@ -1562,8 +1563,8 @@ it.each(["en", "ar"] as const)("requires an explicit decision in %s after reload
   const labels = dictionaries[locale];
   restoreCash(false, customer.id);
   vi.mocked(api.customerDebts.listCustomers).mockResolvedValueOnce([]).mockResolvedValue([customer]);
-  openTill(locale);
-  fireEvent.click(await screen.findByText(labels["pos.clearTender"]));
+  const initial = openTill(locale);
+  fireEvent.click(await initial.payment().findByText(labels["pos.clearTender"]));
   await screen.findByRole("alertdialog");
   cleanup();
   sessionStorage.clear();
@@ -2013,14 +2014,22 @@ it("renders only new or changed Arabic tiles and keeps all 192 idle during cash 
   expect(tiles).not.toHaveBeenCalled();
   expect(tilePrices()).toBe(0);
   const cash = ticket.getByLabelText(dictionaries.ar["pos.cashTender"]);
-  const changeDue = ticket.getByTestId("change-due");
-  for (const [value, stored, balance] of [["١", "1", 6], ["١٠", "10", 3], ["١٠٠", "100", 93]] as const) {
+  expect(ticket.getByText(dictionaries.ar["pos.saleDue"])).toBeVisible();
+  expect(ticket.queryByTestId("change-due")).toBeNull();
+  for (const [value, stored, label, balance] of [
+    ["١", "1", "pos.stillDue", 6],
+    ["١٠", "10", "pos.changeBack", 3],
+    ["١٠٠", "100", "pos.changeBack", 93],
+  ] as const) {
     resetWork();
     expect(cash).toBeEnabled();
     fireEvent.change(cash, { target: { value } });
     expect(tiles).not.toHaveBeenCalled();
     expect(tilePrices()).toBe(0);
     expect(saved()?.cashText).toBe(stored);
+    const changeDue = ticket.getByTestId("change-due");
+    expect(changeDue).toBeVisible();
+    expect(ticket.getByText(dictionaries.ar[label])).toBeVisible();
     expect(changeDue.textContent).toBe(i18n.formatMoney(balance, "ILS", "ar"));
   }
 
@@ -2430,9 +2439,13 @@ it("keeps unchanged ticket rows idle through incremental search, a scan and cash
   for (const text of ["١", "١٠", "١٠٠", "١٠٠٠"]) fireEvent.change(search, { target: { value: text } });
   expect.soft(work()).toEqual({ rows: 0, reviews: 0, tenderReads: 0 });
   const changes = new MutationObserver(() => {});
+  const decrease = within(first).getByRole("button", { name: /^إنقاص الكمية/ });
+  expect(decrease).toBeDisabled();
   changes.observe(screen.getByTestId("ticket-lines"), { attributes: true, subtree: true, attributeFilter: ["disabled"] });
   fireEvent.keyDown(search, { key: "Enter" });
-  expect.soft(changes.takeRecords()).toHaveLength(0);
+  // Only the scanned row changes. Its minus becomes available at quantity two.
+  expect(changes.takeRecords().map(record => record.target)).toEqual([decrease]);
+  expect(decrease).toBeEnabled();
   changes.disconnect();
   await waitFor(() => expect(first).toHaveTextContent("14.00"), { container: first });
   expect(search).toHaveValue("");

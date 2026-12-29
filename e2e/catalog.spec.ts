@@ -1048,13 +1048,30 @@ for (const locale of ["ar", "en"] as const) test("measured ticket and return inp
   const point = (fraction: number) => [{ x: box.x + box.width / 2, y: box.y + box.height * fraction }];
   const touch = await page.context().newCDPSession(page);
   try {
-    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0.9) });
-    for (const fraction of [0.7, 0.5, 0.3, 0.1]) {
-      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(fraction) });
+    // Model a deliberate drag and a brief hold before lifting. Using the
+    // runner's CDP latency as finger speed can fling past both controls.
+    const start = Date.now() / 1000 - 0.6;
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0.9), timestamp: start });
+    for (const [index, fraction] of [0.7, 0.5, 0.3, 0.1].entries()) {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove", touchPoints: point(fraction), timestamp: start + (index + 1) * 0.09,
+      });
     }
-    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: start + 0.6 });
   } finally { await touch.detach(); }
+  await expect.poll(() => form.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
   for (const field of [reason, method, cancel, confirm]) await expect(field).toBeInViewport({ ratio: 1 });
+  // The selectors must fit together, not just pass through the viewport in sequence.
+  expect(await reason.or(method).evaluateAll(fields => {
+    const { top, bottom } = fields[0].closest("fieldset")!.getBoundingClientRect();
+    return fields.length === 2 && fields.every(field => {
+      const rect = field.getBoundingClientRect();
+      return rect.top >= top && rect.bottom <= bottom;
+    });
+  })).toBe(true);
+  if (process.env.POS_EVIDENCE_DIR) {
+    await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/refund-" + locale + "-320.png" });
+  }
   await expect(qty).toHaveValue("25");
 
   // Enlarge only the action labels so the same short viewport exercises the wrapped footer.

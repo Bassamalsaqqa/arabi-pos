@@ -145,10 +145,9 @@ function StoreEditor({ initial }: { initial: StoreSettingsDocument }) {
   };
   const editor = { settings, patch };
   return <div className="min-w-0 space-y-4 sm:space-y-6">
-    <nav aria-label={t("settings.title")} className="flex flex-wrap gap-2">
+    <nav aria-label={t("settings.title")} className="task-tabs">
       {sections.map(([key, label, Icon]) => <button key={key} type="button" aria-pressed={active === key}
-        onClick={() => setParams({ section: key }, { replace: true })}
-        className="flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-primary-soft aria-pressed:font-semibold aria-pressed:text-primary sm:text-base">
+        onClick={() => setParams({ section: key }, { replace: true })}>
         <Icon aria-hidden className="hidden size-4 sm:inline" />{t(label)}
         {key === "menu" && menuDirty && <span aria-hidden className="size-2 rounded-full bg-primary" />}
       </button>)}

@@ -189,8 +189,8 @@ for (const locale of ["ar", "en"] as const) {
       const main = page.getByRole("main");
       await expect(main.getByRole("heading", { name: ar ? "جرد المخزون" : "Stock Counts" })).toBeVisible();
       await expect(main.getByRole("button", { name: ar ? "جرد جديد" : "New count" })).toHaveCount(manager ? 1 : 0);
-      if (ar) await page.getByRole("button", { name: "المزيد" }).click();
-      const sidebar = ar ? page.getByRole("dialog") : page.locator("aside").first();
+      await page.getByRole("button", { name: ar ? "المزيد" : "More", exact: true }).click();
+      const sidebar = page.getByRole("dialog");
       await expect(sidebar.locator('a[href="/stock-counts"]')).toBeVisible();
       await expect(sidebar.locator('a[href="/users"], a[href="/settings"]')).toHaveCount(0);
       await expect(sidebar.locator('a[href="/reports"]')).toHaveCount(manager ? 1 : 0);

@@ -97,12 +97,12 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
     }
   }, onChanged);
   return <Dialog open onOpenChange={next => { if (!next && !pending) onClose(); }}>
-    <DialogContent aria-busy={pending} className="max-w-xl [overflow-wrap:anywhere]">
+    <DialogContent aria-busy={pending} className="max-w-xl rounded-3xl [overflow-wrap:anywhere]">
       <DialogHeader><DialogTitle>{t("products.adjustStock")}</DialogTitle>
         <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
-      <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-3 text-sm">
-        <div>{t("products.stock.current")}<bdi className="block text-lg font-semibold">{formatQuantity(current, product.unit, locale)}</bdi></div>
-        <div aria-live="polite">{t("products.stock.preview")}<bdi className="block text-lg font-semibold">{valid && !retry ? formatQuantity(after, product.unit, locale) : "—"}</bdi></div>
+      <div className="grid grid-cols-2 gap-3 rounded-2xl bg-muted/60 p-3.5 text-sm">
+        <div>{t("products.stock.current")}<bdi className="mt-0.5 block text-xl font-bold tabular-nums">{formatQuantity(current, product.unit, locale)}</bdi></div>
+        <div aria-live="polite">{t("products.stock.preview")}<bdi className="mt-0.5 block text-xl font-bold tabular-nums">{valid && !retry ? formatQuantity(after, product.unit, locale) : "—"}</bdi></div>
       </div>
       <fieldset disabled={pending || !!retry} className={`grid min-w-0 gap-3 text-sm font-medium ${correction ? "" : "sm:grid-cols-2"}`}>
         <label className="grid min-w-0 content-start gap-1">{t("products.adjust.reason")}
@@ -123,7 +123,7 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
         </div>
         <label className="col-span-full grid gap-1">{t("common.note")}<Input dir="auto" value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label>
       </fieldset>
-      {(retry || error) && <p role="alert" className="text-sm text-destructive">
+      {(retry || error) && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">
         {retry === "unavailable" ? t("tender.cannotSave") : retry ? t("catalog.noSave") : error}
       </p>}
       <DialogFooter className="flex-row [&>button]:w-auto">
@@ -145,7 +145,7 @@ export function HistoryDialog({ product, onClose }: Props) {
   });
   const rows = query.data?.pages.flat();
   return <Dialog open onOpenChange={next => { if (!next) onClose(); }}>
-    <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
+    <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-3xl">
       <DialogHeader><DialogTitle>{t("products.history")}</DialogTitle>
         <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
       <div className="scroll-soft min-h-0 overflow-y-auto px-1">
@@ -178,6 +178,7 @@ const excluded = ["outgoing", "incoming", "broken", "lost", "returnedDamaged"] a
 
 function Balance({ product }: { product: Product }) {
   const { t, locale } = useI18n();
+  const [open, setOpen] = useState(false);
   const query = useQuery({
     queryKey: ["stockMovements", product.id, "balance"], queryFn: () => api.products.balance(product.id), staleTime: 0,
   });
@@ -191,29 +192,35 @@ function Balance({ product }: { product: Product }) {
     <div className="flex flex-wrap justify-between gap-1" key={key}>
       <dt>{t(key)}</dt><dd className="num font-semibold"><bdi dir="ltr">{signed && quantity > 0 ? "+" : ""}{display(quantity)}</bdi></dd>
     </div>;
-  return <div className="mb-2 rounded-xl bg-muted/60 px-3 pt-3 tabular-nums [overflow-wrap:anywhere]">
-    <div className="flex flex-wrap items-start justify-between gap-1">
-      <span className="flex-1 basis-32">{t(review ? "catalog.unmatched" : "catalog.matched")}</span>
-      <bdi className="num text-lg font-bold">{display(data.stockQty)}</bdi>
+  return <div className={`mb-3 rounded-2xl px-3.5 pt-3 pb-2 tabular-nums [overflow-wrap:anywhere] ${review ? "bg-[hsl(var(--warning-soft))]" : "bg-[hsl(var(--success-soft))]"}`}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className={`flex-1 basis-32 font-semibold ${review ? "text-[hsl(var(--warning))]" : "text-[hsl(var(--success))]"}`}>{t(review ? "catalog.unmatched" : "catalog.matched")}</span>
+      <bdi className="num text-xl font-bold">{display(data.stockQty)}</bdi>
     </div>
-    {review && <dl className="mt-1 font-medium">
+    {review && <dl className="mt-1.5 font-medium">
       {data.unexplained !== 0 && line("catalog.delta", data.unexplained, true)}
       {data.missingSources > 0 && <div className="flex flex-wrap justify-between gap-1">
         <dt>{t("catalog.unlinked")}</dt><dd>{data.missingSources}</dd>
       </div>}
     </dl>}
-    <details>
-      <summary className="min-h-11 cursor-pointer py-3 font-medium">{t("catalog.reconcile")}</summary>
-      <dl className="space-y-1 pb-3">
-        {changes.map(key => data.changes[key] == null ? null : line(movementLabels[key], data.changes[key]!, true))}
-        <div className="flex justify-between gap-1 border-t pt-2 font-semibold">
-          <dt>{t("catalog.net")}</dt><dd className="num"><bdi>{display(data.net)}</bdi></dd>
-        </div>
-      </dl>
-      {!!separate.length && <>
-        <h3 className="mb-1 font-semibold">{t("catalog.excluded")}</h3>
-        <dl className="space-y-1 pb-3">{separate.map(key => line(`catalog.${key}`, data[key]))}</dl>
-      </>}
-    </details>
+    <div className="mt-1">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)}
+        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-1 py-2 text-start font-semibold hover:bg-background/40 focus-visible:ring-2 focus-visible:ring-ring">
+        <span>{t("catalog.reconcile")}</span>
+        {open ? <Minus aria-hidden className="size-4 shrink-0" /> : <Plus aria-hidden className="size-4 shrink-0" />}
+      </button>
+      {open && <div className="rounded-xl bg-background/70 p-3">
+        <dl className="space-y-1.5">
+          {changes.map(key => data.changes[key] == null ? null : line(movementLabels[key], data.changes[key]!, true))}
+          <div className="flex justify-between gap-1 border-t pt-2 font-bold">
+            <dt>{t("catalog.net")}</dt><dd className="num"><bdi>{display(data.net)}</bdi></dd>
+          </div>
+        </dl>
+        {!!separate.length && <div className="mt-3 border-t pt-2">
+          <h3 className="mb-1.5 font-semibold">{t("catalog.excluded")}</h3>
+          <dl className="space-y-1.5">{separate.map(key => line(`catalog.${key}`, data[key]))}</dl>
+        </div>}
+      </div>}
+    </div>
   </div>;
 }

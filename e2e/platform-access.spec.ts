@@ -73,6 +73,20 @@ async function dueCompanyBeyondSix({ get, change }: Awaited<ReturnType<typeof pl
 }
 
 for (const locale of ["ar", "en"] as const) {
+  test("operator identity stays accessible through phone rotation · " + locale, async ({ page, request }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await platform(page, request, "", locale);
+    const more = page.locator(".platform-dock > button");
+    await more.press("Enter");
+    await expect(page.getByRole("dialog").getByText("Development Admin")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
+    for (const [width, height] of [[568, 320], [640, 360]]) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator("header").getByText("Development Admin")).toBeInViewport();
+    }
+  });
+
   test("phone billing totals keep the currency and full amount on one line · " + locale, async ({ page, request }) => {
     const language = locale === "ar" ? 0 : 1;
     const amount = 13_612;

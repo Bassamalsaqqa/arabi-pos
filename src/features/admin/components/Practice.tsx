@@ -5,7 +5,7 @@ import { usePlatform } from "../usePlatform";
 
 export function PracticeBadge() {
   const { text } = usePlatform();
-  return <span data-testid="practice-badge" className="inline-block rounded-md bg-amber-100 px-2 py-0.5 text-sm font-semibold text-amber-950">
+  return <span data-testid="practice-badge" className="platform-state platform-warning">
     {text("practiceOnly")}
   </span>;
 }

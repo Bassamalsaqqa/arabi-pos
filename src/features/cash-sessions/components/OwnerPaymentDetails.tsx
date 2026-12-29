@@ -9,7 +9,7 @@ import { formatQuantity } from "@/utils/numbers";
 function Amount({ label, value, detail }: { label: ReactNode; value: ReactNode; detail?: ReactNode }) {
   return <div className="flex flex-wrap items-baseline justify-between gap-x-2">
     <dt>{label}</dt>
-    <dd className="num font-semibold"><bdi>{value}</bdi></dd>
+    <dd className="num font-semibold"><bdi dir="ltr">{value}</bdi></dd>
     {detail && <dd className="w-full text-sm leading-relaxed text-muted-foreground">{detail}</dd>}
   </div>;
 }
@@ -38,9 +38,9 @@ function SaleDetails({ sale }: { sale: Extract<CashierPayment, { kind: "sale" }>
         const codes = stockCodes(item);
         return <li className="space-y-1 py-2" key={index}>
           <h3 className="font-bold">
-            <bdi>{catalogName(item, locale)}</bdi> × <bdi>{formatQuantity(item.quantity, item.unit, locale)}</bdi>
+            <bdi>{catalogName(item, locale)}</bdi> × <bdi dir="ltr">{formatQuantity(item.quantity, item.unit, locale)}</bdi>
           </h3>
-          {codes && <bdi className="block text-sm text-muted-foreground">{codes}</bdi>}
+          {codes && <bdi dir="ltr" className="block text-sm text-muted-foreground">{codes}</bdi>}
           <dl className="space-y-1">
             <Amount label={t("access.basePrice")} value={<>{money(item.unitPrice)} / {unit}</>} />
             {item.modifiers.map((option, i) => <Amount key={i} label={<bdi>{catalogName(option, locale)}</bdi>}
@@ -81,7 +81,7 @@ export function OwnerPaymentDetails({ payment, reference }: { payment: CashierPa
   const received = payment.payments.filter(part => part.method === "cash" || part.method === "card");
   const account = payment.payments.filter(part => part.method === "debt" || part.method === "store_credit");
   const customer = payment.customerLabel ? receiptCustomer(payment.customerLabel) : payment.customer;
-  return <div className="min-w-0 space-y-2 rounded-lg bg-muted p-3 [overflow-wrap:anywhere]">
+  return <div className="min-w-0 space-y-3 rounded-2xl bg-muted p-4 [overflow-wrap:anywhere]">
     <div>
       <p className="font-bold">{t(payment.kind === "sale" ? "access.ownerSale" : "debts.recordPayment")} · <bdi dir="ltr">{reference}</bdi></p>
       <p>{t("receipt.cashier")} · <bdi>{payment.cashier}</bdi>{payment.register && <> · <bdi>{payment.register}</bdi></>}</p>

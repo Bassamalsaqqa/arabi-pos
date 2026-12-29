@@ -59,9 +59,9 @@ for (const locale of ["ar", "en"] as const) {
       await expect(till).toHaveCount(2);
       await expect(till.first()).toContainText(reason);
       await expect(till.first()).toContainText(t["common.quantity"] + " 1");
-      await expect(till.first().locator("bdi.font-bold")).toContainText("5.00");
+      await expect(till.first().locator("bdi.num.font-bold")).toContainText("5.00");
       await expect(till.last()).not.toContainText(reason);
-      await expect(till.last().locator("bdi.font-bold")).toContainText("10.00");
+      await expect(till.last().locator("bdi.num.font-bold")).toContainText("10.00");
       await expect(page.locator(".till-amounts")).toContainText("15.00");
     };
     const approve = async () => {

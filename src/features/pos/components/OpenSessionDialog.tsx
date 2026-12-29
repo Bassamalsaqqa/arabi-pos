@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import { Monitor, Wallet } from "lucide-react";
 import { useAuth } from "@/app/AuthProvider";
 import { api } from "@/services/api";
@@ -109,7 +110,7 @@ export function OpenSessionDialog({ open, onClose, onSubmit, submitting, switchi
         </label>}
         {switching && selected?.id === register?.id && <p role="status">{t("team.deviceSame")}</p>}
         {selected && recover(selected.id) && <p role="status">{t("pos.recoverRegister")}</p>}
-        {assign && <div className="space-y-1 border-y py-3 text-sm">
+        {assign && <div className="space-y-1 rounded-xl bg-muted p-3 text-base">
           <p className="font-medium">{t("team.carry")}</p>
           {assign.cashReceived > 0 && <p>{t("pos.cashTender")} · <bdi>{money(assign.cashReceived)}</bdi></p>}
           {assign.payments.map((payment, index) => <p key={index}>{t(`receipt.method.${payment.method}`)} · <bdi>{money(payment.amount)}</bdi></p>)}
@@ -120,11 +121,11 @@ export function OpenSessionDialog({ open, onClose, onSubmit, submitting, switchi
             <AmountInput id="opening-float" autoFocus value={draft} onValueChange={setDraft} required
               placeholder="0.00" className="h-14 text-2xl font-bold" />
           </div>
-          <details>
+          <details className="group">
             <summary className="flex min-h-11 cursor-pointer items-center text-sm text-muted-foreground">
-              {t("session.openNote")} ({t("common.optional")})
+              {t("session.openNote")} ({t("common.optional")})<DisclosureIndicator />
             </summary>
-            <Textarea aria-label={t("session.openNote")} value={note} maxLength={2000} onChange={event => setNote(event.target.value)} rows={2} />
+            <Textarea dir="auto" aria-label={t("session.openNote")} value={note} maxLength={2000} onChange={event => setNote(event.target.value)} rows={2} />
           </details>
         </>}
         <DialogFooter>

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Minus, Plus } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
@@ -24,6 +25,7 @@ function loginError(error: unknown): TranslationKey {
 }
 
 export default function LoginPage() {
+  const [help, setHelp] = useState(false);
   const { login, loading } = useAuth();
   const { t } = useI18n();
   const { status, retry } = useNetworkStatus();
@@ -65,11 +67,11 @@ export default function LoginPage() {
     }
   };
 
-  return <AccessLayout photo>
-    <h1 className="mb-4 text-2xl font-bold sm:mb-6">{t("login.title")}</h1>
+  return <AccessLayout>
+    <h1 className="mb-3 text-center text-2xl font-bold sm:mb-6 sm:text-[1.75rem]">{t("login.title")}</h1>
     {mock && <p className="mb-2 text-muted-foreground">{t("login.mock")}</p>}
     <form onSubmit={submit} aria-busy={pending} onChange={() => setError(undefined)}>
-      <fieldset className="min-w-0 space-y-4" disabled={pending}>
+      <fieldset className="min-w-0 space-y-3 sm:space-y-4" disabled={pending}>
         <div className="grid min-w-0 gap-1.5">
           <Label htmlFor="companyCode" className="text-base">{t("login.companyCode")}</Label>
           <Input id="companyCode" name="companyCode" required dir="ltr" maxLength={80}
@@ -96,11 +98,12 @@ export default function LoginPage() {
       </Button>
     </form>
     <div className="mt-2 flex flex-wrap items-start justify-between gap-x-2 text-sm sm:mt-4">
-      <details className="open:w-full">
-        <summary className="min-h-11 cursor-pointer py-3 font-medium text-primary">{t("login.needHelp")}</summary>
-        <p className="mb-2 leading-relaxed text-muted-foreground">{t("login.help")}</p>
-      </details>
+      <button type="button" className="inline-flex min-h-11 items-center gap-2 text-start font-medium text-primary hover:underline"
+        aria-expanded={help} aria-controls="login-help" onClick={() => setHelp(!help)}>
+        {t("login.needHelp")}{help ? <Minus aria-hidden size={18} /> : <Plus aria-hidden size={18} />}
+      </button>
       <Link to="/admin/login" className="min-h-11 py-3 text-muted-foreground hover:underline">{t("login.adminLink")}</Link>
+      <p id="login-help" hidden={!help} className="basis-full leading-relaxed text-muted-foreground">{t("login.help")}</p>
     </div>
   </AccessLayout>;
 }

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
-import { Building2, Check, ChevronsUpDown } from "lucide-react";
+import { Check, Repeat2 } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,10 +11,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
+import { useStore } from "@/app/StoreProvider";
 import { useAuth } from "@/app/AuthProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 
 export function HeaderBranchSwitcher() {
+  const { store } = useStore();
   const { tenant, stores, selectedStore, selectStore } = useAuth();
   const { t, locale } = useI18n();
   const navigate = useNavigate();
@@ -27,9 +29,18 @@ export function HeaderBranchSwitcher() {
     ? (locale === "ar" && selectedStore.nameAr ? selectedStore.nameAr : selectedStore.name)
     : t("branch.select");
 
+  const sidebar = store?.settings?.sidebar ?? store?.sidebar;
+  const displayName = sidebar?.displayName && sidebar.displayName !== store?.name ? sidebar.displayName : tenantName;
+  const logo = sidebar?.logoUrl || store?.logoUrl;
   const identity = <>
-    <Building2 aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-    <bdi className="max-w-40 truncate font-semibold">{branchName}</bdi>
+    <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-md bg-primary-soft font-bold text-primary">
+      {logo ? <img alt="" src={logo} referrerPolicy="no-referrer" className="size-full object-contain" /> :
+        <bdi className="max-w-full truncate">{sidebar?.logoPlaceholder || sidebar?.logoInitials || displayName.slice(0, 2)}</bdi>}
+    </span>
+    <span className="grid min-w-0 max-w-48 text-start">
+      <bdi className="truncate font-bold">{displayName}</bdi>
+      <bdi className="truncate text-sm text-muted-foreground">{branchName}{sidebar?.tagline && " · " + sidebar.tagline}</bdi>
+    </span>
   </>;
 
   if (stores.length <= 1) {
@@ -58,9 +69,10 @@ export function HeaderBranchSwitcher() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" className="min-w-0 px-2" disabled={switching}
-          title={t("branch.switch")} aria-label={`${branchName} · ${t("branch.switch")}`}>
+          title={t("branch.switch")}>
+          <span className="sr-only">{t("branch.switch")}</span>
           {identity}
-          <ChevronsUpDown aria-hidden className="text-muted-foreground" />
+          <Repeat2 aria-hidden className="text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">

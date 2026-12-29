@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, Printer } from "lucide-react";
+import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -45,8 +45,8 @@ export function ReceiptPreview({ title, onClose, printer, recordCopy, ready = tr
         <DialogHeader className="min-h-9 flex-row items-center justify-between pe-10">
           <DialogTitle>{title}</DialogTitle>
           {jump && <Button variant="ghost" size="sm" className="shrink-0 gap-1 px-2 text-primary" aria-controls={regionId} onClick={scroll}>
-            {jump === "down" ? <>{t("receipt.down")}<ChevronDown aria-hidden /></>
-              : <>{t("receipt.top")}<ChevronUp aria-hidden /></>}
+            {jump === "down" ? <>{t("receipt.down")}</>
+              : <>{t("receipt.top")}</>}
           </Button>}
         </DialogHeader>
         <div id={regionId} ref={setRegion} className="scroll-soft overflow-y-auto rounded-lg border bg-muted p-1.5" tabIndex={0} role="region" aria-label={title}>

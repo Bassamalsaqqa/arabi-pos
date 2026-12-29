@@ -123,15 +123,15 @@ export default function ShopQuestions({ store }: { store: Store }) {
       <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap">
         {prompts[locale].map(label => <Button type="button" key={label} variant="outline"
           aria-pressed={label === question} onClick={() => void ask(label)}
-          className="h-auto min-h-11 whitespace-normal px-2 py-2 leading-5 aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:text-primary sm:px-4">
+          className="h-auto min-h-11 whitespace-normal rounded-xl px-3 py-2 leading-5 aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:text-primary sm:px-4">
           {label}
         </Button>)}
       </div>
       <form className="flex min-w-0 max-w-xl flex-1 basis-72 items-center gap-2" onSubmit={e => { e.preventDefault(); void ask(draft); }}>
-        <Input dir="auto" className="h-11 min-w-0" value={draft} onChange={e => setDraft(e.target.value)}
+        <Input dir="auto" className="h-11 min-w-0 rounded-xl" value={draft} onChange={e => setDraft(e.target.value)}
           placeholder={ar ? "كم رجّعنا اليوم؟" : "Refunds today?"}
           autoComplete="off" spellCheck={false} maxLength={160} aria-label={ar ? "سؤالك" : "Your question"} />
-        <Button type="submit" className="min-h-11" disabled={!draft.trim()}>{ar ? "اسأل" : "Ask"}</Button>
+        <Button type="submit" className="min-h-11 rounded-xl font-semibold" disabled={!draft.trim()}>{ar ? "اسأل" : "Ask"}</Button>
       </form>
     </div>
     <div role="status" aria-live="polite" aria-atomic="true">

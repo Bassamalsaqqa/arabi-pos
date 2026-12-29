@@ -33,8 +33,10 @@ function Status({ value }: { value: PurchaseOrderStatus }) {
 function PendingNotice({ id }: { id: string }) {
   const { t } = useI18n();
   const pending = api.purchaseOrders.pendingReceipt(id) || api.purchaseOrders.pendingReturn(id);
-  return pending && <span className="block text-sm font-medium">
-    {t(pending === "unavailable" ? "ledger.entryUnavailable" : "ledger.entryPending")}
+  return pending && <span className="mt-1 block">
+    <StatusPill tone={pending === "unavailable" ? "danger" : "warning"}>
+      {t(pending === "unavailable" ? "ledger.entryUnavailable" : "ledger.entryPending")}
+    </StatusPill>
   </span>;
 }
 
@@ -78,19 +80,19 @@ export default function PurchaseOrdersPage() {
       <Button size="lg" onClick={() => setAdding(true)}><Plus />{t("purchase.new")}</Button>
     } />
     {(history.isPending || history.isError) && <QueryState query={history} />}
-    {rows?.length === 0 ? <EmptyState title={t("purchase.empty")} icon={<PackageCheck />} /> :
+    {rows?.length === 0 ? <EmptyState title={t("purchase.empty")} icon={<PackageCheck className="size-8" />} /> :
       <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
         {rows?.map(row => <li key={row.id}>
-          <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-x-3 gap-y-1 rounded-xl p-3 text-start [overflow-wrap:anywhere] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:p-4 [@container(min-width:42rem)]:grid-cols-[minmax(0,1fr)_8rem_12rem_9rem] [@container(min-width:42rem)]:gap-4"
+          <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-x-3 gap-y-1.5 p-3.5 text-start [overflow-wrap:anywhere] transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring sm:p-4 [@container(min-width:42rem)]:grid-cols-[minmax(0,1fr)_8rem_12rem_9rem] [@container(min-width:42rem)]:gap-4"
             onClick={() => select(row.id)}>
-            <span className="min-w-0 [overflow-wrap:anywhere]"><bdi className="block font-semibold">{row.supplierName}</bdi>
+            <span className="min-w-0 [overflow-wrap:anywhere]"><bdi className="block text-base font-bold">{row.supplierName}</bdi>
               <bdi className="num text-sm text-muted-foreground">{row.orderNumber}</bdi>
               <PendingNotice id={row.id} />
             </span>
             <span className="justify-self-end [@container(min-width:42rem)]:justify-self-start"><Status value={row.status} /></span>
             <time className="text-sm text-muted-foreground" dateTime={row.createdAt}>{formatDateTime(row.createdAt, locale, store?.settings?.localization.timezone)}</time>
             <span className="text-end"><span className="block text-sm text-muted-foreground">{t("purchase.estimate")}</span>
-              <bdi className="num font-semibold">{money(row.estimatedTotal)}</bdi></span>
+              <bdi className="num text-base font-bold">{money(row.estimatedTotal)}</bdi></span>
           </button>
         </li>)}
       </ul>}
@@ -181,18 +183,18 @@ function PurchaseDetail({ order: latest, onCancel, onSaved, refresh, reviewed }:
           onClick={() => { post.reset(); setTask(order.status === "partial" ? "close" : "cancel"); }}>
           {t(order.status === "partial" ? "purchase.close" : "purchase.cancel")}</Button>}
       </>} />
-    {post.error && !task && <p role="alert" className="text-destructive">{t(purchaseError(post.error))}</p>}
+    {post.error && !task && <p role="alert" className="mb-3 rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t(purchaseError(post.error))}</p>}
     <OrderHistory order={order} onReturn={receipt => setTask({ action: "return", receipt })}
       onPay={receipt => setTask({ action: "pay", receipt })} onLink={receipt => setTask({ action: "bill", receipt })} />
     {typeof task === "object" && task.action === "pay" && task.receipt.bill && <BillPayment
       bill={{ id: task.receipt.bill.id, supplierId: order.supplierId, supplierName: order.supplierName, invoiceNumber: task.receipt.supplierInvoiceNumber }} onClose={done} />}
     {(task === "close" || task === "cancel") && <Dialog open onOpenChange={open => !open && !post.isPending && done()}>
-      <DialogContent className="max-w-md [overflow-wrap:anywhere]">
+      <DialogContent className="max-w-md rounded-3xl [overflow-wrap:anywhere]">
         <DialogHeader><DialogTitle>{t(closing ? "purchase.close" : "purchase.cancel")}</DialogTitle>
           <DialogDescription><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi><br />{t(closing ? "purchase.closeNote" : "purchase.cancelNote")}</DialogDescription>
         </DialogHeader>
-        <label className="grid gap-1 text-sm font-medium">{t("products.adjust.reason")}<Input dir="auto" required maxLength={300} value={reason} onChange={e => setReason(e.target.value)} /></label>
-        {post.error && <p role="alert" className="text-destructive">{t(purchaseError(post.error))}</p>}
+        <label className="grid gap-1.5 text-sm font-medium">{t("products.adjust.reason")}<Input dir="auto" required maxLength={300} value={reason} onChange={e => setReason(e.target.value)} /></label>
+        {post.error && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t(purchaseError(post.error))}</p>}
         <DialogFooter>
           <Button variant="outline" onClick={done} disabled={post.isPending}>{t("common.cancel")}</Button>
           <Button variant="destructive" onClick={() => post.mutate(task)} disabled={post.isPending || !reason.trim()}>{t("common.confirm")}</Button>

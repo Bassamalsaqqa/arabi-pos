@@ -1,5 +1,6 @@
 import { AmountInput } from "@/components/AmountInput";
 import { useEffect, useId, useState } from "react";
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -39,7 +40,9 @@ export function CustomerFormDialog({ open, customer, pending, canManageTerms, on
   const paymentTermsDays = Number(form.paymentTermsDays);
   const daysHint = useId();
   const invalidDays = !/^\d{1,3}$/.test(form.paymentTermsDays) || paymentTermsDays > 365;
-  const invalidTerms = canManageTerms && ((form.creditLimit !== "" && creditLimit === null) || invalidDays);
+  const invalidCredit = form.creditLimit !== "" && creditLimit === null;
+  const invalidTerms = canManageTerms && (invalidCredit || invalidDays);
+  const daysMessage = locale === "ar" ? "أدخل عدد الأيام من 0 إلى 365." : "Enter 0 to 365 days.";
   const submit = () => onSubmit({
     name: form.name.trim(),
     phone: form.phone.trim() || undefined,
@@ -52,44 +55,54 @@ export function CustomerFormDialog({ open, customer, pending, canManageTerms, on
 
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl rounded-2xl">
         <DialogHeader>
-          <DialogTitle>{customer ? t("debts.editCustomer") : t("debts.addCustomer")}</DialogTitle>
+          <DialogTitle className="text-xl font-bold">{customer ? t("debts.editCustomer") : t("debts.addCustomer")}</DialogTitle>
           <DialogDescription className="sr-only">{t(canManageTerms ? "debts.customerFormDescription" : "debts.profile")}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t("common.name")}><Input autoFocus required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></Field>
-          <Field label={t("common.phone")}><Input inputMode="tel" dir="ltr" maxLength={40} value={form.phone} onChange={(event) => update("phone", toWesternDigits(event.target.value))} /></Field>
+          <Field label={t("common.name")}><Input className="min-h-11 rounded-xl bg-muted/50" autoFocus required maxLength={160} value={form.name} onChange={(event) => update("name", event.target.value)} /></Field>
+          <Field label={t("common.phone")}><Input className="num min-h-11 rounded-xl bg-muted/50" inputMode="tel" dir="ltr" maxLength={40} value={form.phone} onChange={(event) => update("phone", toWesternDigits(event.target.value))} /></Field>
         </div>
-        {!canManageTerms && !customer && <p className="text-sm text-muted-foreground">
+        {!canManageTerms && !customer && <p className="rounded-xl bg-muted/60 px-3.5 py-2.5 text-sm text-muted-foreground">
           {locale === "ar" ? "يمكن للمدير أو المالك السماح بالبيع الآجل بعد حفظ العميل." : "A manager or owner can enable credit after you save this customer."}
         </p>}
-        <details open={!!customer || undefined}>
-          <summary className="min-h-11 cursor-pointer py-2 font-medium">{t("debts.profile")}{canManageTerms && <> · {t("debts.creditLimit")}</>}</summary>
-          <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t("debts.email")}><Input type="email" value={form.email} onChange={(event) => update("email", event.target.value)} /></Field>
-          <Field label={t("debts.address")}><Input value={form.address} onChange={(event) => update("address", event.target.value)} /></Field>
+        <details open={!!customer || undefined} className="group rounded-xl bg-muted/40 px-3.5 py-1">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+            <span>
+              {t("debts.profile")}{canManageTerms && <> · {t("debts.creditLimit")}</>}
+              {invalidTerms && <span className="block text-destructive group-open:hidden">
+                {invalidCredit && <span className="block">{locale === "ar" ? "صحّح حد الائتمان، مثلاً 100.00." : "Correct the credit limit, e.g. 100.00."}</span>}
+                {invalidDays && <span className="block">{t("debts.paymentTerms")} · {daysMessage}</span>}
+              </span>}
+            </span>
+            <DisclosureIndicator />
+          </summary>
+          <div className="grid gap-4 border-t py-3 sm:grid-cols-2">
+          <Field label={t("debts.email")}><Input className="min-h-11 rounded-xl bg-card" type="email" value={form.email} onChange={(event) => update("email", event.target.value)} /></Field>
+          <Field label={t("debts.address")}><Input className="min-h-11 rounded-xl bg-card" value={form.address} onChange={(event) => update("address", event.target.value)} /></Field>
           {canManageTerms && <>
-            <Field label={t("debts.creditLimit")}><AmountInput aria-label={t("debts.creditLimit")} value={form.creditLimit} placeholder={t("debts.unlimited")} onValueChange={(draft) => update("creditLimit", draft)} /></Field>
+            <Field label={t("debts.creditLimit")}><AmountInput className="min-h-11 rounded-xl bg-card" aria-label={t("debts.creditLimit")} value={form.creditLimit} placeholder={t("debts.unlimited")} onValueChange={(draft) => update("creditLimit", draft)} /></Field>
             <div className="space-y-1.5">
               <Field label={t("debts.paymentTerms")}>
                 <Input
+                  className="num min-h-11 rounded-xl bg-card"
                   dir="ltr" inputMode="numeric" value={form.paymentTermsDays}
                   aria-invalid={invalidDays} aria-describedby={daysHint}
                   onChange={(event) => update("paymentTermsDays", toWesternDigits(event.target.value))}
                 />
               </Field>
               <p id={daysHint} className={invalidDays ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
-                {locale === "ar" ? "أدخل عدد الأيام من 0 إلى 365." : "Enter 0 to 365 days."}
+                {daysMessage}
               </p>
             </div>
           </>}
-          <div className="sm:col-span-2"><Field label={t("common.note")}><Textarea value={form.note} onChange={(event) => update("note", event.target.value)} /></Field></div>
+          <div className="sm:col-span-2"><Field label={t("common.note")}><Textarea className="rounded-xl bg-card" value={form.note} onChange={(event) => update("note", event.target.value)} /></Field></div>
           </div>
         </details>
-        <DialogFooter>
+        <DialogFooter className="sticky bottom-0 bg-card pt-2">
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={pending || !form.name.trim() || invalidTerms} onClick={submit}>{t("common.save")}</Button>
+          <Button size="lg" disabled={pending || !form.name.trim() || invalidTerms} onClick={submit}>{t("common.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -97,5 +110,5 @@ export function CustomerFormDialog({ open, customer, pending, canManageTerms, on
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="block min-w-0 space-y-1.5 text-sm font-medium">{label}{children}</label>;
+  return <label className="block min-w-0 space-y-1.5 text-sm font-semibold">{label}{children}</label>;
 }
