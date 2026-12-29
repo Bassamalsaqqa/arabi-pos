@@ -6,7 +6,9 @@ Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMA
 
 Three Chromium scenarios passed on both disposable MySQL and SQLite with app `c789239` and baseline tests `ada9379`. The [two exercises](PILOT_RUNBOOK.md#private-practice-shops) reconciled with zero variance. Extending only the market left the café and blank control unchanged. Platform invoice and payment event counts stayed at zero. After a shared-tablet switch, only the originating shop could recover its pending checkout.
 
-That baseline predates the practice marker. Integrated [isolation and recovery](../e2e/client-trials.spec.ts), [bilingual first use](../e2e/client-trials-first-use.spec.ts), review and [operator and hardware acceptance](UI_BILINGUAL_ACCEPTANCE.md) remain pending. Follow the [coordinated migration](HOSTINGER_DEPLOYMENT.md#coordinated-cutover) and [rollback limits](HOSTINGER_DEPLOYMENT.md#recovery) before enabling practice setup.
+**First integrated run.** App `742a78d` with tests `174a75f` passed 11/11 Chromium cases on disposable MySQL 8.4.13 on the first attempt. [Arabic and English first use](../e2e/client-trials-first-use.spec.ts) covered emulated touch at 360×740, 768×1024 and 800×600, plus keyboard at 1366×768. [Shared-tablet recovery](../e2e/client-trials.spec.ts) kept queued cash and a late reply with the original shop. The market’s new company had no products, stock movements, receipts, held carts, drawer sessions, receivables, bills or platform invoices.
+
+The revised suite still needs a run after council fixes. [Operator and hardware checks](UI_BILINGUAL_ACCEPTANCE.md) also remain pending. Follow the [coordinated migration](HOSTINGER_DEPLOYMENT.md#coordinated-cutover) and [rollback limits](HOSTINGER_DEPLOYMENT.md#recovery) before enabling practice setup.
 
 ## Deployed 2026-12-29
 
