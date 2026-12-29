@@ -11,6 +11,32 @@ function escape_meta(string $value): string
     return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+function first_non_empty(array $values, string $fallback): string
+{
+    foreach ($values as $value) {
+        if (! is_string($value)) continue;
+        $trimmed = trim($value);
+        if ($trimmed !== '') return $trimmed;
+    }
+
+    return $fallback;
+}
+
+function safe_https_image(mixed $value): ?string
+{
+    if (! is_string($value)) return null;
+    $trimmed = trim($value);
+    if ($trimmed === '' || preg_match('/[\s\x00-\x1f\x7f]/', $trimmed)) return null;
+    if (filter_var($trimmed, FILTER_VALIDATE_URL) === false) return null;
+    $parts = parse_url($trimmed);
+    if (! is_array($parts)) return null;
+    if (strtolower((string) ($parts['scheme'] ?? '')) !== 'https') return null;
+    if (($parts['host'] ?? '') === '') return null;
+    if (isset($parts['user']) || isset($parts['pass'])) return null;
+
+    return $trimmed;
+}
+
 function fetch_menu(string $slug): ?array
 {
     $url = MENU_API_BASE.rawurlencode($slug);
@@ -49,16 +75,31 @@ $slug = isset($_GET['slug']) && is_string($_GET['slug']) ? $_GET['slug'] : '';
 if (! preg_match('/^[A-Za-z0-9-]{1,80}$/', $slug)) $slug = '';
 $menu = $slug !== '' ? fetch_menu($slug) : null;
 $store = is_array($menu['store'] ?? null) ? $menu['store'] : [];
-$title = (string) ($store['nameAr'] ?? $store['name'] ?? 'Online Menu');
-$note = (string) ($menu['menuNoteAr'] ?? $menu['menuNote'] ?? 'Browse the store menu and send your request by WhatsApp.');
+$defaultLocale = ($menu['defaultLocale'] ?? 'ar') === 'en' ? 'en' : 'ar';
+$ogLocale = $defaultLocale === 'en' ? 'en_US' : 'ar_PS';
+$ogAltLocale = $defaultLocale === 'en' ? 'ar_PS' : 'en_US';
+$names = [$store['nameAr'] ?? null, $store['name'] ?? null];
+$notes = [$menu['menuNoteAr'] ?? null, $menu['menuNote'] ?? null];
+$title = first_non_empty($defaultLocale === 'ar' ? $names : array_reverse($names), 'Online Menu');
+$note = first_non_empty($defaultLocale === 'ar' ? $notes : array_reverse($notes), 'Browse the store menu and send your request by WhatsApp.');
+$siteName = $menu !== null ? $title : 'Online Menu';
 $canonical = MENU_PUBLIC_BASE.rawurlencode($slug);
+$storeLogo = safe_https_image($store['logoUrl'] ?? null);
+$imageUrl = $storeLogo ?? MENU_SOCIAL_IMAGE;
+$cardMeta = $storeLogo !== null
+    ? '<meta name="twitter:card" content="summary"/>'
+    : '<meta property="og:image:width" content="1200"/><meta property="og:image:height" content="630"/><meta name="twitter:card" content="summary_large_image"/>';
 
 $meta = sprintf(
-    '<link rel="canonical" href="%1$s"/><meta property="og:title" content="%2$s"/><meta property="og:description" content="%3$s"/><meta property="og:site_name" content="Arabi POS"/><meta property="og:type" content="website"/><meta property="og:url" content="%1$s"/><meta property="og:locale" content="ar_PS"/><meta property="og:locale:alternate" content="en_US"/><meta property="og:image" content="%4$s"/><meta property="og:image:width" content="1200"/><meta property="og:image:height" content="630"/><meta name="twitter:card" content="summary_large_image"/><meta name="twitter:title" content="%2$s"/><meta name="twitter:description" content="%3$s"/><meta name="twitter:image" content="%4$s"/>',
+    '<link rel="canonical" href="%1$s"/><meta property="og:title" content="%2$s"/><meta property="og:description" content="%3$s"/><meta property="og:site_name" content="%4$s"/><meta property="og:type" content="website"/><meta property="og:url" content="%1$s"/><meta property="og:locale" content="%5$s"/><meta property="og:locale:alternate" content="%6$s"/><meta property="og:image" content="%7$s"/>%8$s<meta name="twitter:title" content="%2$s"/><meta name="twitter:description" content="%3$s"/><meta name="twitter:image" content="%7$s"/>',
     escape_meta($canonical),
     escape_meta($title),
     escape_meta($note),
-    MENU_SOCIAL_IMAGE,
+    escape_meta($siteName),
+    escape_meta($ogLocale),
+    escape_meta($ogAltLocale),
+    escape_meta($imageUrl),
+    $cardMeta,
 );
 
 $html = file_get_contents(__DIR__.'/index.html');

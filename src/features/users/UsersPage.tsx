@@ -49,9 +49,8 @@ export default function UsersPage() {
         <span role="status" className="ms-2 text-primary">{lastSaved && t("team.saved")}</span></>}
       actions={section !== "roles" && <Button onClick={() => { setLastSaved(undefined); if (section === "devices") setDevice("new"); else setMember("new"); }}>
         <Plus />{t(section === "people" ? "users.add" : "staff.addRegister")}</Button>} />
-    <nav aria-label={t("users.title")} className="mb-4 flex flex-wrap gap-2 sm:mb-6">
+    <nav aria-label={t("users.title")} className="task-tabs mb-4 sm:mb-6">
       {sections.map(key => <button type="button" key={key} aria-pressed={section === key}
-        className="min-h-11 rounded-lg px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-primary-soft aria-pressed:font-semibold aria-pressed:text-primary sm:text-base"
         onClick={() => { setSection(key); setLastSaved(undefined); }}>
         {t(key === "devices" ? "staff.registers" : `team.${key}`)}
       </button>)}

@@ -17,7 +17,7 @@ export function AppTopBar({ onStaff, onRegister, onLogout }: { onRegister: () =>
   const label = visible ? t("sidebar.hide") : t("sidebar.show");
 
   return (
-    <header className="hidden h-14 shrink-0 items-center gap-1 border-b bg-card px-4 xl:flex">
+    <header className="shop-header shrink-0 items-center gap-1 border-b bg-card px-3">
       <Button variant="ghost" size="icon" onClick={toggle} aria-label={label} title={label}>
         {visible ? <PanelLeftClose className="rtl:rotate-180" /> : <PanelLeftOpen className="rtl:rotate-180" />}
       </Button>
@@ -31,7 +31,9 @@ export function AppTopBar({ onStaff, onRegister, onLogout }: { onRegister: () =>
       </Button>}
       {hasAbility(abilities, "pos.sell") && (
         <Button variant="ghost" className="min-w-0 px-2" onClick={onStaff} title={t("staff.changeEmployee")} aria-label={user?.name + " · " + t("staff.changeEmployee")}>
-          <Repeat2 /><bdi className="max-w-36 truncate">{user?.name}</bdi>
+          <Repeat2 /><span className="grid min-w-0 text-start"><bdi className="max-w-36 truncate">{user?.name}</bdi>
+            {user && <span className="truncate text-sm font-medium text-muted-foreground">{t(`users.role.${user.role}`)}</span>}
+          </span>
         </Button>
       )}
       <Button variant="ghost" size="icon" onClick={onLogout} title={t("nav.logout")} aria-label={t("nav.logout")}>

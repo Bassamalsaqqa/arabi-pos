@@ -111,8 +111,9 @@ test("settings stay current across fast navigation and warn before overwriting a
   await button(page, "Save changes").click();
   expect((await result).ok()).toBeTruthy();
   await expect(page.getByText("Settings saved")).toBeVisible();
+  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("link", { name: "Dashboard", exact: true }).click();
-  await page.getByRole("link", { name: "Store Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(field(page, "Store name")).toHaveValue("First edit");
   const conflict = saved(other);
   await button(other, "Save changes").click();
@@ -146,8 +147,9 @@ for (const ar of [true, false]) {
     await button(page, ar ? "الفاتورة" : "Receipt").click();
     const preview = page.locator("[data-receipt]");
     await expect(preview).toContainText(ar ? "دكّان الزيتون" : "Olive corner");
-    await page.getByRole("combobox", { name: ar ? "عرض الورق" : "Paper width" }).click();
-    await page.getByRole("option", { name: /58/ }).click();
+    const width = page.getByRole("group", { name: ar ? "عرض الورق" : "Paper width" });
+    await width.getByRole("button", { name: /58/ }).click();
+    await expect(width.getByRole("button", { name: /58/ })).toHaveAttribute("aria-pressed", "true");
     await expect(preview).toHaveAttribute("data-receipt", "58mm");
     await page.getByLabel(ar ? "ملاحظة التذييل" : "Footer note").fill("شكرًا لزيارتكم");
     await expect(preview).toContainText("شكرًا لزيارتكم");
@@ -171,8 +173,7 @@ for (const ar of [true, false]) {
 test("a fresh till follows the shop language until the operator chooses one", async ({ page, request }) => {
   const { session } = await shop(request);
   await visit(page, session.token, "/settings", "en");
-  await page.getByRole("combobox", { name: "Default store language" }).click();
-  await page.getByRole("option", { name: "English" }).click();
+  await page.getByRole("group", { name: "Default store language" }).getByRole("button", { name: "English" }).click();
   const result = saved(page);
   await button(page, "Save changes").click();
   expect((await result).ok()).toBeTruthy();

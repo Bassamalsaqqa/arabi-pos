@@ -244,16 +244,19 @@
   .till-workspace:not([data-pane=products]) { grid-template-areas: "ticket"; grid-template-rows: minmax(0, 1fr); padding: 0; }
   .till-ticket { margin: 0; }
 }
-/* At phone widths share the second row with the category strip. */
+/* Keep category names and filters readable as the cashier increases text. */
 @container catalog (width < 26rem) {
-  .till-search { grid-row: 1; display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: auto 48px; gap: 8px 4px; justify-content: end; }
+  .till-search { grid-row: 1; display: grid; grid-template-columns: 1fr 1fr 44px; grid-template-rows: auto minmax(44px,auto); gap: 8px 4px; justify-content: end; }
   .till-search > div:first-child { grid-column: 1 / -1; width: 100cqi; justify-self: end; }
   .till-filters { display: contents; }
-  .till-filters button { background: hsl(var(--arabi-paper)); min-width: 44px; width: 44px; height: 44px; }
+  .till-filters button { background: hsl(var(--arabi-paper)); min-width: 44px; width: 100%; min-height: 44px; height: auto; }
   .till-filters > button:nth-child(n+3)[aria-pressed=true] { display: none; }
   .till-filters > button[aria-pressed=true] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
-  .till-categories { grid-row: 1; align-self: end; margin-inline-end: 144px; }
-  .till-results { grid-row: 2 / -1; }
+  .till-filters button span { display: inline; font-size: clamp(14px, .875rem, 4.8cqi); }
+  .till-filters button:has(span) svg, .till-category-strip button svg { display: none; }
+  .till-category-strip button { padding-inline: 6px; gap: 4px; font-size: min(1rem, 6cqi); }
+  .till-category-label { max-width: 42cqi; white-space: normal; overflow-wrap: anywhere; }
+  .till-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .till-search label { padding-inline: 46px; height: 48px; }
   .till-search button.absolute { width: 44px; height: 44px; }
 }

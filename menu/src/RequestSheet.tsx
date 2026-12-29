@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Copy, MessageCircle, RefreshCw, TextSelect, Trash2 } from "lucide-react";
+import { AlertCircle, Bike, Clock, Copy, MessageCircle, RefreshCw, ShoppingBag, TextSelect, Trash2, UtensilsCrossed, WifiOff } from "lucide-react";
 import { amount, compose, disclaimer, lineLimit, reconcile, serviceLabel, total, unitLabel, type Language, type Line, type Menu, type Service } from "./basket";
 import { cappedWhatsAppUrl, localizedName } from "./menuUtils";
 import { menuApi, MenuUnavailable } from "./menuApi";
@@ -20,6 +20,22 @@ const warnings: Record<Problem | CheckFailure, [string, string]> = {
   copy: ["تعذّر النسخ التلقائي. انسخ النص المحدّد والصقه في محادثة المتجر.", "Couldn’t copy automatically. Copy the selected text and paste it into the store’s chat."],
   mode: ["تغيّرت طريقة الاستلام. راجع اختيارك أولًا.", "The service changed. Review the selected method."],
 };
+
+function warningTone(code: Problem | CheckFailure): "bad" | "warn" {
+  return code === "offline" || code === "unavailable" || code === "items" ? "bad" : "warn";
+}
+
+function WarningIcon({ code }: { code: Problem | CheckFailure }) {
+  if (code === "offline") return <WifiOff aria-hidden />;
+  if (code === "closed") return <Clock aria-hidden />;
+  return <AlertCircle aria-hidden />;
+}
+
+function ServiceIcon({ mode }: { mode: Service }) {
+  if (mode === "delivery") return <Bike aria-hidden />;
+  if (mode === "dine_in") return <UtensilsCrossed aria-hidden />;
+  return <ShoppingBag aria-hidden />;
+}
 
 export function RequestSheet({ menu, mode, table, lines, update, refresh, checkFailure, onCheckFailure, language, close }: {
   menu: Menu; mode: Service; table?: string; lines: Line[]; update: (lines: Line[]) => void;
@@ -105,49 +121,78 @@ export function RequestSheet({ menu, mode, table, lines, update, refresh, checkF
       setBusy(false);
     }
   }
+
   const itemText = (line: Line) => line.issue === "stock" ? ar ? "قلّل الكمية الكلية لهذا الصنف" : "Reduce the total quantity of this item"
     : line.issue === "options" ? ar ? "تغيّرت الخيارات. احذف الصنف واختره من جديد." : "Options changed. Remove this item and choose it again."
       : ar ? "لم يعد متاحًا. احذفه من الطلب." : "No longer available. Remove this item.";
+
+  const primaryClass = primary === "check" ? "brand-btn primary" : "pay-btn primary";
+
   return <Sheet ar={ar} close={close} locked={busy} title={ar ? "طلبك" : "Your request"} footer={<>
-    <div className="price-line"><span>{ar ? "المجموع التقديري" : "Estimated total"}</span><bdi>{money(total(lines))}</bdi></div>
-    {!busy && warning && <p role="alert">{warnings[warning][ar ? 0 : 1]}</p>}
+    <div className="due-row">
+      <span className="due-label">{ar ? "المجموع التقديري" : "Estimated total"}</span>
+      <bdi dir="ltr" className="money due-amount">{money(total(lines))}</bdi>
+    </div>
+    {!busy && warning && <p role="alert" className={`callout ${warningTone(warning)}`}>
+      <WarningIcon code={warning} />
+      <span>{warnings[warning][ar ? 0 : 1]}</span>
+    </p>}
     <div className="send">
-      <button type="button" className="primary" disabled={busy}
+      <button type="button" className={primaryClass} disabled={busy}
         onClick={() => primary === "select" ? selectText() : void confirm(primary)}>
-        {primary === "check" && <><RefreshCw />{ar ? "تحقّق من التوفر مجددًا" : "Check availability again"}</>}
-        {primary === "select" && <><TextSelect />{ar ? "تحديد النص كاملًا" : "Select all text"}</>}
-        {primary === "copy" && <><Copy />{ar ? "نسخ الطلب" : "Copy request"}</>}
-        {primary === "whatsapp" && <><MessageCircle />{ar ? "متابعة عبر واتساب" : "Continue on WhatsApp"}</>}
+        {primary === "check" && <><RefreshCw aria-hidden /><span>{ar ? "تحقّق من التوفر مجددًا" : "Check availability again"}</span></>}
+        {primary === "select" && <><TextSelect aria-hidden /><span>{ar ? "تحديد النص كاملًا" : "Select all text"}</span></>}
+        {primary === "copy" && <><Copy aria-hidden /><span>{ar ? "نسخ الطلب" : "Copy request"}</span></>}
+        {primary === "whatsapp" && <><MessageCircle aria-hidden /><span>{ar ? "متابعة عبر واتساب" : "Continue on WhatsApp"}</span></>}
       </button>
       {(primary === "whatsapp" || primary === "select") &&
-        <button type="button" className="quiet copy" disabled={busy} onClick={() => void confirm("copy")}>
-          <Copy />{primary === "select" ? ar ? "إعادة النسخ" : "Retry copy" : ar ? "نسخ" : "Copy"}
+        <button type="button" className="soft-btn copy" disabled={busy} onClick={() => void confirm("copy")}>
+          <Copy aria-hidden /><span>{primary === "select" ? ar ? "إعادة النسخ" : "Retry copy" : ar ? "نسخ" : "Copy"}</span>
         </button>}
     </div>
-    <p role="status">{busy ? ar ? "نتحقق من الأسعار والتوفر…" : "Checking prices and availability…"
-      : copied ? ar ? "نُسخ الطلب كاملًا. الصقه في محادثة المتجر." : "Complete request copied. Paste it into the store’s chat." : disclaimer(locale)}</p>
+    <p role="status" className={copied ? "footer-status ok" : "footer-status"}>
+      {busy ? ar ? "نتحقق من الأسعار والتوفر…" : "Checking prices and availability…"
+        : copied ? ar ? "نُسخ الطلب كاملًا. الصقه في محادثة المتجر." : "Complete request copied. Paste it into the store’s chat." : disclaimer(locale)}
+    </p>
   </>}>
-    <p className="mode-line">{serviceLabel(mode, locale, table)}</p>
-    {lines.length >= lineLimit && <p>{ar ? "الحد الأقصى 30 صنفًا في الطلب." : "A request can contain up to 30 lines."}</p>}
+    <div className="sheet-meta">
+      <span className="status-chip info mode-chip">
+        <ServiceIcon mode={mode} />
+        <span className="mode-line">{serviceLabel(mode, locale, table)}</span>
+      </span>
+      {lines.length >= lineLimit && <span className="status-chip warn">{ar ? "الحد الأقصى 30 صنفًا في الطلب." : "A request can contain up to 30 lines."}</span>}
+    </div>
     {!busy && manual && <label className="manual">
-      <bdi dir="ltr">+{menu.whatsappNumber}</bdi>
-      <textarea ref={requestText} aria-label={ar ? "نص الطلب" : "Request text"} readOnly rows={6} value={manual} onFocus={event => event.currentTarget.select()} />
+      <span className="manual-label">
+        <span>{ar ? "نص الطلب لواتساب" : "WhatsApp request text"}</span>
+        <bdi dir="ltr" className="num">+{menu.whatsappNumber}</bdi>
+      </span>
+      <textarea ref={requestText} aria-label={ar ? "نص الطلب" : "Request text"} readOnly rows={6} value={manual}
+        onFocus={event => event.currentTarget.select()} />
     </label>}
     <fieldset disabled={busy} className="lines" aria-label={ar ? "أصناف الطلب" : "Requested items"}>
       {lines.map(line => {
         const name = localizedName(line.product, locale);
-        return <article key={line.id}>
+        const unit = unitLabel(line.product, locale);
+        const blocked = blocksRequest(line);
+        return <article key={line.id} className={blocked ? "request-line has-issue" : "request-line"}>
           <div className="price-line">
-            <strong><bdi>{name}</bdi> {unitLabel(line.product, locale)}</strong>
-            <bdi>{line.issue === "price" && line.previous !== undefined && <del>{money(line.previous)}</del>} {money(amount(line))}</bdi>
+            <strong className="line-name"><bdi>{name}</bdi>{unit && <span className="unit-tag"> · {unit}</span>}</strong>
+            <bdi dir="ltr" className="money line-amount">
+              {line.issue === "price" && line.previous !== undefined && <del>{money(line.previous)}</del>}
+              {money(amount(line))}
+            </bdi>
           </div>
-          {!!line.choices.length && <p>{line.choices.map(choice => localizedName(choice, locale)).join(ar ? "، " : ", ")}</p>}
-          {blocksRequest(line) && <strong>{itemText(line)}</strong>}
+          {!!line.choices.length && <p className="line-choices">{line.choices.map(choice => localizedName(choice, locale)).join(ar ? "، " : ", ")}</p>}
+          {blocked && <strong className="line-issue"><AlertCircle aria-hidden /><span>{itemText(line)}</span></strong>}
+          {line.issue === "price" && <strong className="line-issue price-updated"><AlertCircle aria-hidden /><span>{ar ? "تحدّث السعر. راجع المجموع." : "Price updated. Review the total."}</span></strong>}
           <div className="edit-line">
             {line.issue === "missing" || line.issue === "options"
-              ? <span>{ar ? "الكمية " : "Quantity "}{line.quantity}</span>
+              ? <span className="qty-static">{ar ? "الكمية " : "Quantity "}<bdi dir="ltr" className="num">{line.quantity}</bdi></span>
               : <Stepper ar={ar} count={line.quantity} name={name} canIncrease={line.issue !== "stock"} onChange={value => edit(line, value)} />}
-            <button type="button" className="quiet" onClick={() => edit(line, 0)} aria-label={(ar ? "حذف " : "Remove ") + name}><Trash2 /></button>
+            <button type="button" className="icon-btn remove-btn" onClick={() => edit(line, 0)} aria-label={(ar ? "حذف " : "Remove ") + name}>
+              <Trash2 aria-hidden />
+            </button>
           </div>
         </article>;
       })}

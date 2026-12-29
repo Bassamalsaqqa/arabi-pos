@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronRight, LogOut } from "lucide-react";
+import { Check, Store, LogOut } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
@@ -49,10 +49,10 @@ export default function SelectStorePage() {
     {!stores.length ? <div className="grid gap-4">
       <p role="alert">{t("login.noBranch")}</p>
       <Button variant="outline" onClick={() => void refreshSession().catch(() => undefined)}>{t("common.retry")}</Button>
-    </div> : <div className="divide-y">
+    </div> : <div className="grid gap-2">
       {stores.map(branch => {
         const active = branch.id === selectedStore?.id;
-        return <button key={branch.id} type="button" className="flex min-h-16 w-full items-center gap-4 py-4 text-start hover:bg-muted"
+        return <button key={branch.id} type="button" className="flex min-h-16 w-full items-center gap-4 rounded-2xl bg-muted p-4 text-start hover:bg-primary-soft aria-current:bg-primary-soft aria-current:ring-2 aria-current:ring-primary"
           onClick={() => pick(branch.id)} disabled={!!pending} aria-current={active ? "true" : undefined}>
           <span className="min-w-0 flex-1 break-words">
             <span className="block text-lg font-semibold"><bdi>{catalogName(branch, locale)}</bdi></span>
@@ -61,7 +61,7 @@ export default function SelectStorePage() {
           {pending === branch.id ? <span role="status">{t("common.loading")}</span>
             : active ? <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">
               <Check aria-hidden className="size-5" />{t("login.current")}
-            </span> : <ChevronRight aria-hidden className="size-5 shrink-0 rtl:rotate-180" />}
+            </span> : <Store aria-hidden className="size-5 shrink-0 text-primary" />}
         </button>;
       })}
     </div>}

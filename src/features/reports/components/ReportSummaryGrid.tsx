@@ -86,9 +86,9 @@ function KpiCard({
           {icon}
         </span>
       </div>
-      <div className="min-w-0 space-y-1">
+      <div className="min-w-0 space-y-1 [container-type:inline-size]">
         <div
-          className="max-w-full text-2xl font-bold leading-tight tracking-tight sm:text-[1.75rem]"
+          className="max-w-full text-[clamp(1rem,11cqi,1.75rem)] font-bold leading-tight tracking-tight"
           style={hero ? { color: arabiColors.lime } : undefined}
         >
           <bdi className="num">{value}</bdi>

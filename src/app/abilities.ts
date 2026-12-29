@@ -21,3 +21,8 @@ export type AppAbility = (typeof routeAbilities)[keyof typeof routeAbilities];
 export function hasAbility(abilities: readonly string[], required?: AppAbility): boolean {
   return !required || abilities.includes("*") || abilities.includes(required);
 }
+
+export function firstAllowedRoute(abilities: readonly string[]) {
+  return (Object.keys(routeAbilities) as (keyof typeof routeAbilities)[])
+    .find(path => hasAbility(abilities, routeAbilities[path])) ?? "/login";
+}

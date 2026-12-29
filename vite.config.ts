@@ -1,6 +1,5 @@
 import { defineConfig, loadEnv, normalizePath, type Plugin } from "vite";
 import path from "path";
-import { readFileSync } from "node:fs";
 
 function remoteModules(): Plugin {
   const root = normalizePath(path.resolve(__dirname, "src")) + "/";
@@ -44,15 +43,7 @@ export default defineConfig(({ command, mode }) => {
         "/api": process.env.VITE_DEV_API_PROXY || "http://127.0.0.1:8000",
       },
     },
-    plugins: [remote && remoteModules(), {
-      name: "alexandria-license",
-      generateBundle() {
-        this.emitFile({
-          type: "asset", fileName: "alexandria-OFL.txt",
-          source: readFileSync(path.resolve(__dirname, "node_modules/@fontsource-variable/alexandria/LICENSE")),
-        });
-      },
-    }],
+    plugins: [remote && remoteModules()],
     resolve: {
       alias: [
         ...(remote ? [{ find: /^@\/services\/api$/, replacement: path.resolve(__dirname, "src/services/api/remote.ts") }] : []),

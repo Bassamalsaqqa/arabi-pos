@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronUp, MapPin, Moon, Plus, Search, ShoppingBag, Sun, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  Bike, CheckCircle2, Clock, Globe, LayoutGrid, List, ListFilter, MapPin, Moon, Package, PanelTop,
+  Plus, RefreshCw, Search, ShoppingBag, SlidersHorizontal, Store, Sun, UtensilsCrossed, WifiOff, X,
+} from "lucide-react";
 import { cents, lineLimit, serviceLabel, total, unitLabel, validLine, words, type Line, type Menu, type Product, type Service } from "./basket";
 import { slug, subscribeMenu, type MenuProblem } from "./menuRequest";
-import { localizedName, safeTableCode, setMenuDocumentMetadata, type MenuLocale } from "./menuUtils";
-import { Picker } from "./Picker";
+import { localizedName, safeHttpsUrl, safeTableCode, setMenuDocumentMetadata, type MenuLocale } from "./menuUtils";
+import { Picker, Sheet } from "./Picker";
 import { RequestSheet, type CheckFailure } from "./RequestSheet";
 import { ProductThumbnail } from "../../src/components/ProductThumbnail";
 import { searchKey } from "../../src/utils/searchKey";
@@ -19,6 +22,8 @@ const preference = (key: string) => {
 const remember = (key: string, value: string) => {
   try { localStorage.setItem(key, value); } catch { /* Keep the choice in this page. */ }
 };
+
+type ViewMode = "grid" | "list";
 
 function initialService(menu: Menu) {
   try {
@@ -41,9 +46,16 @@ function savedRequest(): Line[] {
 
 function Logo({ url, initials }: { url?: string; initials: string }) {
   const [failed, setFailed] = useState("");
-  if (!url || failed === url || !/^https:\/\//i.test(url)) return <span className="monogram">{initials}</span>;
-  return <img src={url} width={58} height={58} decoding="async" loading="eager"
-    referrerPolicy="no-referrer" alt="" onError={() => setFailed(url)} />;
+  const safe = safeHttpsUrl(url);
+  if (!safe || failed === safe) return <span className="monogram" dir="auto">{initials}</span>;
+  return <img src={safe} width={58} height={58} decoding="async" loading="eager"
+    referrerPolicy="no-referrer" alt="" onError={() => setFailed(safe)} />;
+}
+
+function ServiceIcon({ mode }: { mode: Service }) {
+  if (mode === "delivery") return <Bike aria-hidden />;
+  if (mode === "dine_in") return <UtensilsCrossed aria-hidden />;
+  return <ShoppingBag aria-hidden />;
 }
 
 export default function App() {
@@ -65,36 +77,137 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = ar ? "rtl" : "ltr";
+    document.documentElement.classList.toggle("dark", dark);
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
     if (menu) setMenuDocumentMetadata({
       title: localizedName(menu.store, locale),
-      description: (ar ? menu.menuNoteAr : menu.menuNote) || (ar ? "قائمة المتجر" : "Store menu"),
-      slug, themeColor: dark ? "#121814" : menu.store.theme.primary,
+      description: (ar ? menu.menuNoteAr || menu.menuNote : menu.menuNote || menu.menuNoteAr) || (ar ? "قائمة المتجر" : "Store menu"),
+      slug, themeColor: dark ? "#100f1b" : menu.store.theme.primary,
     });
   }, [ar, dark, locale, menu]);
 
   const actions = <div className="preferences">
-    <button type="button" onClick={() => {
+    <button type="button" className="pref-btn lang-btn" onClick={() => {
       const next = ar ? "en" : "ar";
       choose(next);
       remember("menu-locale", next);
-    }} lang={ar ? "en" : "ar"}>{ar ? "English" : "العربية"}</button>
-    <button type="button" aria-label={ar ? "الوضع الداكن" : "Dark mode"} aria-pressed={dark} onClick={() => {
+    }} lang={ar ? "en" : "ar"}>
+      <Globe aria-hidden />
+      <span>{ar ? "English" : "العربية"}</span>
+    </button>
+    <button type="button" className="pref-btn icon-btn" aria-label={ar ? "الوضع الداكن" : "Dark mode"} aria-pressed={dark} onClick={() => {
       setDark(!dark);
       remember("menu-theme", dark ? "light" : "dark");
-    }}>{dark ? <Sun /> : <Moon />}</button>
+    }}>{dark ? <Sun aria-hidden /> : <Moon aria-hidden />}</button>
   </div>;
 
-  if (!menu) return <main className="notice">
-    {actions}
-    {!slug || problem ? <>
+  if (!menu) return <main className="notice-shell">
+    <div className="notice-bar">{actions}</div>
+    {!slug || problem ? <section className="notice-card">
+      <span className={problem === "offline" ? "notice-icon warn" : "notice-icon muted"}>
+        {problem === "offline" ? <WifiOff aria-hidden /> : <Store aria-hidden />}
+      </span>
       <h1>{problem === "offline" ? ar ? "تعذّر تحميل القائمة" : "Couldn’t load menu" : ar ? "القائمة غير متاحة" : "Menu unavailable"}</h1>
-      {slug
-        ? <button onClick={() => { setProblem(undefined); retry(value => value + 1); }}>{ar ? "إعادة المحاولة" : "Try again"}</button>
-        : <p>{ar ? "افتح رابط قائمة المتجر أو امسح رمزها بالكاميرا." : "Open the shop’s menu link or scan its QR code."}</p>}
-    </> : <p role="status">{ar ? "تحميل القائمة…" : "Loading menu…"}</p>}
+      {slug ? <>
+        <p>{problem === "offline"
+          ? ar ? "تحقّق من الاتصال بالإنترنت ثم أعد المحاولة." : "Check your internet connection and try again."
+          : ar ? "تحقّق من الرابط أو تواصل مع المتجر مباشرة." : "Check the link or contact the store directly."}</p>
+        <button type="button" className="brand-btn" onClick={() => { setProblem(undefined); retry(value => value + 1); }}>
+          <RefreshCw aria-hidden />
+          <span>{ar ? "إعادة المحاولة" : "Try again"}</span>
+        </button>
+      </> : <p>{ar ? "افتح رابط قائمة المتجر أو امسح رمزها بالكاميرا." : "Open the shop’s menu link or scan its QR code."}</p>}
+    </section> : <section className="loading-shell" role="status" aria-live="polite">
+      <p className="loading-label">{ar ? "تحميل القائمة…" : "Loading menu…"}</p>
+      <div className="skeleton-mast" aria-hidden="true" />
+      <div className="skeleton-grid" aria-hidden="true">
+        <div className="skeleton-card" />
+        <div className="skeleton-card" />
+        <div className="skeleton-card" />
+        <div className="skeleton-card" />
+      </div>
+    </section>}
   </main>;
   return <Storefront menu={menu} setMenu={setMenu} locale={locale} dark={dark} actions={actions} />;
+}
+
+function CategoryPickerSheet({ ar, locale, categories, activeKey, onSelect, close }: {
+  ar: boolean; locale: MenuLocale; categories: Menu["categories"]; activeKey?: string;
+  onSelect: (key: string) => void; close: () => void;
+}) {
+  const [filter, setFilter] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const visible = useMemo(() => {
+    const q = searchKey(filter);
+    if (!q) return categories;
+    return categories.filter(group => [group.name, group.nameAr]
+      .some(value => value && searchKey(value).includes(q)));
+  }, [categories, filter]);
+
+  return <Sheet ar={ar} wide title={ar ? "كل الأقسام" : "All categories"} close={close}>
+    <div className="picker-search">
+      <label className="search-field">
+        <Search aria-hidden />
+        <input ref={inputRef} type="search" dir={filter ? "auto" : undefined} value={filter}
+          onChange={event => setFilter(event.target.value)}
+          aria-label={ar ? "البحث في الأقسام" : "Filter categories"}
+          placeholder={ar ? "ابحث عن قسم" : "Find a category"} />
+      </label>
+      {filter && <button type="button" className="icon-btn quiet" aria-label={ar ? "مسح البحث" : "Clear search"}
+        onClick={() => { setFilter(""); inputRef.current?.focus(); }}>
+        <X aria-hidden />
+      </button>}
+    </div>
+    <p className="picker-count" role="status">
+      {ar ? `${visible.length} قسم` : `${visible.length} ${visible.length === 1 ? "category" : "categories"}`}
+    </p>
+    {visible.length === 0 ? <div className="empty-card">
+      <Search aria-hidden />
+      <p>{ar ? "لا يوجد قسم مطابق" : "No matching categories"}</p>
+    </div> : <div className="category-grid">
+      {visible.map(group => <button key={group.key} type="button"
+        className={activeKey === group.key ? "category-option active" : "category-option"}
+        aria-current={activeKey === group.key ? "true" : undefined}
+        onClick={() => onSelect(group.key)}>
+        <span className="category-option-name" dir="auto">{localizedName(group, locale)}</span>
+        <bdi dir="ltr" className="count-pill">{group.products.length}</bdi>
+      </button>)}
+    </div>}
+  </Sheet>;
+}
+
+function ProductTile({ item, locale, ar, money, isOpen, qty, showPlaceholder, onSelect }: {
+  item: Product; locale: MenuLocale; ar: boolean; money: (cents: number) => string;
+  isOpen: boolean; qty: number; showPlaceholder: boolean; onSelect: (item: Product) => void;
+}) {
+  const qtyId = useId();
+  const description = ar ? item.descriptionAr || item.description : item.description || item.descriptionAr;
+  const unit = unitLabel(item, locale);
+  const imageUrl = safeHttpsUrl(item.imageUrl);
+  const hasOptions = item.modifierGroups.length > 0;
+  return <button className="item" type="button" disabled={!isOpen}
+    aria-describedby={qty > 0 ? qtyId : undefined}
+    onClick={() => onSelect(item)}>
+    {imageUrl
+      ? <span className="item-media">
+        <ProductThumbnail key={imageUrl} src={imageUrl} thumbnailUrl={safeHttpsUrl(item.thumbnailUrl)} size={96} />
+      </span>
+      : showPlaceholder && <span className="item-media missing" aria-hidden="true"><Package aria-hidden /></span>}
+    <span className="item-text">
+      <strong className="item-name"><bdi>{localizedName(item, locale)}</bdi></strong>
+      {description && <span className="description" dir="auto">{description}</span>}
+      <span className="item-footer">
+        <bdi dir="ltr" className="money price">{money(cents(item.price))}{unit && <span className="price-unit"> / {unit}</span>}</bdi>
+        {isOpen && <span className={hasOptions ? "cue opts" : "cue"} aria-hidden="true">
+          {hasOptions ? <SlidersHorizontal aria-hidden /> : <Plus aria-hidden />}
+        </span>}
+      </span>
+    </span>
+    {qty > 0 && <>
+      <span className="added-badge" aria-hidden="true">{qty}</span>
+      <span className="sr-only" id={qtyId}>{ar ? `في الطلب: ${qty}` : `In request: ${qty}`}</span>
+    </>}
+  </button>;
 }
 
 function Storefront({ menu, setMenu, locale, dark, actions }: {
@@ -106,8 +219,11 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
   const [lines, update] = useState(savedRequest);
   const [picker, select] = useState<Product>();
   const [review, show] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<string>();
   const [checkFailure, setCheckFailure] = useState<CheckFailure>();
   const [term, search] = useState("");
+  const [viewMode, setViewMode] = useState<ViewMode>(() => preference("menu-view") === "list" ? "list" : "grid");
   const top = useRef<HTMLDivElement>(null);
   const selectedMode = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -118,6 +234,13 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
   const isOpen = menu.availability.isOpen;
   const amount = total(lines);
   const count = lines.reduce((sum, line) => sum + line.quantity, 0);
+
+  const qtyByProduct = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const line of lines) map.set(line.product.key, (map.get(line.product.key) ?? 0) + line.quantity);
+    return map;
+  }, [lines]);
+
   const filtered = useMemo(() => {
     const text = searchKey(term);
     if (!text) return menu.categories;
@@ -150,90 +273,165 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     })).filter(group => group.products.length) });
   };
 
+  const jumpToCategory = (key: string) => {
+    setActiveCategory(key);
+    setCategoriesOpen(false);
+    requestAnimationFrame(() => {
+      const heading = document.getElementById("group-heading-" + key);
+      const section = document.getElementById("group-" + key);
+      section?.scrollIntoView({ behavior: "auto", block: "start" });
+      heading?.focus({ preventScroll: true });
+    });
+  };
+
+  const handleSelectProduct = (item: Product) => {
+    if (lines.length >= lineLimit) { show(true); return; }
+    select(item);
+  };
+
+  const statusTone = checkFailure ? "is-unconfirmed" : isOpen ? "is-open" : "is-closed";
+
   return <div className="storefront" style={menuTheme(menu.store.theme, dark)} ref={top}>
     <header className="mast">
       <div className="wrap">
         <div className="tools">
-          <span className="open">
-            <span aria-hidden>{isOpen && !checkFailure ? "●" : "○"}</span>
-            {checkFailure ? ar ? "التوفر غير مؤكّد" : "Availability unconfirmed"
-              : isOpen ? ar ? "نستقبل الطلبات" : "Open for requests" : ar ? "مغلق الآن" : "Closed now"}
+          <span className={`open status-badge ${statusTone}`}>
+            {checkFailure ? <WifiOff aria-hidden /> : isOpen ? <CheckCircle2 aria-hidden /> : <Clock aria-hidden />}
+            <span>{checkFailure ? ar ? "التوفر غير مؤكّد" : "Availability unconfirmed"
+              : isOpen ? ar ? "نستقبل الطلبات" : "Open for requests" : ar ? "مغلق الآن" : "Closed now"}</span>
           </span>
           {actions}
         </div>
         <div className="identity">
-          <Logo url={menu.store.logoUrl} initials={title.slice(0, 2)} />
-          <div>
+          <Logo url={menu.store.logoUrl} initials={title.trim().slice(0, 2)} />
+          <div className="identity-text">
             <h1 dir="auto">{title}</h1>
-            {note && <p>{note}</p>}
-            {menu.store.address && <p className="address"><MapPin />{menu.store.address}</p>}
+            {note && <p className="store-note" dir="auto">{note}</p>}
+            {menu.store.address && <p className="address" dir="auto"><MapPin aria-hidden /><span>{menu.store.address}</span></p>}
           </div>
         </div>
       </div>
     </header>
-    <main className="wrap">
+    <main className="wrap main-content">
       <div className="setup">
-        <div>
+        <div className="mode-block">
           <div role="group" aria-label={ar ? "طريقة الاستلام" : "Service method"} className="modes">
             {menu.serviceModes.map(option => <button key={option} type="button" aria-pressed={mode === option}
               ref={mode === option ? selectedMode : undefined}
               aria-describedby={option === "dine_in" && showTable ? "menu-table" : undefined}
-              onClick={() => chooseMode(option)}>{serviceLabel(option, locale)}</button>)}
+              onClick={() => chooseMode(option)}>
+              <ServiceIcon mode={option} />
+              <span>{serviceLabel(option, locale)}</span>
+            </button>)}
           </div>
-          {showTable && <p className="mode-line" id="menu-table">{ar ? "طاولة " : "Table "}<bdi dir="ltr">{table}</bdi></p>}
+          {showTable && <p className="mode-line table-pill" id="menu-table">
+            {ar ? "طاولة " : "Table "}<bdi dir="ltr" className="num">{table}</bdi>
+          </p>}
         </div>
-        <div className="search">
-          <label>
-            <Search aria-hidden />
-            <input ref={searchInput} type="search" dir={term ? "auto" : undefined} value={term} onChange={event => search(event.target.value)}
-              aria-label={ar ? "البحث في القائمة" : "Search the menu"} placeholder={ar ? "ابحث عن صنف" : "Find an item"} />
-          </label>
-          {term && <button type="button" aria-label={ar ? "مسح البحث" : "Clear search"} onClick={() => {
-            search("");
-            searchInput.current?.focus();
-          }}><X aria-hidden /></button>}
+        <div className="toolbar">
+          <div className="search">
+            <label>
+              <Search aria-hidden />
+              <input ref={searchInput} type="search" dir={term ? "auto" : undefined} value={term}
+                onChange={event => search(event.target.value)}
+                aria-label={ar ? "البحث في القائمة" : "Search the menu"}
+                placeholder={ar ? "ابحث عن صنف" : "Find an item"} />
+            </label>
+            {term && <button type="button" className="icon-btn quiet" aria-label={ar ? "مسح البحث" : "Clear search"}
+              onClick={() => {
+                search("");
+                searchInput.current?.focus();
+              }}><X aria-hidden /></button>}
+          </div>
+          <div className="view-toggle" role="group" aria-label={ar ? "طريقة العرض" : "View layout"}>
+            <button type="button" className="icon-btn" aria-pressed={viewMode === "grid"}
+              aria-label={ar ? "عرض شبكي" : "Grid view"}
+              onClick={() => { setViewMode("grid"); remember("menu-view", "grid"); }}>
+              <LayoutGrid aria-hidden />
+            </button>
+            <button type="button" className="icon-btn" aria-pressed={viewMode === "list"}
+              aria-label={ar ? "عرض قائمة" : "List view"}
+              onClick={() => { setViewMode("list"); remember("menu-view", "list"); }}>
+              <List aria-hidden />
+            </button>
+          </div>
         </div>
       </div>
-      {orderNote && <p className="instruction">{orderNote}</p>}
-      {filtered.length > 1 && <nav aria-label={ar ? "أقسام القائمة" : "Categories"}>
-        {filtered.map(group => <a key={group.key} href={"#group-" + group.key}>{localizedName(group, locale)}</a>)}
-      </nav>}
-      {!filtered.length && <div className="empty">
+
+      {orderNote && <p className="callout info instruction" dir="auto">{orderNote}</p>}
+
+      {filtered.length > 1 && <div className="category-bar">
+        <button type="button" className="all-cats-btn icon-btn" aria-label={ar ? "كل الأقسام" : "All categories"}
+          onClick={() => setCategoriesOpen(true)}>
+          <ListFilter aria-hidden />
+        </button>
+        <nav aria-label={ar ? "أقسام القائمة" : "Categories"}>
+          {filtered.map(group => {
+            const isCurrent = activeCategory === group.key;
+            return <a key={group.key} href={"#group-" + group.key}
+              className={isCurrent ? "cat-pill active" : "cat-pill"}
+              aria-current={isCurrent ? "location" : undefined}
+              onClick={() => setActiveCategory(group.key)}>
+              <bdi>{localizedName(group, locale)}</bdi>
+            </a>;
+          })}
+        </nav>
+      </div>}
+
+      {!filtered.length && <div className="empty-card">
+        <Search aria-hidden />
         <p role="status">{term ? ar ? "لم نجد صنفًا مطابقًا" : "No matching items"
           : ar ? "لا توجد أصناف متاحة حاليًا" : "There are no available items right now"}</p>
+        {term && <button type="button" className="soft-btn" onClick={() => {
+          search("");
+          searchInput.current?.focus();
+        }}>{ar ? "عرض كل الأصناف" : "Show all items"}</button>}
       </div>}
-      {filtered.map(group => <section className="category" key={group.key} id={"group-" + group.key}>
-        <h2>{localizedName(group, locale)} <small>{group.products.length}</small></h2>
-        <div className="items">
-          {group.products.map(item => {
-            const description = ar ? item.descriptionAr || item.description : item.description || item.descriptionAr;
-            const unit = unitLabel(item, locale);
-            return <button className="item" type="button" key={item.key} disabled={!isOpen} onClick={() => {
-              if (lines.length >= lineLimit) { show(true); return; }
-              select(item);
-            }}>
-              {item.imageUrl && /^https:\/\//i.test(item.imageUrl) &&
-                <ProductThumbnail key={item.imageUrl} src={item.imageUrl} thumbnailUrl={item.thumbnailUrl} size={80} />}
-              <span className="item-text">
-                <strong><bdi>{localizedName(item, locale)}</bdi></strong>
-                {description && <span className="description" dir="auto">{description}</span>}
-                <bdi className="price">{money(cents(item.price))}{unit && " / " + unit}</bdi>
-              </span>
-              {isOpen && <span className="plus" aria-hidden><Plus /></span>}
-            </button>;
-          })}
-        </div>
-      </section>)}
-      {filtered.length > 2 && <button type="button" className="quiet" onClick={() => {
-        top.current?.scrollIntoView();
-        selectedMode.current?.focus();
-      }}>
-        <ChevronUp />{ar ? "بداية القائمة" : "Back to top"}
-      </button>}
+
+      {filtered.map(group => {
+        const hasAnyImage = group.products.some(item => !!safeHttpsUrl(item.imageUrl));
+        return <section className="category" key={group.key} id={"group-" + group.key}>
+          <div className="category-head">
+            <h2 id={"group-heading-" + group.key} tabIndex={-1} dir="auto">{localizedName(group, locale)}</h2>
+            <bdi dir="ltr" className="count-pill">{group.products.length}</bdi>
+          </div>
+          <div className={viewMode === "list" ? "items list" : "items grid"}>
+            {group.products.map(item => <ProductTile
+              key={item.key}
+              item={item}
+              locale={locale}
+              ar={ar}
+              money={money}
+              isOpen={isOpen}
+              qty={qtyByProduct.get(item.key) ?? 0}
+              showPlaceholder={hasAnyImage}
+              onSelect={handleSelectProduct}
+            />)}
+          </div>
+        </section>;
+      })}
+
+      {filtered.length > 1 && <div className="back-top-wrap">
+        <button type="button" className="soft-btn back-top" onClick={() => {
+          top.current?.scrollIntoView();
+          selectedMode.current?.focus();
+        }}>
+          <PanelTop aria-hidden />
+          <span>{ar ? "بداية القائمة" : "Back to top"}</span>
+        </button>
+      </div>}
     </main>
-    {lines.length > 0 && <button type="button" className="basket-bar" onClick={() => show(true)}>
-      <ShoppingBag /><span>{ar ? "مراجعة الطلب" : "Review request"} ({count})</span><bdi>{money(amount)}</bdi>
+
+    {lines.length > 0 && <button type="button" className="basket-bar pay-btn" onClick={() => show(true)}>
+      <span className="basket-label">
+        <ShoppingBag aria-hidden />
+        <span>{ar ? "مراجعة الطلب" : "Review request"} ({count})</span>
+      </span>
+      <bdi dir="ltr" className="money basket-total">{money(amount)}</bdi>
     </button>}
+
+    {categoriesOpen && <CategoryPickerSheet ar={ar} locale={locale} categories={filtered}
+      activeKey={activeCategory} onSelect={jumpToCategory} close={() => setCategoriesOpen(false)} />}
     {picker && <Picker product={picker} subtotal={amount} language={language} close={() => select(undefined)}
       add={line => { update(previous => [...previous, line]); select(undefined); }} />}
     {review && <RequestSheet language={language} menu={menu} mode={mode} table={table} lines={lines} update={update}

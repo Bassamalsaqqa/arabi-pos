@@ -579,12 +579,9 @@ for (const locale of ["ar", "en"] as const) {
     mount(locale, admin ? <AdminLoginPage /> : <LoginPage />);
     const toggle = await screen.findByRole("button", { name: ar ? "إظهار كلمة المرور" : "Show password" });
     if (!admin) {
-      const photo = document.querySelector("picture img");
-      expect(photo).toHaveAttribute("fetchpriority", "low");
-      expect(photo).not.toHaveAttribute("src");
-      const source = document.querySelector("picture source");
-      expect(source).toHaveAttribute("media", "(min-width: 1024px)");
-      expect(source).toHaveAttribute("srcset");
+      const logo = screen.getByRole("img", { name: ar ? "عربي" : "Arabi POS" });
+      expect(logo).toHaveAttribute("src", "/brand/" + locale.toUpperCase() + "-standard.svg");
+      expect(document.querySelector("picture, img[src$='.jpg']")).toBeNull();
     }
     const password = document.getElementById("password")!;
     document.querySelectorAll('form input:not([type="checkbox"])').forEach(input => expect(input).toHaveClass("md:text-base"));

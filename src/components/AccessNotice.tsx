@@ -11,7 +11,7 @@ export function AccessNotice() {
   const { store } = useStore();
   const [loading, setLoading] = useState(false);
   const practice = tenant?.isPractice === true && <strong data-testid="practice-badge"
-    className="shrink-0 bg-amber-100 px-2 text-center text-sm font-bold text-amber-950">{t("access.practice")}</strong>;
+    className="shrink-0 bg-[hsl(var(--arabi-honey))] px-2 text-center text-sm font-bold text-warning">{t("access.practice")}</strong>;
   if (!access || access.mode === "full" || (access.mode === "review" && user?.role !== "owner")) return practice;
 
   const grace = access.mode === "grace";

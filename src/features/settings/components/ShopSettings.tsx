@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { Check, ShoppingBasket } from "lucide-react";
 import { DEFAULT_THEME, THEME_PRESETS, useTheme } from "@/app/ThemeProvider";
+import { TextSize } from "@/components/TextSize";
+import { useAuth } from "@/app/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -50,6 +52,7 @@ export function ShopSettings({ settings, patch, currencyLocked, timezoneLocked, 
             onChange={defaultLocale => patch("localization", {
               defaultLocale, availableLocales: Array.from(new Set([...localization.availableLocales, defaultLocale])),
             })} hint={t("settings.localeHint")} />
+          <TextSize />
           {questionsAvailable && <SettingToggle label={t("questions.title")} hint={t("questions.optIn")}
             checked={settings.operations.ownerQuestions === true}
             onChange={ownerQuestions => patch("operations", { ownerQuestions })} />}
@@ -90,6 +93,7 @@ const Presets = {
 
 function Appearance({ settings, patch, invalidLogo }: Editor & { invalidLogo: boolean }) {
   const { t, locale } = useI18n();
+  const { tenant, selectedStore } = useAuth();
   const { previewTheme } = useTheme();
   const { appearance, sidebar, profile } = settings;
   useEffect(() => {
@@ -140,6 +144,9 @@ function Appearance({ settings, patch, invalidLogo }: Editor & { invalidLogo: bo
             <div className="truncate text-sm text-sidebar-muted">{sidebar.tagline || profile.businessType}</div>
           </div>
         </div>
+        <p className="text-sm text-sidebar-muted">
+          <bdi>{locale === "ar" ? tenant?.nameAr || tenant?.name : tenant?.name}</bdi> · <bdi>{locale === "ar" ? selectedStore?.nameAr || selectedStore?.name : selectedStore?.name}</bdi>
+        </p>
         <div className="flex items-center gap-2 rounded-lg bg-sidebar-active p-3 text-sidebar-active-foreground">
           <ShoppingBasket className="size-5" />{t("nav.pos")}
         </div>

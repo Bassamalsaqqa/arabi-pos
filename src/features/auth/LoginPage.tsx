@@ -65,11 +65,11 @@ export default function LoginPage() {
     }
   };
 
-  return <AccessLayout photo>
-    <h1 className="mb-4 text-2xl font-bold sm:mb-6">{t("login.title")}</h1>
+  return <AccessLayout>
+    <h1 className="mb-3 text-center text-2xl font-bold sm:mb-6 sm:text-[1.75rem]">{t("login.title")}</h1>
     {mock && <p className="mb-2 text-muted-foreground">{t("login.mock")}</p>}
     <form onSubmit={submit} aria-busy={pending} onChange={() => setError(undefined)}>
-      <fieldset className="min-w-0 space-y-4" disabled={pending}>
+      <fieldset className="min-w-0 space-y-3 sm:space-y-4" disabled={pending}>
         <div className="grid min-w-0 gap-1.5">
           <Label htmlFor="companyCode" className="text-base">{t("login.companyCode")}</Label>
           <Input id="companyCode" name="companyCode" required dir="ltr" maxLength={80}

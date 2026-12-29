@@ -30,7 +30,8 @@ export const CategoryRail = memo(function CategoryRail({ categories, products, a
       })),
     ];
   }, [categories, products, locale, t]);
-  const matches = choices.filter(c => searchKey(c.name).includes(searchKey(query)));
+  const term = searchKey(query);
+  const matches = term ? choices.filter(c => searchKey(c.name).includes(term)) : choices;
   useLayoutEffect(() => {
     strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [activeCategoryId, locale, open]);

@@ -1,185 +1,87 @@
+@import "./assets/arabi/fonts.css";
+@import "./assets/arabi/colors.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Arabi-POS Design System — Arabic-first, RTL, tablet-friendly.
-   Warm modern commerce palette. All colors MUST be HSL. */
-
 @layer base {
   :root {
-    /* ---------- Surfaces ---------- */
-    --background: 220 25% 98%;
-    --foreground: 222 30% 14%;
-
-    --card: 0 0% 100%;
-    --card-foreground: 222 30% 14%;
-
-    --popover: 0 0% 100%;
-    --popover-foreground: 222 30% 14%;
-
-    --surface-soft: 220 24% 96%;
-    --surface-raised: 0 0% 100%;
-    --surface-sunken: 220 22% 94%;
-
-    /* ---------- Brand ---------- */
-    --primary: 158 64% 31%;
-    --primary-text: 158 64% 25%;
-    --primary-foreground: 220 25% 99%;
-    --primary-soft: 154 45% 94%;
-    --primary-glow: 234 80% 66%;
-
-    --secondary: 220 22% 94%;
-    --secondary-foreground: 222 30% 18%;
-
-    --muted: 220 22% 95%;
-    --muted-foreground: 220 12% 39%;
-
-    --accent: 262 70% 60%;
-    --accent-foreground: 0 0% 100%;
-    --accent-soft: 262 80% 96%;
-
-    /* ---------- Semantic ---------- */
-    --success: 160 72% 25%;
-    --success-foreground: 0 0% 100%;
-    --success-soft: 160 50% 94%;
-
-    --warning: 30 92% 29%;
-    --warning-foreground: 0 0% 100%;
-    --warning-soft: 36 90% 94%;
-
-    --info: 212 80% 38%;
-    --info-foreground: 0 0% 100%;
-    --info-soft: 212 80% 95%;
-
-    --destructive: 358 72% 43%;
-    --destructive-foreground: 0 0% 100%;
-    --destructive-soft: 358 80% 96%;
-
-    /* ---------- Borders & inputs ---------- */
-    --border: 220 18% 90%;
-    --border-strong: 220 16% 82%;
-    --input: 220 12% 52%;
-    --ring: 158 64% 25%;
-
-    --radius: 0.85rem;
-
-    /* ---------- Sidebar (light) ---------- */
-    --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 222 30% 18%;
-    --sidebar-muted-foreground: 220 12% 48%;
-    --sidebar-active-background: 234 80% 96%;
-    --sidebar-active-foreground: 234 70% 40%;
-    --sidebar-primary: 234 70% 56%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 24% 96%;
-    --sidebar-accent-foreground: 222 30% 18%;
-    --sidebar-border: 220 18% 92%;
-    --sidebar-ring: 234 70% 56%;
-
-    /* ---------- Gradients & shadows ---------- */
-    --gradient-primary: linear-gradient(135deg, hsl(234 70% 52%), hsl(234 80% 64%));
-    --gradient-accent: linear-gradient(135deg, hsl(262 70% 60%), hsl(234 80% 64%));
-    --gradient-surface: linear-gradient(180deg, hsl(0 0% 100%), hsl(220 24% 97%));
-    --gradient-canvas:
-      radial-gradient(1200px 600px at 100% -10%, hsl(234 90% 95% / 0.7), transparent 60%),
-      radial-gradient(900px 500px at -10% 110%, hsl(262 80% 96% / 0.6), transparent 55%),
-      hsl(var(--background));
-
-    --shadow-xs: 0 1px 2px hsl(222 30% 14% / 0.05);
-    --shadow-sm: 0 2px 6px -2px hsl(222 30% 14% / 0.06), 0 1px 2px hsl(222 30% 14% / 0.04);
-    --shadow-md: 0 10px 24px -12px hsl(222 30% 14% / 0.16), 0 2px 6px -2px hsl(222 30% 14% / 0.06);
-    --shadow-lg: 0 24px 48px -20px hsl(222 30% 14% / 0.22);
-    --shadow-glow: 0 16px 40px -16px hsl(234 70% 56% / 0.40);
-    --shadow-inset: inset 0 1px 0 hsl(0 0% 100% / 0.6);
+    --background: var(--arabi-canvas);
+    --foreground: var(--arabi-text);
+    --card: var(--arabi-paper);
+    --card-foreground: var(--arabi-text);
+    --popover: var(--arabi-paper);
+    --popover-foreground: var(--arabi-text);
+    --surface-soft: var(--arabi-well);
+    --surface-raised: var(--arabi-paper);
+    --surface-sunken: var(--arabi-canvas);
+    --primary: var(--arabi-brand);
+    --primary-text: var(--arabi-purple);
+    --primary-foreground: var(--arabi-on-brand);
+    --primary-soft: var(--arabi-tint);
+    --primary-glow: var(--arabi-focus);
+    --secondary: var(--primary-soft);
+    --secondary-foreground: var(--primary-text);
+    --muted: var(--arabi-well);
+    --muted-foreground: var(--arabi-muted);
+    --accent: var(--arabi-brand);
+    --accent-foreground: var(--arabi-on-brand);
+    --accent-soft: var(--arabi-tint);
+    --success: var(--arabi-green);
+    --success-foreground: var(--arabi-on-pay);
+    --success-soft: var(--arabi-mint);
+    --warning: var(--arabi-warn);
+    --warning-foreground: var(--arabi-honey);
+    --warning-soft: var(--arabi-honey);
+    --info: var(--arabi-blue);
+    --info-foreground: var(--arabi-sky);
+    --info-soft: var(--arabi-sky);
+    --destructive: var(--arabi-red);
+    --destructive-foreground: var(--arabi-paper);
+    --destructive-soft: var(--arabi-rose);
+    --border: var(--arabi-rule);
+    --border-strong: 248 12% 75%;
+    --input: 248 10% 54%;
+    --ring: var(--arabi-focus);
+    --radius: 1rem;
+    --sidebar-background: var(--arabi-rail);
+    --sidebar-foreground: var(--arabi-rail-text);
+    --sidebar-muted-foreground: 251 20% 79%;
+    --sidebar-active-background: var(--arabi-selected);
+    --sidebar-active-foreground: var(--arabi-on-selected);
+    --sidebar-primary: var(--primary);
+    --sidebar-primary-foreground: var(--primary-foreground);
+    --sidebar-accent: var(--sidebar-active-background);
+    --sidebar-accent-foreground: var(--sidebar-active-foreground);
+    --sidebar-border: var(--sidebar-active-background);
+    --sidebar-ring: var(--arabi-selected);
+    --shadow-xs: 0 1px 2px hsl(var(--arabi-text) / .05);
+    --shadow-sm: 0 2px 5px hsl(249 27% 14% / .06);
+    --shadow-md: 0 8px 24px hsl(249 27% 14% / .10);
+    --shadow-lg: 0 20px 64px hsl(249 27% 14% / .18);
   }
+  .dark { --border-strong: 248 12% 49%; --input: 248 10% 60%; }
 
-  .dark {
-    --background: 220 28% 8%;
-    --foreground: 36 18% 94%;
-
-    --card: 220 26% 11%;
-    --card-foreground: 36 18% 94%;
-
-    --popover: 220 26% 11%;
-    --popover-foreground: 36 18% 94%;
-
-    --surface-soft: 220 24% 14%;
-    --surface-raised: 220 26% 13%;
-    --surface-sunken: 220 28% 9%;
-
-    --primary: 158 50% 44%;
-    --primary-text: 158 50% 67%;
-    --primary-foreground: 220 28% 8%;
-    --primary-soft: 158 40% 18%;
-    --primary-glow: 158 56% 54%;
-
-    --secondary: 220 22% 18%;
-    --secondary-foreground: 36 18% 94%;
-
-    --muted: 220 22% 16%;
-    --muted-foreground: 220 12% 73%;
-
-    --accent: 32 92% 56%;
-    --accent-foreground: 28 60% 10%;
-    --accent-soft: 32 50% 18%;
-
-    --success: 152 55% 66%;
-    --success-foreground: 220 28% 8%;
-    --success-soft: 152 40% 18%;
-
-    --warning: 38 95% 70%;
-    --warning-foreground: 28 60% 10%;
-    --warning-soft: 36 50% 18%;
-
-    --info: 212 84% 74%;
-    --info-foreground: 220 28% 8%;
-    --info-soft: 212 50% 18%;
-
-    --destructive: 358 87% 76%;
-    --destructive-foreground: 220 28% 8%;
-    --destructive-soft: 358 50% 20%;
-
-    --border: 220 22% 20%;
-    --border-strong: 220 22% 28%;
-    --input: 220 12% 54%;
-    --ring: 158 50% 44%;
-
-    --sidebar-background: 220 32% 8%;
-    --sidebar-foreground: 36 18% 88%;
-    --sidebar-muted-foreground: 220 10% 64%;
-    --sidebar-active-background: 158 40% 18%;
-    --sidebar-active-foreground: 36 50% 96%;
-    --sidebar-primary: 158 50% 48%;
-    --sidebar-primary-foreground: 220 32% 8%;
-    --sidebar-accent: 220 28% 14%;
-    --sidebar-accent-foreground: 36 30% 96%;
-    --sidebar-border: 220 24% 14%;
-
-    --gradient-canvas:
-      radial-gradient(1200px 600px at 100% -10%, hsl(158 50% 22% / 0.35), transparent 60%),
-      radial-gradient(900px 500px at -10% 110%, hsl(32 50% 18% / 0.30), transparent 55%),
-      hsl(var(--background));
+  * { @apply border-border; }
+  html { font-family: "Manrope", "IBM Plex Sans Arabic", Tahoma, system-ui, sans-serif; }
+  body { @apply bg-background text-foreground antialiased; line-height: 1.45; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary:focus-visible, summary:hover { text-decoration: underline; text-underline-offset: .2em; }
+  select { appearance: none; cursor: pointer; }
+  select.form-control:not(.w-auto, .appearance-none) {
+    padding-inline-end: 2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='%237b7694' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M2 5h16M2 10h12M2 15h8'/%3E%3C/svg%3E");
+    background-size: 1.125rem;
+    background-repeat: no-repeat;
+    background-position: right .5rem center;
   }
-}
-
-@layer base {
-  * {
-    @apply border-border;
+  select.form-control:dir(rtl) { background-position: left .5rem center; }
+  @media (forced-colors: active) {
+    :is(input, button, select, textarea) { border: 1px solid ButtonText; }
+    :focus-visible { outline: 3px solid Highlight !important; }
+    [aria-pressed=true], [aria-current=page] { outline: 3px solid Highlight; }
   }
-
-  html {
-    font-family: Tahoma, Arial, "Segoe UI", system-ui, sans-serif;
-  }
-
-  html[dir="ltr"] {
-    font-family: "Segoe UI", Arial, Tahoma, system-ui, sans-serif;
-  }
-
-  body {
-    @apply bg-background text-foreground antialiased;
-    font-feature-settings: "kern", "liga", "ss01";
-  }
-
   .num,
   [data-num] {
     font-variant-numeric: tabular-nums;
@@ -194,24 +96,11 @@
   }
 
   h1, h2, h3 { overflow-wrap: anywhere; }
-  :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+  :focus-visible { outline: 3px solid hsl(var(--ring)); outline-offset: 2px; }
   :lang(ar) { letter-spacing: normal; }
 }
 
 @layer components {
-  /* The store identity shares this row on tablets. Size the shortcuts
-     against the remaining space and keep whole labels ahead of icons. */
-  .counter-nav { container: counter-nav / inline-size; }
-  @container counter-nav (width < 26rem) {
-    .counter-nav > a svg { display: none; }
-  }
-  @container counter-nav (width < 16rem) {
-    .counter-nav > button svg { display: none; }
-  }
-  @container counter-nav (width < 14rem) {
-    .counter-nav > :is(a, button) { font-size: .875rem; }
-  }
-
   /* Opt in for sections that don't already own their vertical spacing. */
   .page-grid {
     @apply grid min-w-0 grid-cols-1 content-start gap-4 sm:gap-6;
@@ -221,7 +110,7 @@
   /* ---------- Surfaces ---------- */
   .card-surface,
   .surface-panel {
-    @apply min-w-0 rounded-xl border bg-card text-card-foreground;
+    @apply min-w-0 rounded-2xl bg-card text-card-foreground shadow-[var(--shadow-xs)];
   }
   .card-elevated {
     @apply bg-card text-card-foreground rounded-xl shadow-[var(--shadow-md)];
@@ -246,6 +135,12 @@
     border-color: hsl(var(--destructive) / 0.35);
     color: hsl(var(--destructive));
     @apply rounded-xl border;
+  }
+
+  .task-tabs { @apply inline-flex max-w-full flex-wrap gap-1 rounded-2xl bg-card p-1.5; }
+  .task-tabs > button {
+    @apply flex min-h-11 items-center justify-center gap-2 rounded-md px-3 font-semibold
+           text-muted-foreground hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground;
   }
 
   /* ---------- Stat tiles ---------- */
@@ -291,14 +186,14 @@
 
   /* Keep field geometry and state cues consistent across native and Radix controls. */
   .form-control {
-    @apply w-full min-w-0 rounded-md border border-input bg-card px-3 py-2 text-base text-card-foreground
+    @apply w-full min-w-0 rounded-md border border-transparent bg-muted px-3 py-2 text-base text-card-foreground
            placeholder:text-muted-foreground transition-colors hover:border-muted-foreground
            disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70;
   }
   .form-control[aria-invalid="true"] { @apply border-destructive; }
   .form-control:focus-visible {
-    outline: 2px solid hsl(var(--ring));
-    outline-offset: -1px;
+    outline: 3px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
   .form-control[aria-invalid="true"]:focus-visible { outline-color: hsl(var(--destructive)); }
 
@@ -361,6 +256,7 @@
   }
   [data-receipt], [data-receipt] * { visibility: visible !important; color: black !important; }
   [data-receipt] { margin: 0 !important; padding: 2mm !important; }
+  [data-receipt], [data-receipt] * { box-shadow: none !important; }
   [data-receipt] tr { break-inside: avoid; }
   [data-print-notice]:not([data-printing]) > * { display: none !important; }
   [data-print-notice]:not([data-printing])::before { content: attr(data-print-notice); }
