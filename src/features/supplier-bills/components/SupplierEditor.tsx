@@ -36,19 +36,19 @@ export function SupplierEditor({ supplier, onClose, onSave }: {
   });
   return (
     <Dialog open onOpenChange={next => !next && !save.isPending && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogHeader><DialogTitle>{t(supplier ? "suppliers.edit" : "suppliers.add")}</DialogTitle></DialogHeader>
-        <label className="grid min-w-0 gap-1 text-sm font-medium">{t("common.name")}
-          <Input autoFocus dir="auto" maxLength={160} required value={name} onChange={e => setName(e.target.value)} />
+      <DialogContent className="max-w-md rounded-2xl">
+        <DialogHeader><DialogTitle className="text-xl font-bold">{t(supplier ? "suppliers.edit" : "suppliers.add")}</DialogTitle></DialogHeader>
+        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">{t("common.name")}
+          <Input className="min-h-11 rounded-xl bg-muted/50" autoFocus dir="auto" maxLength={160} required value={name} onChange={e => setName(e.target.value)} />
         </label>
-        <label className="grid min-w-0 gap-1 text-sm font-medium">{t("common.phone")}
-          <Input inputMode="tel" dir="ltr" maxLength={40} value={phone} onChange={e => setPhone(toWesternDigits(e.target.value))} />
+        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">{t("common.phone")}
+          <Input className="num min-h-11 rounded-xl bg-muted/50" inputMode="tel" dir="ltr" maxLength={40} value={phone} onChange={e => setPhone(toWesternDigits(e.target.value))} />
         </label>
-        <label className="grid min-w-0 gap-1 text-sm font-medium">{t("common.note")}
-          <Input dir="auto" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
+        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">{t("common.note")}
+          <Input className="min-h-11 rounded-xl bg-muted/50" dir="auto" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
         </label>
-        {save.isError && <p role="alert" className="text-destructive">{explain(save.error)}</p>}
-        <DialogFooter>
+        {save.isError && <p role="alert" className="surface-danger px-3.5 py-2.5 text-sm font-medium">{explain(save.error)}</p>}
+        <DialogFooter className="sticky bottom-0 bg-card pt-2">
           <Button variant="outline" onClick={onClose} disabled={save.isPending}>{t("common.cancel")}</Button>
           <Button size="lg" disabled={save.isPending || !name.trim()} onClick={() => save.mutate()}>{t("common.save")}</Button>
         </DialogFooter>

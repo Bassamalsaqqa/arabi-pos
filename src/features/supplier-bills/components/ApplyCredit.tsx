@@ -24,22 +24,23 @@ export function ApplyCredit({ bill, credits, onClose }: { bill: SupplierBill; cr
   const valid = !!amount && amount <= limit && !!source;
   const save = useDocumentSave(() => api.supplierBills.applyCredit(bill.id, { creditId: id, amount: amount! }), () => { void refresh(); onClose(); });
   return <Dialog open onOpenChange={open => !open && !save.isPending && onClose()}>
-    <DialogContent className="max-w-lg [overflow-wrap:anywhere]">
+    <DialogContent className="max-w-lg rounded-2xl [overflow-wrap:anywhere]">
       <DialogHeader>
-        <DialogTitle>{t("supplier.use")}</DialogTitle>
+        <DialogTitle className="text-xl font-bold">{t("supplier.use")}</DialogTitle>
         <DialogDescription><bdi>{bill.supplierName}</bdi>{bill.invoiceNumber && <> · <bdi>{bill.invoiceNumber}</bdi></>}<br />{t("supplier.applyNote")}</DialogDescription>
       </DialogHeader>
-      <label className="grid min-w-0 gap-1 text-sm font-medium">{t("supplier.creditFrom")}
-        <NativeSelect disabled={save.locked} value={id} onChange={e => { setId(e.target.value); setDraft(undefined); }}>
+      <label className="grid min-w-0 gap-1.5 text-sm font-semibold">{t("supplier.creditFrom")}
+        <NativeSelect className="min-h-11 rounded-xl bg-muted/50" disabled={save.locked} value={id} onChange={e => { setId(e.target.value); setDraft(undefined); }}>
           {credits.map(c => <option key={c.id} value={c.id}>{c.invoiceNumber} · {money(c.available)}</option>)}
         </NativeSelect>
       </label>
-      <label className="grid min-w-0 gap-1 text-sm font-medium">{t("common.amount")}<AmountInput className="h-14 text-2xl font-bold md:text-2xl" disabled={save.locked} value={draft ?? limit.toFixed(2)} onValueChange={setDraft} /></label>
-      {valid ? <div className="flex flex-wrap justify-between gap-1 rounded-lg bg-muted p-3">
-        {t("supplier.afterCredit")}<bdi className="num font-bold">{money((minor(bill.remainingAmount) - minor(amount)) / 100)}</bdi>
-      </div> : amount != null && amount > limit ? <p role="alert" className="text-destructive">{t("ledger.invalidBalance")}</p> : null}
-      {save.isError && <p role="alert" className="text-destructive">{explain(save.error)}</p>}
-      <DialogFooter>
+      <label className="grid min-w-0 gap-1.5 text-sm font-semibold">{t("common.amount")}<AmountInput className="min-h-14 rounded-xl bg-muted/50 text-2xl font-bold md:text-2xl" disabled={save.locked} value={draft ?? limit.toFixed(2)} onValueChange={setDraft} /></label>
+      {valid ? <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-[hsl(var(--success-soft))] px-4 py-3 text-[hsl(var(--success))]">
+        <span className="text-sm font-semibold">{t("supplier.afterCredit")}</span>
+        <bdi className="num text-xl font-bold">{money((minor(bill.remainingAmount) - minor(amount)) / 100)}</bdi>
+      </div> : amount != null && amount > limit ? <p role="alert" className="surface-danger px-3.5 py-2.5 text-sm font-semibold">{t("ledger.invalidBalance")}</p> : null}
+      {save.isError && <p role="alert" className="surface-danger px-3.5 py-2.5 text-sm font-medium">{explain(save.error)}</p>}
+      <DialogFooter className="sticky bottom-0 bg-card pt-2">
         <Button disabled={save.isPending} variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
         <Button size="lg" disabled={save.isPending || (!valid && !save.retryOnly)} onClick={() => save.mutate()}>{t("common.confirm")}</Button>
       </DialogFooter>
