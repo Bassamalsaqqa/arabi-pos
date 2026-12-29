@@ -178,7 +178,7 @@ it.each([8, 15])("allows direct password correction after checking the latest mi
   expect(api.createTenant).toHaveBeenCalledTimes(2);
 });
 
-it("copies the effective grace deadline when recovering an invitation", async () => {
+it("copies the effective grace deadline and guides an English reader on a fresh device", async () => {
   const graceEndsAt = "2027-01-13T22:00:00Z";
   api.company.mockResolvedValue({ tenant: practice, stores: [], users: [
     { id: "owner", name: "Owner", username: "owner", rolesByStore: { shop: "owner" }, active: true },
@@ -192,6 +192,19 @@ it("copies the effective grace deadline when recovering an invitation", async ()
   expect(invitation).toContain("Grace ends");
   expect(invitation).toContain(formatDateTime(graceEndsAt, "en"));
   expect(invitation).not.toContain(formatDateTime(end, "en"));
+  expect(invitation).toContain("If the sign-in page opens in Arabic, tap English.");
+  const url = new URL(invitation.split("\n").find(line => line.startsWith(location.origin))!);
+  expect(url.pathname + url.search).toBe("/login?setup=demo-shop&owner=1");
+
+  cleanup();
+  localStorage.clear();
+  render(<MemoryRouter initialEntries={[url.pathname + url.search]}><I18nProvider><LoginPage /></I18nProvider></MemoryRouter>);
+  expect(document.documentElement.dir).toBe("rtl");
+  fireEvent.click(screen.getByRole("button", { name: "English" }));
+  expect(document.documentElement.dir).toBe("ltr");
+  expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
+  expect(document.getElementById("companyCode")).toHaveValue("demo-shop");
+  expect(document.getElementById("username")).toHaveValue("owner");
 });
 
 it.each([undefined, false])("rejects a direct clean start for an unmarked shop (%s)", async isPractice => {
@@ -258,6 +271,7 @@ for (const locale of ["ar", "en"] as const) {
     const invitation = (await screen.findByRole("textbox") as HTMLTextAreaElement).value;
     expect(invitation).toContain("/login?setup=demo-shop");
     expect(invitation).toContain(ar ? "للتجربة فقط" : "Practice only");
+    expect(invitation.includes("tap English")).toBe(!ar);
     expect(invitation).toContain(formatDateTime(end, locale));
     expect(invitation).toContain(screen.getByTestId("trial-deadline").textContent);
     expect(invitation).not.toMatch(/private-user|test-only|@example|owner=1/);

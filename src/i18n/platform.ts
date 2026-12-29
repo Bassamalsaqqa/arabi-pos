@@ -125,7 +125,7 @@ export const platformText = {
   "practiceSignIn": ["فتح شاشة البيع للتجربة", "Sign in to practice selling"],
   "practiceInvite": ["للتجربة فقط. جرّب البيع والإرجاع وإغلاق الصندوق ببيانات وهمية. لا تسجّل بيانات زبائن حقيقيين ولا تستلم مصاري. لما تقرر تبدأ، بنجهّز لك متجر فارغ.", "Practice only. Try a sale, a refund and closing the drawer with made-up data. Don’t enter real customer details or take money. We’ll set up an empty shop when you’re ready."],
   "realInvite": ["افتح الرابط على جهازك وسجّل الدخول لإضافة منتجك الأول.", "Open this link on your device and sign in to add your first product."],
-  "separatePassword": ["رح نرسل كلمة المرور بشكل منفصل.", "We’ll send the password separately."],
+  "inviteHelp": ["رح نرسل كلمة المرور بشكل منفصل.", "If the sign-in page opens in Arabic, tap English.\nWe’ll send the password separately."],
   "shareSeparately": ["شارك كلمة المرور وأي اسم مستخدم مخصّص بشكل منفصل.", "Send the password and any custom username separately."],
   "ownerInvitation": ["دعوة دخول المالك", "Owner sign-in invitation"],
   "newRealPassword": ["اختر كلمة مرور جديدة تختلف عن كلمة مرور التجربة وتستوفي الحد الأدنى.", "Use a new password that meets the minimum length and differs from the practice password."],

@@ -24,7 +24,7 @@ export function OwnerLogin({ tenant, username }: { tenant: Tenant; username: str
   const end = grace ? sub.access.graceEndsAt : sub?.access.endsAt;
   const endLabel = text(grace ? "graceUntil" : sub?.status === "trialing" ? "trialEnd" : "validTo");
   const deadline = end && [endLabel, time(end), text("hebron")].join(" · ");
-  const invitation = [text(tenant.isPractice ? "practiceInvite" : "realInvite"), link, deadline, text("separatePassword")].filter(Boolean).join("\n");
+  const invitation = [text(tenant.isPractice ? "practiceInvite" : "realInvite"), link, deadline, text("inviteHelp")].filter(Boolean).join("\n");
   const [copy, setCopy] = useState<{ value: string; status: "done" | "manual" }>();
   const status = copy?.value === invitation && copy.status;
   if (!subscription.isSuccess || !subscription.isFetchedAfterMount) return <QueryState query={subscription} />;
