@@ -619,7 +619,7 @@ export interface OrderItem {
   barcode?: string;
   scannedCodes?: string[];
   chosenCodes?: string[];
-  stockTracked?: boolean;
+  stockTracked?: boolean | null;
   unitCostSnapshot?: number | null;
   categoryIdSnapshot?: ID;
   categoryNameSnapshot?: string;
