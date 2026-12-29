@@ -2,6 +2,10 @@
 
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
+## Arabi Studio draft · 2026-12-29
+
+[Draft PR #4](https://github.com/Bassamalsaqqa/arabi-pos/pull/4) targets main at `4295642`. Review the [matched screens, test scope, timings and remaining acceptance work](studio/README.md). The change preserves stored themes and uses Arabi defaults for fresh settings. No migration, merge, deployment or Hostinger access was performed. The release below remains the production reference.
+
 ## Private practice shops
 
 Hostinger now runs [v2026.12.29](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.29) from `51db763` on both sites and Laravel. Migration 58 is applied. Reload open admin and till tabs before use. Use synthetic data and simulated payments for demonstrations. See [release evidence](PRODUCTION_CHECKLIST.md#private-practice-release--2026-12-29) and [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data).

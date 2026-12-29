@@ -1,0 +1,138 @@
+import { test, expect } from "@playwright/test";
+import { base, shop, visit, menu } from "./shop";
+import { platform } from "./platform";
+import { writeFileSync } from "node:fs";
+const dir = process.env.POS_EVIDENCE_DIR!;
+test('paired screens', async ({ page, request }) => {
+    test.setTimeout(180000);
+    const { session, headers, owner, tenant, adminHeaders } = await shop(request);
+    await request.post(base + '/cash-sessions', { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { openingFloat: 0 } });
+    const original = (await (await request.get(base + '/store/online-menu', { headers })).json()).data;
+    const result = await request.patch(base + '/store/online-menu', { headers, data: { ...original, slug: owner.companyCode, enabled: true, whatsappNumber: "970599123456", availabilityOverride: "open", serviceModes: ["pickup"], defaultLocale: 'ar' } });
+    expect(result.ok()).toBeTruthy();
+    const shot = async (name: string) => {
+        await page.waitForLoadState('networkidle');
+        await page.evaluate(async () => { await document.fonts.ready; });
+        console.log(name, await page.evaluate(() => [location.pathname, document.body.innerText.slice(0, 32), document.documentElement.scrollWidth - innerWidth, ...Array.from(document.querySelectorAll('main,[role=dialog]'), el => el.scrollWidth - el.clientWidth)]));
+        await page.screenshot({ path: dir + '/' + name + '.png', animations: 'disabled' });
+    };
+    for (const [width, height, locale] of [[1366, 768, 'ar'], [390, 844, 'en']] as const) {
+        await page.setViewportSize({ width, height });
+        const capture = (path: string) => shot(locale + '-' + (path.replaceAll('/', '-').slice(1) || 'today'));
+        await page.goto('/login');
+        await page.evaluate(lang => { localStorage.setItem('pos.locale', lang); sessionStorage.clear(); }, locale);
+        for (const path of ['/login', '/admin/login', '/unknown']) {
+            await page.goto(path);
+            await capture(path);
+        }
+        await visit(page, session.token, '/pos', locale);
+        for (const path of ['/pos', '/', '/products', '/categories', '/modifiers', '/stock-counts', '/inventory-transfers', '/purchase-orders', '/expenses', '/customer-debts', '/supplier-bills', '/orders', '/cash-sessions', '/reports', '/settings', '/users']) {
+            await page.goto(path);
+            await capture(path);
+            if (path === '/pos') {
+                await page.getByRole('button', { name: /^(Bottled water|مياه معبأة) / }).click();
+                if (width < 864)
+                    await page.getByTestId('show-ticket').click();
+                await page.locator('#cash-received').fill('10');
+                await expect(page.getByTestId('change-due')).toContainText('6.00');
+                await shot(locale + '-cash');
+                await page.locator('.pos-action-primary').click();
+                await expect(page.locator('[data-receipt]')).toBeVisible();
+                await shot(locale + '-receipt');
+                await page.keyboard.press('Escape');
+            }
+        }
+        await platform(page, request, '', locale);
+        for (const path of ['/admin', '/admin/tenants', '/admin/plans', '/admin/subscriptions', '/admin/invoices', '/admin/settings', '/admin/audit']) {
+            await page.goto(path);
+            await capture(path);
+        }
+        await page.goto(menu + '/' + owner.companyCode + '?lang=' + locale);
+        if (locale === 'en')
+            await page.getByRole('button', { name: 'English' }).click();
+        await shot(locale + '-menu');
+    }
+    const created = await request.post(base + '/admin/tenants/' + tenant.id + '/stores', { headers: adminHeaders, data: { name: 'Jericho', nameAr: 'أريحا', address: 'وسط المدينة' } });
+    expect(created.ok()).toBeTruthy();
+    const login = (await (await request.post(base + '/auth/login', { data: owner })).json()).data;
+    for (const locale of ['ar', 'en'] as const) {
+        await page.setViewportSize(locale === 'ar' ? { width: 1366, height: 768 } : { width: 390, height: 844 });
+        await visit(page, login.token, '/select-store', locale);
+        await shot(locale + '-select-store');
+    }
+});
+test('timings', async ({ browser, request }) => {
+    test.setTimeout(180000);
+    const { session, headers } = await shop(request);
+    await request.post(base + '/cash-sessions', { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { openingFloat: 0 } });
+    const data = [];
+    for (let i = 0; i < 12; i++) {
+        const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+        await context.addInitScript(token => { sessionStorage.setItem('pos.remote.merchant-token', token); localStorage.setItem('pos.locale', 'en'); }, session.token);
+        const page = await context.newPage();
+        page.setDefaultTimeout(7000);
+        const measure = async (fn: () => Promise<unknown>) => { const start = performance.now(); await fn(); return Math.round(performance.now() - start); };
+        const ready = async () => { await page.goto('/pos'); await page.getByRole('button', { name: /^Bottled water / }).waitFor(); await page.evaluate(async () => { await document.fonts.ready; }); };
+        const cold = await measure(ready), warm = await measure(ready);
+        const input = page.locator('input[data-barcode]').first();
+        const search = await measure(async () => { await input.fill('Soda'); await page.locator('.till-grid > div').nth(1).waitFor({ state: 'hidden' }); await page.getByRole('button', { name: /^Soda can / }).waitFor(); });
+        await input.fill('');
+        await input.blur();
+        await page.keyboard.press('F4');
+        await page.getByRole('dialog').waitFor();
+        await page.keyboard.press('Escape');
+        await page.getByRole('dialog').waitFor({ state: 'hidden' });
+        const modal = await measure(async () => { await page.keyboard.press('F4'); await page.getByRole('dialog').waitFor(); });
+        await page.keyboard.press('Escape');
+        await page.getByRole('dialog').waitFor({ state: 'hidden' });
+        await page.keyboard.press('F9');
+        await page.keyboard.type('6281007030011');
+        const scan = await measure(async () => { await page.keyboard.press('Enter'); await page.locator('.till-line').first().waitFor(); });
+        await page.getByRole('button', { name: 'Exact amount' }).click();
+        const start = performance.now();
+        const ack = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/orders') && r.ok()).then(() => Math.round(performance.now() - start));
+        const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/orders')).then(() => Math.round(performance.now() - start));
+        await page.locator('.pos-action-primary').click();
+        await page.locator('[data-receipt]').waitFor();
+        const receipt = Math.round(performance.now() - start);
+        data.push({ cold, warm, search, modal, scan, receipt, sent: await sent, ack: await ack });
+        await context.close();
+        writeFileSync(dir + '/timings.json', JSON.stringify({ version: browser.version(), data }));
+    }
+});
+test("overlays and failed session read", async ({ page, request }) => {
+    const { session, headers } = await shop(request);
+    expect((await request.post(base + "/cash-sessions", {
+        headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { openingFloat: 0 },
+    })).ok()).toBeTruthy();
+    for (const [width, height, locale] of [[1366, 768, "ar"], [390, 844, "en"]] as const) {
+        await page.setViewportSize({ width, height });
+        const shot = async (name: string) => {
+            await page.evaluate(async () => { await document.fonts.ready; });
+            await page.screenshot({ path: dir + "/" + locale + "-" + name + ".png", animations: "disabled" });
+        };
+        await visit(page, session.token, "/pos", locale);
+        const item = page.getByRole("button", { name: /^(Bottled water|مياه معبأة) / });
+        await expect(item).toBeEnabled();
+        await page.keyboard.press("F4");
+        await expect(page.getByRole("dialog")).toBeVisible();
+        await page.waitForLoadState("networkidle");
+        await shot("holds");
+        await page.keyboard.press("Escape");
+        await item.click();
+        if (width < 864)
+            await page.getByTestId("show-ticket").click();
+        await page.getByRole("button", { name: locale === "ar" ? "فتح لوحة الأرقام" : "Open numeric keypad", exact: true }).click();
+        await expect(page.getByRole("dialog")).toBeVisible();
+        await shot("keypad");
+        await page.keyboard.press("Escape");
+        await page.route("**/auth/me", route => route.fulfill({ status: 503, json: {} }));
+        await page.goto("/orders");
+        await expect(page.getByRole("alert")).toBeVisible();
+        await shot("reconnect");
+        await page.unroute("**/auth/me");
+        await page.reload();
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        await page.evaluate(() => localStorage.clear());
+    }
+});

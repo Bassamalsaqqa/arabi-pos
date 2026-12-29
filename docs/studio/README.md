@@ -1,0 +1,98 @@
+# Arabi POS Studio review
+
+This draft compares main at `42956428d3755e9ed371feae69a663b83aad5ada` with the integrated redesign at `a5d437a`. All shops, staff, menus, payments and stock movements shown here are disposable local fixtures. No migration or deployment is included.
+
+## Visual comparison
+
+Read each image from left to right. The first panel shows main, the second shows the redesign and the last highlights pixel differences in lime. Open an image at full size to inspect type and amounts. The panels keep native pixel dimensions. The comparison uses the largest absolute RGB channel difference per pixel, magnified three times before WebP compression. Timestamps, generated shop codes and rendering differences also affect the result. Color changes alone do not establish task success.
+
+![Arabic checkout before, after and difference](comparisons/ar-cash.webp)
+
+| Screen | Arabic · 1366 × 768 | English · 390 × 844 |
+| --- | --- | --- |
+| /pos | [Desktop](comparisons/ar-pos.webp) | [Phone](comparisons/en-pos.webp) |
+| Cash entered | [Desktop](comparisons/ar-cash.webp) | [Phone](comparisons/en-cash.webp) |
+| Confirmed receipt | [Desktop](comparisons/ar-receipt.webp) | [Phone](comparisons/en-receipt.webp) |
+| Numeric keypad | [Desktop](comparisons/ar-keypad.webp) | [Phone](comparisons/en-keypad.webp) |
+| Held sales | [Desktop](comparisons/ar-holds.webp) | [Phone](comparisons/en-holds.webp) |
+| Session recovery | [Desktop](comparisons/ar-reconnect.webp) | [Phone](comparisons/en-reconnect.webp) |
+| /orders | [Desktop](comparisons/ar-orders.webp) | [Phone](comparisons/en-orders.webp) |
+| /cash-sessions | [Desktop](comparisons/ar-cash-sessions.webp) | [Phone](comparisons/en-cash-sessions.webp) |
+| / | [Desktop](comparisons/ar-today.webp) | [Phone](comparisons/en-today.webp) |
+| /reports | [Desktop](comparisons/ar-reports.webp) | [Phone](comparisons/en-reports.webp) |
+| /products | [Desktop](comparisons/ar-products.webp) | [Phone](comparisons/en-products.webp) |
+| /categories | [Desktop](comparisons/ar-categories.webp) | [Phone](comparisons/en-categories.webp) |
+| /modifiers | [Desktop](comparisons/ar-modifiers.webp) | [Phone](comparisons/en-modifiers.webp) |
+| /stock-counts | [Desktop](comparisons/ar-stock-counts.webp) | [Phone](comparisons/en-stock-counts.webp) |
+| /inventory-transfers | [Desktop](comparisons/ar-inventory-transfers.webp) | [Phone](comparisons/en-inventory-transfers.webp) |
+| /purchase-orders | [Desktop](comparisons/ar-purchase-orders.webp) | [Phone](comparisons/en-purchase-orders.webp) |
+| /expenses | [Desktop](comparisons/ar-expenses.webp) | [Phone](comparisons/en-expenses.webp) |
+| /supplier-bills | [Desktop](comparisons/ar-supplier-bills.webp) | [Phone](comparisons/en-supplier-bills.webp) |
+| /customer-debts | [Desktop](comparisons/ar-customer-debts.webp) | [Phone](comparisons/en-customer-debts.webp) |
+| /users | [Desktop](comparisons/ar-users.webp) | [Phone](comparisons/en-users.webp) |
+| /settings | [Desktop](comparisons/ar-settings.webp) | [Phone](comparisons/en-settings.webp) |
+| /login | [Desktop](comparisons/ar-login.webp) | [Phone](comparisons/en-login.webp) |
+| /select-store | [Desktop](comparisons/ar-select-store.webp) | [Phone](comparisons/en-select-store.webp) |
+| Unknown route | [Desktop](comparisons/ar-unknown.webp) | [Phone](comparisons/en-unknown.webp) |
+| /admin/login | [Desktop](comparisons/ar-admin-login.webp) | [Phone](comparisons/en-admin-login.webp) |
+| /admin | [Desktop](comparisons/ar-admin.webp) | [Phone](comparisons/en-admin.webp) |
+| /admin/tenants | [Desktop](comparisons/ar-admin-tenants.webp) | [Phone](comparisons/en-admin-tenants.webp) |
+| /admin/plans | [Desktop](comparisons/ar-admin-plans.webp) | [Phone](comparisons/en-admin-plans.webp) |
+| /admin/subscriptions | [Desktop](comparisons/ar-admin-subscriptions.webp) | [Phone](comparisons/en-admin-subscriptions.webp) |
+| /admin/invoices | [Desktop](comparisons/ar-admin-invoices.webp) | [Phone](comparisons/en-admin-invoices.webp) |
+| /admin/settings | [Desktop](comparisons/ar-admin-settings.webp) | [Phone](comparisons/en-admin-settings.webp) |
+| /admin/audit | [Desktop](comparisons/ar-admin-audit.webp) | [Phone](comparisons/en-admin-audit.webp) |
+| Public menu | [Desktop](comparisons/ar-menu.webp) | [Phone](comparisons/en-menu.webp) |
+
+## Workflow evidence
+
+- A plain item, exact cash and completion took three taps on desktop. A phone added one tap to open the ticket. The matched cash example used ₪10.00 for ₪4.00 due. The ticket and confirmed receipt both showed ₪6.00 change.
+- The 30-line dark ticket retained modifiers and the entered cash through 12 viewport sizes plus five smaller zoom-equivalent layouts in each language. The final receipt showed ₪90.75 with ₪9.25 change. Keyboard and touch checks covered scanner focus, numeric keypad, F2, F4, F8 and F9, 125% type, rotation and reduced motion.
+- The damaged-item test kept a ₪5.00 discounted unit separate from a ₪10.00 regular unit. After approval, hold and resume, it simulated a lost response on ₪6.00 card plus ₪9.00 cash. The test checked the recorded request identity, receipt recovery, reprint, both returns and stock. Cash corrections included a failed write, reload, a one-cent handback and a second tab.
+- Route tests covered merchant, operator and public destinations with language changes. Additional checks exercised restricted navigation, session recovery, staff changes, custom color preview and restoration, and receipt layouts at 58 and 80 mm. The public menu tests covered service choice, price and availability changes, loss of connectivity, 30 long basket lines and clipboard failure. No order was sent outside the fixture.
+- Local results across development and focused reruns comprised 199 distinct passing Chromium cases in 21 browser specs. This count uses the latest result per spec and test title. It is not a single run of the entire release matrix. The separate evidence harness is excluded.
+- TypeScript, lint, 1,288 Vitest cases and 63 Node tests passed. Laravel on SQLite passed 571 tests with 14,267 assertions and 74 database-specific skips. Pint passed for the changed PHP default. Both remote builds, the explicit demo build and local shared-host package assembly were exercised. See PR checks for the independent hosted runs.
+
+## Timings and output sizes
+
+Chromium 151.0.7922.34 on one Linux worker, English, 1366 × 768, five-item market catalog, one operator, open drawer, local Laravel and SQLite. Each build received 12 fresh browser contexts, each followed by a warm navigation. Timings include Playwright dispatch and visibility checks. Readiness includes font loading. The modal measurement follows a warm-up. Scanner timing starts at Enter. The final three rows start at the same click. Nearest-rank p95 is the maximum in this small sample. Treat tail changes as observations, not predictions for a shop terminal.
+
+| Milliseconds | Before p50 | Before p95 | After p50 | After p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Cold till | 516 | 623 | 523 | 580 |
+| Warm navigation | 385 | 429 | 386 | 406 |
+| Search for Soda | 52 | 114 | 48 | 63 |
+| Open held sales with F4 | 45 | 97 | 42 | 53 |
+| Scanner Enter to line | 40 | 75 | 37 | 49 |
+| Complete to request | 53 | 88 | 52 | 58 |
+| Complete to successful response headers | 88 | 156 | 85 | 91 |
+| Complete to visible receipt | 140 | 216 | 138 | 144 |
+
+| Full output, KiB | POS before | POS after | Menu before | Menu after |
+| --- | ---: | ---: | ---: | ---: |
+| JS | 514.7 | 533.9 | 55.7 | 58.8 |
+| CSS | 18.1 | 21.4 | 3.4 | 5.5 |
+| Fonts | 98.6 | 352.4 | 98.6 | 352.4 |
+| Images | 5173.4 | 4558.3 | 133.9 | 156.6 |
+
+The cold median increased by 7 ms and warm by 1 ms. Search, scanning and receipt medians were slightly lower. These small differences do not establish a speed improvement. Output sizes sum individual gzip level 9 files by extension across each entire build, including lazy routes and static images. They are not per-page transfer totals. The six local typefaces in WOFF2 cost more than the previous variable font. Removing the sign-in photograph reduced POS image bytes. The separate menu also carries the new type and icon assets. Slow networks and large catalogs need additional profiling.
+
+### Reproduction
+
+Copy [the capture spec](studio.spec.ts.txt) into an isolated checkout as `e2e/studio.spec.ts` on each revision with matching npm, Composer and Chromium installations. Create a separate empty output directory per revision, set `POS_EVIDENCE_DIR` to its absolute path, then run the following on each revision with the repository's disposable test runner.
+
+```sh
+E2E_BUILD=1 npm run test:e2e -- studio.spec --workers=1 --retries=0
+```
+
+The runner creates a separate database and loopback origins. The capture script uses synthetic products and the local API. Delete the temporary spec from the checkout after the run. [Raw timing samples](timings.json) retain the browser version and measurements without session data.
+
+## Review and remaining work
+
+Two independent read-only reviews at `3d33b53` covered transaction presentation, authorization, checkout, menu and responsive behavior. Follow-up changes preserve product codes on broken thumbnails, keep focus on the active grid or list button, eliminate false positive bars for zero sales, and use actual payment data when no hourly series is available. Browser findings also led to a narrower menu grid, a scrollable platform form above the dock, revised compact payment controls and better spacing for seven-digit report amounts.
+
+A third reviewer examined the integrated checkout and regression changes through `a5d437a`. Two findings led to a follow-up beyond the paired captures. Short screens now keep the running total under the ticket label on both Products and Ticket. Selected controls use the text color for their inset keyboard focus outline. Price-review tests now check the entire changed amount in each pane at 568 × 320 and 360 × 390 at 125% type in both languages. Layout tests check the selected button's computed outline and keyboard focus. An initial fix shifted Pay during restore at enlarged type. Reserving both lines keeps the target steady. All 20 affected Chromium cases passed on `fa72768`.
+
+The existing ledger, eligibility, role and recovery rules take precedence over prototype shortcuts. Stored shop presets stay authoritative. The platform and merchant scopes remain separate. Only fresh or unconfigured themes default to Arabi. No demonstration credentials or fictional data were added to remote mode.
+
+The paired captures cover 33 views per language. They do not exhaust every overlay, empty, denied, failed or loading state, role, preset, system theme, browser or zoom combination. High contrast, large retail datasets and full reconciliation of every ledger scenario remain outside the local sample. Hosted MySQL and WebKit results belong to the PR checks. Physical scanner bursts, glare, soft keyboards, Arabic font rendering on paper, printer errors and cutters, cash drawer pulses, real terminal outcomes, Android and iOS QR handling and assistive technology remain unverified. The planned two owners, three cashiers including an older participant, and a separate platform operator have not been observed. Follow [the bilingual acceptance protocol](../UI_BILINGUAL_ACCEPTANCE.md) before release. This draft stops before merge and deployment.
