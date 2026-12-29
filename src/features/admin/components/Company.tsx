@@ -122,6 +122,9 @@ function Branches({ data: { stores, tenant, users }, plan, reload }: {
     setAdd(false);
     setDraft({ name: "" });
   }, "stored");
+  const presetRejected = !saved && failedField(save.error) === "preset";
+  const valid = (input: BranchInput) => !!input.name.trim() && (!presetRejected || (input.preset ?? "blank") === "blank");
+  const canSave = !save.isPending && valid(branch);
   return <div className="platform-split">
     <section className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -131,7 +134,7 @@ function Branches({ data: { stores, tenant, users }, plan, reload }: {
       {blocked && <p role="alert" className="text-sm text-destructive">{text("branchStorage")}</p>}
       {!blocked && (add || saved) && <form className="space-y-4 surface-panel p-4 sm:p-6" onSubmit={e => {
         e.preventDefault();
-        if (branch.name.trim() && !save.isPending) {
+        if (canSave) {
           setAdd(true);
           setDraft(branch);
           save.mutate();
@@ -141,17 +144,20 @@ function Branches({ data: { stores, tenant, users }, plan, reload }: {
           ? <p role="alert" className="text-sm font-medium">{text("recoverBranch")}</p>
           : <p className="text-sm">{text("branchHint")}</p>}
         <fieldset disabled={save.isPending || !!saved} className="grid min-w-0 gap-4 sm:grid-cols-2">
-          <BranchFields value={branch} update={setDraft} allowSamples={practice} />
+          <BranchFields value={branch} allowSamples={practice} update={next => {
+            setDraft(next);
+            if (presetRejected && valid(next)) save.reset();
+          }} />
         </fieldset>
         {!saved && (save.error instanceof ApiError && save.error.code === "BRANCH_STORAGE"
           ? <p role="alert" className="text-sm text-destructive">{text("branchStorage")}</p>
-          : <SaveError error={save.error} reload={failedField(save.error) === "preset" ? () => {
+          : <SaveError error={save.error} reload={presetRejected ? () => {
             setDraft({ ...branch, preset: "blank" });
             save.reset();
             void reload();
           } : undefined} />)}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={!branch.name.trim() || save.isPending}>{saved ? t("common.retry") : text("saveBranch")}</Button>
+          <Button type="submit" disabled={!canSave}>{saved ? t("common.retry") : text("saveBranch")}</Button>
           {!saved && <Button type="button" disabled={save.isPending} variant="outline" onClick={() => {
             setDraft({ name: "" });
             setAdd(false);

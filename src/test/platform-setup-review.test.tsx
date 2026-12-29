@@ -228,6 +228,23 @@ it("recovers a linked shop instead of provisioning again, including after reload
 
 for (const locale of ["ar", "en"] as const) {
   const ar = locale === "ar";
+  it("asks an explicit practice shop to review a rejected catalog · " + locale, async () => {
+    api.listPlans.mockResolvedValue([{ ...trial, active: true }]);
+    api.createTenant.mockRejectedValueOnce(new ApiError(422, "validation_failed", "Rejected", { preset: ["Invalid"] }));
+    mount(locale);
+    const save = await screen.findByTestId("create-company");
+    enterShop();
+    fireEvent.click(document.getElementById("startPractice")!);
+    fill("preset", "market");
+    fireEvent.click(save);
+    expect(await screen.findByRole("alert")).toHaveTextContent(ar ? "راجع نموذج المنتجات" : "review the sample catalog");
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: ar ? "تحميل آخر نسخة" : "Reload latest" }));
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(document.getElementById("preset")).toHaveValue("market");
+    expect(api.createTenant).toHaveBeenCalledOnce();
+  });
+
   it("requires an explicit practice choice and quotes every catalog before sharing a safe invitation · " + locale, async () => {
     api.listPlans.mockResolvedValue([{ ...trial, active: true }, plan]);
     api.createTenant.mockResolvedValue({ tenant: practice, owner: { username: "private-user" } });

@@ -91,6 +91,7 @@ export const platformText = {
   "shopStart": ["كيف بدك تبدأ؟", "How do you want to start?"],
   "startEmpty": ["بداية فارغة", "Start empty"],
   "startsEmpty": ["يبدأ فارغًا", "Starts empty"],
+  "reviewSamples": ["حدّث البيانات وراجع نموذج المنتجات قبل الحفظ.", "Refresh and review the sample catalog before saving."],
   "samplesRestricted": ["النماذج للمتاجر التجريبية فقط. حدّث البيانات وراجع اختياراتك.", "Samples are for practice shops only. Refresh and review your choices."],
   "startPractice": ["تجربة ببيانات وهمية", "Practice with samples"],
   "practiceOnly": ["تجربة فقط", "Practice only"],

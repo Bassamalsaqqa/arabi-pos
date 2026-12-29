@@ -278,6 +278,7 @@ function SetupForm({ source, draft, plans, policy, done, reloadPolicy, reload, u
         }}>{text("selectPlan")}</Button>
       </div>}
       <SaveError error={save.error} labels={{
+        preset: practice ? "reviewSamples" : "samplesRestricted",
         ownerPassword: source && ownerPassword.trim().length >= policy.minimumPasswordLength ? "newRealPassword" : "passwordRule", practiceSourceId: "sourceChanged", practiceReviewed: "stopConversion",
       }} reload={stale ? async () => { setConfirmed(false); await reload(); save.reset(); } : undefined} />
       <Button size="lg" className="w-full" type="submit" data-testid="create-company" disabled={!valid || save.isPending}>
