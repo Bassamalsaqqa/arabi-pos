@@ -2,25 +2,23 @@
 
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
+## Deployed 2026-12-29
+
+At 00:23:42 UTC Hostinger switched the POS frontend and menu to [v2026.12.28.2](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.28.2) (`a95a696`). **The live Laravel API remains at `0985e21`** with 57 migrations applied and none pending. The full ZIP carries the new revision marker. Its backend code matches the deployed API.
+
+The [public ZIP](https://github.com/Bassamalsaqqa/arabi-pos/releases/download/v2026.12.28.2/arabi-pos-hostinger-2026.12.28.2.zip) matched the [published SHA-256](https://github.com/Bassamalsaqqa/arabi-pos/releases/download/v2026.12.28.2/SHA256SUMS) `59f3aab69290d5856b536bb1dd0eb17d37e58cbe70f58119ed1f6358004ae677`. See [deployment and restore evidence](PRODUCTION_CHECKLIST.md#release-evidence--2026-12-29) and [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data).
+
+**Menu cache follow-up.** Browser and crawler responses stayed separate in both request orders. The menu API consistently returned 304 for unchanged content. The browser sometimes downloaded the same HTML again. The extra transfer remains unresolved.
+
+Dashboard, receipt history and report defaults follow the branch calendar across midnight and resume. Explicit dates stay selected. Opening debt dates, overdue bills and count defaults use the branch day. [Expense and receipt timestamps](../src/test/business-day.test.tsx) wait for the branch timezone.
+
+If the connection drops while starting a count, choose **مراجعة الجرد المعلّق / Check pending count** on the same register. Retry with the original details. See [count recovery checks](../src/test/stock-count-start.test.tsx).
+
 ## Deployed 2026-12-28
 
-Hostinger serves the POS, menu and API from [v2026.12.28.1](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.28.1) (`0985e21`). [PR #1](https://github.com/Bassamalsaqqa/arabi-pos/pull/1) merged as `f8f8f9f` with the same Git tree. ZIP SHA-256 `7e86c2220a5a3abb0b03dd8974029c9d438f73d2f90c2ad64abc8fb886572431`.
+Hostinger previously served the POS, menu and API together from [v2026.12.28.1](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.28.1) (`0985e21`). [PR #1](https://github.com/Bassamalsaqqa/arabi-pos/pull/1) merged as `f8f8f9f` with the same Git tree. ZIP SHA-256 `7e86c2220a5a3abb0b03dd8974029c9d438f73d2f90c2ad64abc8fb886572431`.
 
 Maintenance ran from 21:09:40 to 21:12:32 UTC (172 seconds). Both sites reopened with **57 migrations applied and none pending**. See [release and restore evidence](PRODUCTION_CHECKLIST.md#release-evidence--2026-12-28) and the [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data).
-
-## Pending v2026.12.28.2
-
-[Hosted CI on `d8ccff4`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52391630820/job/162057389002) passed 745 browser cases. Four receipt tests timed out before printing. The simulated legacy store used UTC while the API was already on the next day in Hebron. **Today** excluded the sale. The [receipt tests](../e2e/receipt-legibility.spec.ts) now select **All dates** and retain the original print, layout and timezone assertions.
-
-Dashboard, receipt history and report defaults wait for the branch calendar and refresh at midnight or on resume. Explicit dates stay selected. Opening debt dates, overdue bills and count defaults follow the branch day. Delayed settings previously showed the wrong date on expenses and their reversal dialogs in both languages. [Timestamps](../src/test/business-day.test.tsx) now wait for the branch timezone.
-
-If you lose the connection while starting a count, choose **مراجعة الجرد المعلّق / Check pending count** on the same register. Retry with the original details. [Recovery checks](../src/test/stock-count-start.test.tsx) cover an interrupted count across midnight. In both languages we dropped the reply after the server saved a count and returned 403 or 429 on the next attempt. Closing the dialog, reloading and reopening preserved the original name and key. Each replay left one count in the database.
-
-On `a36ee05`, both production builds, lint, typecheck, 85 focused Vitest cases and 61 Node tests passed. Local Chromium passed 62 cases without retries, including 22 supplemental Arabic and English probes for delayed settings, midnight and month rollover, and count recovery. All four 58 and 80 mm receipt cases passed while Hebron and UTC were on different dates.
-
-A browser sometimes received cached crawler metadata for the same store. No cross-store content was observed. Both variants now vary by `User-Agent` and disallow shared caching. Browsers must revalidate. Previews use `no-store` and take the store slug only from the path. The [HTTP check](../scripts/check-menu-cache.mjs) failed on the released rules and passed on local Apache with two synthetic stores in both request orders.
-
-**Upgrading from .1** requires the POS frontend and the menu root’s `.htaccess` and `social.php`. Upload new POS assets before switching `index.html` and retain older assets for open tabs. Leave Laravel, both API entry points and the database unchanged. Follow the [Hostinger checks](HOSTINGER_DEPLOYMENT.md#public-acceptance), including the same menu URLs without cache busters on the live CDN using a published test fixture.
 
 ## Protect an interrupted shift
 
@@ -36,7 +34,11 @@ If no PIN supervisor is available after cutoff, have the owner check the cashier
 
 ## Verification history
 
-The [previous CI run](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52366766945) had eight failures and one flaky keypad case. The [second delivery](../e2e/catalog.spec.ts) now confirms the supplier quote, short tills keep scan feedback and payment controls visible, and the keypad title no longer moves the zero key when a warning clears. The exact cause of the missed digit on GitHub remains unconfirmed.
+[Four receipt cases on `d8ccff4`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52391630820/job/162057389002) timed out before printing. The simulated UTC store was a day behind the Hebron API. [All dates](../e2e/receipt-legibility.spec.ts) kept the original receipt visible without changing the print or timezone assertions.
+
+[All 749 browser cases then passed](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52405740423/job/162105112586), but a discount test in both database jobs queried the UTC day for a sale in Hebron. The [corrected fixture](../backend/tests/Feature/ControlledDiscountApiTest.php) fixes the sale at 23:10:59 UTC on December 28 and checks zero receipts on December 28 and one on December 29. [All four jobs passed on `a95a696`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52411340140).
+
+An [earlier CI run](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52366766945) had eight failures and one flaky keypad case. The [second delivery](../e2e/catalog.spec.ts) now confirms the supplier quote, short tills keep scan feedback and payment controls visible, and the keypad title no longer moves the zero key when a warning clears. The exact cause of the missed digit on GitHub remains unconfirmed.
 
 On `0824c7a`, both production builds, type checks, scoped lint and 328 focused unit tests passed. All 27 focused browser cases passed without retries, including those nine cases. See the [final hosted results](UI_BILINGUAL_ACCEPTANCE.md#automated-evidence-only).
 
