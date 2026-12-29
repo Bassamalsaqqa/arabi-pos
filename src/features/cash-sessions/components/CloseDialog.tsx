@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Calculator } from "lucide-react";
 import { useStore } from "@/app/StoreProvider";
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import { AmountInput } from "@/components/AmountInput";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -51,12 +52,12 @@ export function CloseDialog({ stats, busy, blocked, error, onCancel, onSubmit }:
           <DialogDescription>{t(stats.blindClose ? "drawer.blind" : "drawer.newCount")}</DialogDescription>
         </DialogHeader>
         <div className="scroll-soft min-w-0 space-y-4 overflow-y-auto scroll-py-3 px-1 pb-2 [@media(max-height:30rem)]:overflow-visible">
-          {!stats.blindClose && <details className="rounded-xl bg-muted px-3">
+          {!stats.blindClose && <details className="group rounded-xl bg-muted px-3">
             <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 py-2 [&::-webkit-details-marker]:hidden">
               <span className="font-medium">{t("session.expectedCash")}</span>
               <bdi dir="ltr" className="num text-xl font-bold">{money(stats.expectedCash)}</bdi>
               <span className="flex basis-full items-center gap-1 text-sm font-semibold text-primary">
-                <Calculator aria-hidden className="size-4" />{t("drawer.details")}
+                <Calculator aria-hidden className="size-4" />{t("drawer.details")}<DisclosureIndicator />
               </span>
             </summary>
             <div className="border-t py-3"><DrawerBreakdown stats={stats} /></div>

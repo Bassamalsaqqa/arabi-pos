@@ -41,7 +41,6 @@ const DialogContent = React.forwardRef<
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
-      aria-describedby={undefined}
       className={cn(
         "max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:w-full max-sm:rounded-b-none fixed left-[50%] top-[50%] z-50 grid w-[calc(100%-1rem)] max-w-lg max-h-[calc(100dvh-1rem)] min-w-0 grid-cols-1 overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 border border-border/70 bg-card text-card-foreground p-4 sm:p-6 rounded-3xl shadow-[var(--shadow-lg)]",
         className,

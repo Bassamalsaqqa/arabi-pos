@@ -1,4 +1,5 @@
 import { Banknote, BookOpen, Calculator, History, Landmark, ReceiptText, Wallet } from "lucide-react";
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import { Button } from "@/components/ui/button";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -33,9 +34,9 @@ export function DrawerOverview({ stats, manual, journal }: {
       ))}
     </dl>
     <div className="flex flex-wrap items-start gap-2 rounded-2xl bg-card p-3">
-      <details className="min-w-0 grow basis-56">
+      <details className="group min-w-0 grow basis-56">
         <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl bg-primary-soft px-3 py-2 font-bold text-primary [&::-webkit-details-marker]:hidden">
-          <Calculator aria-hidden className="size-5 shrink-0" />{t("drawer.details")}
+          <Calculator aria-hidden className="size-5 shrink-0" />{t("drawer.details")}<DisclosureIndicator />
         </summary>
         <div className="max-w-xl p-3"><DrawerBreakdown stats={stats} /></div>
       </details>

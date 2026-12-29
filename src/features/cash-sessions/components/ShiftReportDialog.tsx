@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen, Printer } from "lucide-react";
 import { useStore } from "@/app/StoreProvider";
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -87,9 +88,9 @@ export function ShiftReportDialog({ id, onClose }: { id: string; onClose: () => 
                     <Row label={t("ledger.account")} value={money(stats.debtSales)} />
                   </dl>
                 </section>
-                <details className="border-t print:hidden">
+                <details className="group border-t print:hidden">
                   <summary className="mt-3 flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl bg-primary-soft px-3 py-2 font-semibold text-primary focus-visible:outline-offset-[-2px] [&::-webkit-details-marker]:hidden">
-                    <BookOpen className="size-5 shrink-0" aria-hidden />{t("drawer.history")} ({stats.movementCount})
+                    <BookOpen className="size-5 shrink-0" aria-hidden />{t("drawer.history")} ({stats.movementCount})<DisclosureIndicator />
                   </summary>
                   {events && <MovementRows events={events} />}
                 </details>

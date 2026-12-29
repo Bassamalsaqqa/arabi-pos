@@ -1,4 +1,5 @@
 import { useStore } from "@/app/StoreProvider";
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -15,8 +16,10 @@ const defaults: OnlineMenuAppearance = {
 
 export function MenuDesign({ draft, patch }: { draft: StoreOnlineMenu; patch: PatchMenu }) {
   const { t } = useI18n();
-  return <details className="surface-panel min-w-0">
-    <summary className="cursor-pointer px-4 py-4 text-lg font-semibold sm:px-6">{t("menu.design")}</summary>
+  return <details className="group surface-panel min-w-0">
+    <summary className="flex cursor-pointer items-center gap-2 px-4 py-4 text-lg font-semibold sm:px-6">
+      {t("menu.design")}<DisclosureIndicator />
+    </summary>
     <div className="space-y-4 sm:space-y-6 px-4 pb-4 sm:px-6 sm:pb-6">
       <div className="grid gap-4 sm:grid-cols-2">
         {(["menuNoteAr", "menuNote", "orderingNoteAr", "orderingNote"] as const).map(key =>
