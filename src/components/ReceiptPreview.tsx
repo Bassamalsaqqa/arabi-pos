@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -16,14 +16,15 @@ interface ReceiptPreviewProps {
 }
 
 export function ReceiptPreview({ title, onClose, printer, recordCopy, ready = true, controls, children }: ReceiptPreviewProps) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const regionId = useId();
   const [region, setRegion] = useState<HTMLDivElement | null>(null);
-  const [jump, setJump] = useState<"more" | "top">();
+  const [jump, setJump] = useState<"down" | "top">();
   useLayoutEffect(() => {
     if (!region) return;
     const update = () => {
       const end = region.scrollHeight - region.clientHeight;
-      setJump(end <= 1 ? undefined : region.scrollTop < end - 1 ? "more" : "top");
+      setJump(end <= 1 ? undefined : region.scrollTop < end - 1 ? "down" : "top");
     };
     const observer = new ResizeObserver(update);
     observer.observe(region);
@@ -36,19 +37,19 @@ export function ReceiptPreview({ title, onClose, printer, recordCopy, ready = tr
     };
   }, [region]);
   const scroll = () => {
-    if (region) region.scrollTop = jump === "more" ? region.scrollTop + Math.max(44, region.clientHeight - 44) : 0;
+    if (region) region.scrollTop = jump === "down" ? region.scrollTop + Math.max(44, region.clientHeight - 44) : 0;
   };
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
       <DialogContent className="receipt-preview max-w-md grid-rows-[auto_minmax(5rem,1fr)_auto] gap-3">
-        <DialogHeader className="flex-row items-center justify-between pe-10">
+        <DialogHeader className="min-h-9 flex-row items-center justify-between pe-10">
           <DialogTitle>{title}</DialogTitle>
-          {jump && <Button variant="ghost" size="sm" className="shrink-0 gap-1 px-2 text-primary" onClick={scroll}>
-            {jump === "more" ? <>{t("nav.more")}<ChevronDown aria-hidden /></>
-              : <>{locale === "ar" ? "للأعلى" : "Top"}<ChevronUp aria-hidden /></>}
+          {jump && <Button variant="ghost" size="sm" className="shrink-0 gap-1 px-2 text-primary" aria-controls={regionId} onClick={scroll}>
+            {jump === "down" ? <>{t("receipt.down")}<ChevronDown aria-hidden /></>
+              : <>{t("receipt.top")}<ChevronUp aria-hidden /></>}
           </Button>}
         </DialogHeader>
-        <div ref={setRegion} className="scroll-soft overflow-y-auto rounded-lg border bg-muted p-1.5" tabIndex={0} role="region" aria-label={title}>
+        <div id={regionId} ref={setRegion} className="scroll-soft overflow-y-auto rounded-lg border bg-muted p-1.5" tabIndex={0} role="region" aria-label={title}>
           {children}
         </div>
         <div className="space-y-2">

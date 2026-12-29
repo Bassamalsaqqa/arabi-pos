@@ -107,22 +107,41 @@ it("preserves a published showcase and an unmarked trial's receipts", async () =
   expect(screen.queryByText("Practice only")).toBeNull();
 });
 
-it("pages a long receipt without scrolling the print controls or adding the cue to the paper", () => {
+it.each([
+  ["ar", "للأسفل", "للأعلى", "طباعة الإيصال"],
+  ["en", "Down", "Top", "Print receipt"],
+])("keeps paging linked to the receipt as it resizes · %s", (locale, down, top, print) => {
+  const resize = new Map<Element, () => void>();
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private update: () => void) {}
+    observe(target: Element) { resize.set(target, this.update); }
+    disconnect() { resize.clear(); }
+  });
   const item = { id: "i", productId: "p", name: "Water", nameAr: "مياه", sku: "MKT-100", quantity: 1, unitPrice: 8, lineTotal: 8, modifiers: [] };
-  mount(<ReceiptDialog order={{ ...order, items: [item] }} onClose={vi.fn()} />, "ar");
+  mount(<ReceiptDialog order={{ ...order, items: [item] }} onClose={vi.fn()} />, locale);
   const region = screen.getByRole("region");
-  expect(screen.queryByRole("button", { name: "المزيد" })).toBeNull();
+  expect(region.id).toBeTruthy();
+  expect(screen.queryByRole("button", { name: down })).toBeNull();
   expect(screen.getByText("MKT-100").matches("td > div > bdi")).toBe(true);
-  Object.defineProperties(region, { clientHeight: { value: 300 }, scrollHeight: { value: 556 } });
-  fireEvent.scroll(region);
-  expect(region).not.toContainElement(screen.getByRole("button", { name: "طباعة الإيصال" }));
-  const more = screen.getByRole("button", { name: "المزيد" });
-  expect(region).not.toContainElement(more);
-  fireEvent.click(more);
+  let height = 300;
+  Object.defineProperties(region, { clientHeight: { get: () => height }, scrollHeight: { value: 556 } });
+  act(() => resize.get(region.querySelector("[data-receipt]")!)!());
+  expect(region).not.toContainElement(screen.getByRole("button", { name: print }));
+  const page = screen.getByRole("button", { name: down });
+  expect(page).toHaveAttribute("aria-controls", region.id);
+  expect(region).not.toContainElement(page);
+  fireEvent.click(page);
   expect(region.scrollTop).toBe(256);
   fireEvent.scroll(region);
-  fireEvent.click(screen.getByRole("button", { name: "للأعلى" }));
+  expect(page).toHaveAccessibleName(top);
+  expect(page).toHaveAttribute("aria-controls", region.id);
+  fireEvent.click(page);
   expect(region.scrollTop).toBe(0);
+  fireEvent.scroll(region);
+  expect(page).toHaveAccessibleName(down);
+  height = 556;
+  act(() => resize.get(region)!());
+  expect(page).not.toBeInTheDocument();
 });
 
 it.each([false, true])("marks the printable customer payment with copy=%s and retains copy auditing", async copy => {
