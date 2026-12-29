@@ -11,14 +11,16 @@ import { searchKey } from "@/utils/searchKey";
 import { useRecordParam } from "@/hooks/useRecordParam";
 import { currentTerms, estimated } from "@/utils/billing";
 import { AdminShell } from "./AdminShell";
+import { PracticeBadge } from "./components/Practice";
+import { Trading } from "./components/Trading";
 import { ResultSummary } from "./components/Fields";
 import { companiesQuery, plansQuery, subscriptionsQuery } from "./queries";
 import { usePlatform } from "./usePlatform";
 
-const views = ["all", "review", "estimated", "warning", "grace", "restricted", "trialing", "active", "paused", "cancelled"] as const;
+const views = ["all", "practiceOnly", "review", "estimated", "warning", "grace", "restricted", "trialing", "active", "paused", "cancelled"] as const;
 
 export default function AdminSubscriptionsPage() {
-  const { text, name, amount, day } = usePlatform();
+  const { text, name, amount } = usePlatform();
   const [id] = useRecordParam("tenant");
   const [selected, select] = useRecordParam("view");
   const [selectedPlan, setPlan] = useRecordParam("plan");
@@ -36,7 +38,7 @@ export default function AdminSubscriptionsPage() {
   };
   const companies = useQuery(companiesQuery);
   const plans = useQuery(plansQuery);
-  const subs = useQuery(subscriptionsQuery);
+  const subs = useQuery({ ...subscriptionsQuery, refetchOnWindowFocus: true });
   const rows = useMemo(() => {
     const byCompany = new Map(subs.data?.map(sub => [sub.tenantId, sub]));
     const match = searchKey(search);
@@ -49,7 +51,7 @@ export default function AdminSubscriptionsPage() {
       const confirmed = currentTerms(tenant, sub, plan);
       const status = sub?.cancelledAt || sub?.status === "cancelled" ? "cancelled"
         : sub?.status === "suspended" || sub?.billingStatus === "paused" ? "paused" : sub?.status;
-      const include = view === "all" || (view === "review" ? !confirmed : view === "estimated" ? estimated(tenant, sub, plan)
+      const include = view === "all" || (view === "practiceOnly" ? tenant.isPractice : view === "review" ? !confirmed && !tenant.isPractice : view === "estimated" ? estimated(tenant, sub, plan)
         : view === status || view === sub?.access.mode);
       const access = sub?.access.reason ?? sub?.access.mode;
       const detail = confirmed ? status : access === "legacy_terms" ? undefined : "reviewTerms";
@@ -81,13 +83,11 @@ export default function AdminSubscriptionsPage() {
           <Link to={`/admin/tenants?tenant=${tenant.id}&tab=subscription`}
             className="grid min-w-0 grid-cols-[1fr_1.5fr] items-center gap-x-4 gap-y-1.5 p-4 sm:px-6 hover:bg-muted/60 md:grid-cols-[1.5fr_1fr_0.8fr_1.2fr_auto]">
             <div className="col-span-2 min-w-0 md:col-auto">
-              <bdi className="font-semibold">{name(tenant)}</bdi>
+              <div className="flex flex-wrap items-center gap-2"><bdi className="font-semibold">{name(tenant)}</bdi>{tenant.isPractice && <PracticeBadge />}</div>
               <div className="text-sm text-muted-foreground"><bdi dir="ltr">{tenant.companyCode}</bdi></div>
             </div>
             <div className="col-span-2 flex flex-wrap gap-x-3 text-sm md:col-auto md:grid">
-              {access && <span className={sub?.access.mode === "restricted" ? "font-semibold text-destructive" : "font-medium"}>
-                {text(access)}
-              </span>}
+              <Trading tenant={tenant} sub={sub} />
               {contract && <span className="text-muted-foreground">{text("contractStatus")} · {text(contract)}</span>}
               {detail && detail !== access && <span className={confirmed ? "text-muted-foreground" : "font-medium"}>{text(detail)}</span>}
             </div>
@@ -97,9 +97,7 @@ export default function AdminSubscriptionsPage() {
             </div>
             <div className="text-end text-sm">
               <bdi className="num font-medium">{confirmed ? amount(sub?.rate) : "—"}</bdi>
-              <div className="text-muted-foreground">
-                {sub?.access.mode === "review" && !sub.access.endsAt ? text("noConfirmedEnd") : day(sub?.periodEnd)}
-              </div>
+              <div className="font-medium text-primary underline">{text("manageTerms")}</div>
             </div>
             <ChevronRight className="hidden size-4 text-muted-foreground rtl:rotate-180 md:block" aria-hidden />
           </Link>

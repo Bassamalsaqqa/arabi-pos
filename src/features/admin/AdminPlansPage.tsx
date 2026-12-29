@@ -36,7 +36,7 @@ export default function AdminPlansPage() {
   const [saved, setSaved] = useState(false);
   const affected = (plan: PlanDefinition) => companies.data?.filter(c => c.plan === plan.code);
   return <AdminShell>
-    {access?.draft && !editing && <Back to="/admin/tenants?new=1">{text("returnToSetup")}</Back>}
+    {access?.draft && !editing && <Back to={"/admin/tenants?new=1" + (access.draft.sourceId ? "&practiceSourceId=" + access.draft.sourceId : "")}>{text("returnToSetup")}</Back>}
     <PageHeader divider={false} title={t("admin.nav.plans")} subtitle={text("advisory")} />
     {!canEdit && <p role="alert" className="mb-4 font-medium">{text("plansReadOnly")}</p>}
     {saved && <p role="status" className="mb-4 text-sm font-medium text-primary">{text("planSaved")}</p>}

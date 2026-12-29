@@ -6,7 +6,9 @@ export interface SetupDraft {
   branch: BranchInput;
   suffix: string;
   custom?: string;
-  trial: boolean;
+  trial?: boolean;
+  practice: boolean;
+  sourceId?: string;
   interval: BillingInterval;
 }
 

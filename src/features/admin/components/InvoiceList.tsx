@@ -15,6 +15,7 @@ import { balanceLabels, inBalance, type BalanceView } from "@/utils/companyBalan
 import { subscriptionQuery } from "../queries";
 import { usePlatform } from "../usePlatform";
 import { ResultSummary } from "./Fields";
+import { PracticeBadge } from "./Practice";
 import { CompanyBalance } from "./CompanyBalance";
 
 const states = {
@@ -70,8 +71,9 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
     const match = searchKey(search);
     return list.data?.filter(row => {
       if ((tenant && row.tenantId !== tenant.id) || !include(row, view)) return false;
-      if (!match) return true;
       const shop = shops.get(row.tenantId);
+      if (!tenant && shop?.isPractice && ["month", "review", "overdue"].includes(view)) return false;
+      if (!match) return true;
       return searchKey([row.invoiceNumber, shop?.name, shop?.nameAr, shop?.companyCode].join(" ")).includes(match);
     });
   }, [list.data, search, shops, tenant, view]);
@@ -94,7 +96,8 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
       <h2 className="text-lg font-semibold">{text("invoices")}</h2>
       <InvoiceAction tenantId={tenant.id}>{create}</InvoiceAction>
     </div> : <PageHeader title={text("invoices")} actions={create} divider={false} />}
-    {tenant && list.isSuccess && list.isFetchedAfterMount && <CompanyBalance tenantId={tenant.id} rows={list.data}
+    {tenant?.isPractice && <p className="mb-4 text-sm">{text("practiceExcluded")}</p>}
+    {tenant && !tenant.isPractice && list.isSuccess && list.isFetchedAfterMount && <CompanyBalance tenantId={tenant.id} rows={list.data}
       select={key => { setSearch(""); select(key); }} />}
     <div className="mb-4 grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(12rem,1fr)]">
       <Input className="placeholder:text-sm" aria-label={text("findBill")} placeholder={tenant ? text("invoiceNo") : text("findBillHint")}
@@ -116,6 +119,7 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
           <Link to={"/admin/invoices?invoice=" + row.id + origin}
             className="grid min-w-0 grid-cols-2 items-center gap-x-4 gap-y-2 p-4 sm:px-6 hover:bg-muted/60 md:grid-cols-[1.4fr_1fr_1fr_1fr_auto]">
             <div>
+              {!tenant && shops.get(row.tenantId)?.isPractice && <PracticeBadge />}
               <strong className="block font-semibold"><bdi>{tenant ? row.invoiceNumber : name(shops.get(row.tenantId))}</bdi></strong>
               <span className="text-sm text-muted-foreground"><bdi>{tenant ? day(row.issueDate) : row.invoiceNumber}</bdi></span>
             </div>

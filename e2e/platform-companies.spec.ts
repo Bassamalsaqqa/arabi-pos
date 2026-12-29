@@ -9,7 +9,7 @@ async function setup(page: Page, locale: string) {
   const codeField = page.locator("#companyCode");
   const code = "nablus-" + crypto.randomUUID().slice(0, 8);
   await page.locator("#companyName").fill(locale === "ar" ? "مخبز السّاحة" : "Square Bakery");
-  await expect(page.locator("main input:visible")).toHaveCount(4);
+  await expect(page.locator("main input:not([type=radio]):visible")).toHaveCount(4);
   await page.getByTestId("setup-login").locator("summary").click();
   await expect(codeField).toHaveValue(/^[a-z0-9_-]{4,80}$/);
   await codeField.fill(code);
@@ -41,7 +41,7 @@ for (const locale of ["ar", "en"] as const) {
     await expect(summary).toContainText(String((await get("/settings/security")).trialDurationDays));
     await expect(summary).toContainText(/ILS|شيكل/);
     await expect(summary).toContainText(code);
-    await expect(page.locator("main input:visible")).toHaveCount(6);
+    await expect(page.locator("main input:not([type=radio]):visible")).toHaveCount(6);
     await capture(page, "company-start-" + locale);
     await save.click();
     await expect(page.locator("main [role=alert]")).toBeVisible();
@@ -189,6 +189,8 @@ test("advanced setup quotes the actual annual plan and makes the starter invento
   await page.locator("#startPlan").selectOption("pro");
   await page.locator("#interval").selectOption("yearly");
   await page.locator("#branchName").fill("فرع جنين");
+  await page.locator("#startPractice").check();
+  await expect(save).toBeDisabled();
   await page.locator("#preset").selectOption("bakery");
   await expect(page.locator("main")).toContainText("مخزون افتتاحي");
   const summary = page.getByTestId("setup-summary");
@@ -198,7 +200,7 @@ test("advanced setup quotes the actual annual plan and makes the starter invento
   await save.click();
   await expect(page.getByTestId("owner-link")).toBeVisible();
   const created = (await get("/tenants")).find((t: { companyCode: string }) => t.companyCode === code);
-  expect(created).toMatchObject({ plan: "pro", status: "active" });
+  expect(created).toMatchObject({ plan: "pro", status: "active", isPractice: true });
   expect(created.productsCount).toBeGreaterThan(0);
   expect((await get("/tenants/" + created.id)).stores[0].name).toBe("فرع جنين");
   expect(await get("/tenants/" + created.id + "/subscription")).toMatchObject({ billingInterval: "yearly", rate: pro.yearlyPrice });

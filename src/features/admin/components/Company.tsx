@@ -11,7 +11,7 @@ import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import type { PlanDefinition, Tenant } from "@/types";
 import type { BranchInput, CompanyDetails } from "@/types/platform";
-import { plansQuery, useAdminWrite } from "../queries";
+import { companyQuery, plansQuery, useAdminWrite } from "../queries";
 import { failedField, usePlatform } from "../usePlatform";
 import { Activity } from "./Activity";
 import { BranchFields } from "./BranchFields";
@@ -19,6 +19,7 @@ import { Access } from "./CompanyAccess";
 import { Back, Field, SaveError } from "./Fields";
 import { SubscriptionPanel } from "./SubscriptionPanel";
 import { InvoiceList } from "./InvoiceList";
+import { PracticeAction, PracticeBadge } from "./Practice";
 import { Usage } from "./Usage";
 
 const tabs = ["subscription", "branches", "access", "invoices", "activity"] as const;
@@ -27,9 +28,7 @@ export function Company({ id }: { id: string }) {
   const [selected] = useRecordParam("tab");
   const tab = tabs.find(key => key === selected) ?? "subscription";
   const { text, name } = usePlatform();
-  const current = useQuery({
-    queryKey: ["admin", "company", id], queryFn: () => api.admin.company(id), staleTime: 0, retry: false,
-  });
+  const current = useQuery(companyQuery(id));
   const plans = useQuery(plansQuery);
   const [edit, setEdit] = useState<Tenant>();
   const [contactKey, setContactKey] = useState(0);
@@ -39,11 +38,15 @@ export function Company({ id }: { id: string }) {
   const plan = plans.data?.find(p => p.code === tenant.plan);
   return <>
     <Back />
-    <PageHeader title={name(tenant)} divider={false} actions={!edit && <Button variant="outline"
-      data-testid="edit-contact" onClick={() => { setSaved(false); setEdit(tenant); }}><Pencil />{text("contact")}</Button>} />
+    <PageHeader title={name(tenant)} divider={false} actions={!edit && <>
+      <PracticeAction tenant={tenant} />
+      <Button variant="outline"
+      data-testid="edit-contact" onClick={() => { setSaved(false); setEdit(tenant); }}><Pencil />{text("contact")}</Button>
+    </>} />
     {current.isError && <QueryState query={current} />}
     <div className="space-y-4" data-testid="company-info">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+        {tenant.isPractice && <PracticeBadge />}
         <strong dir="ltr">{tenant.companyCode}</strong>
         <span className={tenant.status === "suspended" ? "font-semibold text-destructive" : "font-semibold"}>{text(tenant.status)}</span>
         <span>{text("plan")} · {name(plan)}</span>

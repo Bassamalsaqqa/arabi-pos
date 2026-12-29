@@ -41,7 +41,10 @@ test("four-field setup keeps custom sign-in private and recovers a hidden code c
   await page.locator("#ownerName").fill("ليلى");
   await page.locator("#ownerEmail").fill(code + "@example.test");
   await page.locator("#ownerPassword").fill("spring-market-test-24");
-  await expect(page.locator("main input:visible")).toHaveCount(4);
+  await expect(page.locator("main input:not([type=radio]):visible")).toHaveCount(4);
+  await expect(page.getByRole("radio")).toHaveCount(2);
+  await expect(page.locator("#startEmpty")).toBeChecked();
+  await expect(page.locator("#preset")).toHaveCount(0);
   await expect(save).toBeEnabled();
   await capture(page, "setup-simple-ar");
   expect(await accessibilityFailures(page)).toEqual([]);

@@ -10,7 +10,7 @@ import AdminOverviewPage from "@/features/admin/AdminOverviewPage";
 import AdminPlansPage from "@/features/admin/AdminPlansPage";
 import type { FollowUp } from "@/types/platform";
 
-const data = vi.hoisted(() => ({ listTenants: vi.fn(), listPlans: vi.fn(), overview: vi.fn() }));
+const data = vi.hoisted(() => ({ listTenants: vi.fn(), listSubscriptions: vi.fn(), listPlans: vi.fn(), overview: vi.fn() }));
 vi.mock("@/services/api", () => ({ api: { admin: data, platform: data } }));
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online" }) }));
 vi.mock("@/app/ColorModeProvider", () => ({ useColorMode: () => ({ resolved: "light" }) }));
@@ -35,6 +35,7 @@ function mount(path: "tenants" | "plans" | "overview", locale: "en" | "ar") {
 beforeEach(() => {
   vi.stubGlobal("React", React);
   data.listTenants.mockResolvedValue([company]);
+  data.listSubscriptions.mockResolvedValue([]);
   data.listPlans.mockResolvedValue([pro]);
 });
 

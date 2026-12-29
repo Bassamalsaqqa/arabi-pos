@@ -7,6 +7,10 @@ export const policyQuery = { queryKey: ["admin", "policy"], queryFn: api.admin.g
 export const plansQuery = { queryKey: ["admin", "plans"], queryFn: api.platform.listPlans, staleTime: 0, retry: false } as const;
 export const companiesQuery = { queryKey: ["admin", "tenants"], queryFn: api.admin.listTenants, staleTime: 0, retry: false } as const;
 
+export const companyQuery = (id: string) => ({
+  queryKey: ["admin", "company", id], queryFn: () => api.admin.company(id), staleTime: 0, retry: false,
+});
+
 export const invoiceQuery = (id: string) => ({
   queryKey: ["admin", "invoice", id], queryFn: () => api.platform.invoice(id), staleTime: 0, retry: false,
 });

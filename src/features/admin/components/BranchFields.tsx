@@ -8,7 +8,7 @@ export function BranchFields({ value, update, initial }: {
 }) {
   const { text, t } = usePlatform();
   return <>
-    <Field id="branchName" label={text("branchName")} required={!initial} maxLength={160}
+    <Field id="branchName" label={text("branchName")} required={initial === undefined} maxLength={160}
       value={value.name} placeholder={initial} hint={initial ? text("receiptName") : undefined} onChange={e => update({ ...value, name: e.target.value })} />
     <Field id="businessType" label={text("type")} maxLength={80} value={value.businessType ?? ""}
       onChange={e => update({ ...value, businessType: e.target.value })} />
@@ -16,10 +16,10 @@ export function BranchFields({ value, update, initial }: {
       value={value.phone ?? ""} onChange={e => update({ ...value, phone: toWesternDigits(e.target.value) })} />
     <Field id="branchAddress" label={t("admin.address")} maxLength={255} value={value.address ?? ""}
       onChange={e => update({ ...value, address: e.target.value })} />
-    <Choice id="preset" label={text("preset")} value={value.preset ?? "blank"}
+    {initial === undefined && <Choice id="preset" label={text("preset")} value={value.preset ?? "blank"}
       onChange={e => update({ ...value, preset: e.target.value as StarterPreset })}>
       {(["blank", "market", "cafe", "bakery"] as const).map(key => <option key={key} value={key}>{text(key)}</option>)}
-    </Choice>
-    {value.preset && value.preset !== "blank" && <p className="self-end text-sm font-medium">{text("presetNote")}</p>}
+    </Choice>}
+    {initial === undefined && value.preset && value.preset !== "blank" && <p className="self-end text-sm font-medium">{text(`${value.preset}Stock`)}</p>}
   </>;
 }

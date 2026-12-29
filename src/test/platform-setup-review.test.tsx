@@ -140,7 +140,7 @@ for (const locale of ["ar", "en"] as const) {
     fill("startPlan", "pro");
     expect(screen.getByTestId("create-company")).toBeDisabled();
     fill("ownerPassword", "another-test");
-    expect(screen.getByTestId("create-company")).toBeEnabled();
+    await waitFor(() => expect(screen.getByTestId("create-company")).toBeEnabled());
   });
 
   it("defaults only to a free trial and never silently switches to a paid rate · " + locale, async () => {
