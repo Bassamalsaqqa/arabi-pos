@@ -1,8 +1,8 @@
 # Arabi POS Studio review
 
-This draft compares main at `42956428d3755e9ed371feae69a663b83aad5ada` with the integrated application at `28d684445d36`. All shops, staff, menus, payments and stock movements shown here are disposable local fixtures. No migration or deployment is included.
+This draft compares main at `42956428d3755e9ed371feae69a663b83aad5ada` with the Studio redesign. The six checkout comparisons in each language, busy catalogs, enlarged amounts and touch examples use `1bcc9eb47753`. The other screens use the earlier application at `28d684445d36`. All shops, staff, menus, payments and stock movements shown here are disposable local fixtures. No migration or deployment is included.
 
-[Busy supermarket and restaurant](#busy-tills-and-payment-recovery) · [Enlarged monetary amounts](#enlarged-amounts) · [Cash recovery](#browser-checks-after-the-first-hosted-run) · [Remaining acceptance work](#review-and-remaining-work)
+[Touch checkout and navigation](#touch-checkout-and-navigation) · [Busy supermarket and restaurant](#busy-tills-and-payment-recovery) · [Enlarged monetary amounts](#enlarged-amounts) · [Cash recovery](#browser-checks-after-the-first-hosted-run) · [Remaining acceptance work](#review-and-remaining-work)
 
 ## Visual comparison
 
@@ -61,9 +61,37 @@ The supermarket received 50 F9-prefixed keyboard scans. The restaurant used a re
 
 The [rejection test](../../e2e/checkout-stock.spec.ts) also covers a race in which a sale fails and the item is restocked before the till receives the response. The cashier sees the rejection with the original tender intact. No order posts until the cashier tries again. A lost reply follows the separate uncertain-payment path. After a confirmed stock rejection and interrupted cash return, the [Arabic](recovery/cash-reload-ar.png) and [English](recovery/cash-reload-en.png) dialogs ask whether the cash was already handed back.
 
+## Touch checkout and navigation
+
+The [checkout tests](../../e2e/till-readability.spec.ts) use disposable local shops in Chromium and WebKit. The ordinary sale starts with a ₪100.00 item. Its ₪10.00 discount has a separate row above the ₪90.00 due. Before cash entry the summary shows ₪90.00 once. Receiving ₪50.00 leaves ₪40.00 outstanding and keeps Finish disabled. Receiving ₪100.00 gives ₪10.00 change.
+
+An independent reviewer flagged a possible shift when the shortage caption replaces the change caption. At 600 × 360 in English with 200% text, the input moved by 40 pixels and Finish moved by 41. The browser now checks their positions across all three states. The result area now reserves the height of the longer caption in the active language. The test checks that the whole Finish button is visible and unobstructed at nine points, then taps its center. Each sale must produce one receipt and increase expected drawer cash by exactly ₪90.00. After scrolling, the operator header must remain in view and the page must stay within the viewport. Chromium uses touch swipes when needed. WebKit uses a wheel scroll because Playwright lacks a WebKit swipe API. Both use touch events for the final tap.
+
+### Payment at 200% text
+
+The first three captures per row use Chromium. The final capture uses WebKit at two device pixels per CSS pixel. The viewport sizes are in CSS pixels.
+
+| Language and viewport | Before entry | Change | Finish in Chromium | Finish in WebKit |
+| --- | --- | --- | --- | --- |
+| Arabic · 320 × 568 | [Due](busy/untouched-ar-320.webp) | [Change](busy/sale-chromium-ar-320.webp) | [Tap](busy/finish-chromium-ar-320.webp) | [Tap](busy/finish-webkit-ar-320.webp) |
+| Arabic · 600 × 360 | [Due](busy/untouched-ar-600.webp) | [Change](busy/sale-chromium-ar-600.webp) | [Tap](busy/finish-chromium-ar-600.webp) | [Tap](busy/finish-webkit-ar-600.webp) |
+| Arabic · 640 × 360 | [Due](busy/untouched-ar-640.webp) | [Change](busy/sale-chromium-ar-640.webp) | [Tap](busy/finish-chromium-ar-640.webp) | [Tap](busy/finish-webkit-ar-640.webp) |
+| English · 320 × 568 | [Due](busy/untouched-en-320.webp) | [Change](busy/sale-chromium-en-320.webp) | [Tap](busy/finish-chromium-en-320.webp) | [Tap](busy/finish-webkit-en-320.webp) |
+| English · 600 × 360 | [Due](busy/untouched-en-600.webp) | [Change](busy/sale-chromium-en-600.webp) | [Tap](busy/finish-chromium-en-600.webp) | [Tap](busy/finish-webkit-en-600.webp) |
+| English · 640 × 360 | [Due](busy/untouched-en-640.webp) | [Change](busy/sale-chromium-en-640.webp) | [Tap](busy/finish-chromium-en-640.webp) | [Tap](busy/finish-webkit-en-640.webp) |
+
+### Search and navigation
+
+Both engines exercise Arabic and English at 100%, 112%, 125%, 150% and 200% text in each viewport. Checks cover whole words, touch targets, the category name and count, keyboard focus, the empty magnifier, a filled field, clearing and opening the barcode dialog. The desktop rail scrolls vertically when its labels need more room. These filled search examples use 200% text. The desktop amount examples below show the empty field.
+
+| Language | 1366 × 768 | 640 × 360 | 320 × 568 |
+| --- | --- | --- | --- |
+| Arabic | [Desktop](busy/catalog-ar-1366.webp) | [Landscape](busy/catalog-ar-640.webp) | [Portrait](busy/catalog-ar-320.webp) |
+| English | [Desktop](busy/catalog-en-1366.webp) | [Landscape](busy/catalog-en-640.webp) | [Portrait](busy/catalog-en-320.webp) |
+
 ## Enlarged amounts
 
-The [browser test](../../e2e/till-readability.spec.ts) enters a ₪5,678,901,234.25 item, a ₪123,456,789.89 line discount and ₪9,000,000,000.00 received. The remaining price is ₪5,555,444,444.36 and the change is ₪3,444,555,555.64. Chromium measures text ranges for splitting and horizontal clipping, checks the input's scrollable width and verifies the payment action remains enabled. At the largest sizes a cashier can scroll the payment area vertically. The main views show the totals. Separate landscape views show the full tender in the input. The test changes root text size while keeping the CSS viewport fixed.
+The [browser test](../../e2e/till-readability.spec.ts) enters a ₪5,678,901,234.25 item, a ₪123,456,789.89 line discount and ₪9,000,000,000.00 received. The remaining price is ₪5,555,444,444.36 and the change is ₪3,444,555,555.64. Chromium and WebKit measure text ranges for splitting and horizontal clipping, check the input's scrollable width and verify the payment action remains enabled. The extreme amount is never posted. At the largest sizes a cashier can scroll the payment area vertically. The main views show the totals. Separate landscape views show the full tender in the input. The test changes root text size while keeping the CSS viewport fixed.
 
 | CSS viewport | Arabic 125% | Arabic 150% | Arabic 200% | English 125% | English 150% | English 200% |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -84,7 +112,7 @@ A separate audit covered merchant, sign-in, platform and public menu screens. Th
 
 Two independent reviewers examined the integrated changes through `a2fbc37e` and the available browser evidence. The follow-up restores access to the signed-in operator after rotation, preserves the rejection message during a rapid restock, corrects a 13–15 px cash-input overflow at 640 × 360 and uses the sticky category bar’s measured height for both navigation and highlighting. The tests reproduce these cases with the normal production builds and a local API. A broken thumbnail now leaves a compact quantity badge beside the product information.
 
-The previous hosted run at [16a8b379](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52538863716) passed all 764 browser cases without retries after the reduced-motion correction. See the draft PR for the latest CI result.
+An earlier hosted run at [16a8b379](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52538863716) passed all 764 browser cases without retries after the reduced-motion correction. See the draft PR for the latest CI result.
 
 ## Earlier workflow evidence
 
@@ -152,7 +180,7 @@ E2E_BUILD=1 npm run test:e2e -- studio.spec --workers=1 --retries=0
 To capture the larger catalogs, amount matrix and recovery states, use the same environment on the draft revision and run the following.
 
 ```sh
-E2E_BUILD=1 npm run test:e2e -- busy-till.spec till-readability.spec checkout-stock.spec stock-counts.spec --workers=1 --retries=0
+E2E_BUILD=1 E2E_WEBKIT=1 npm run test:e2e -- busy-till.spec till-readability.spec checkout-stock.spec stock-counts.spec --workers=1 --retries=0
 ```
 
 The runner creates a separate database and loopback origins. The capture script uses synthetic products and the local API. Delete the temporary spec from the checkout after the run. [Raw timing samples](timings.json) retain the browser version and measurements without session data.
