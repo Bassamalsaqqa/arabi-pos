@@ -16,7 +16,7 @@ export function Trading({ tenant, sub }: { tenant: Tenant; sub?: Subscription })
     </span>
     {end ? <span className="text-muted-foreground">
       {text(grace ? "graceUntil" : sub?.status === "trialing" ? "trialEnd" : "validTo")}{" "}
-      <time dateTime={end}><bdi>{time(end)}</bdi></time> · {text("hebron")}
+      <time className="inline-block" dateTime={end}><bdi>{time(end)}</bdi></time> · <span className="whitespace-nowrap">{text("hebron")}</span>
     </span> : access?.mode === "review" && <span>{text("noConfirmedEnd")}</span>}
   </>;
 }

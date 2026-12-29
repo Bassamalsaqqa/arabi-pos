@@ -57,6 +57,16 @@ body:has(.platform) [role="dialog"] :is(h2,button,label) {
 .platform-filters {
   margin-block-end: 1rem;
 }
+.platform-review > div {
+  padding-block: 0.25rem;
+}
+@container platform (width < 23rem) {
+  .platform-review > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
 @container platform (min-width: 23rem) {
   .platform-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));

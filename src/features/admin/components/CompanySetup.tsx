@@ -144,8 +144,11 @@ function SetupForm({ source, draft, plans, policy, done, reloadPolicy, reload, u
       </Button>}
     </div>}
     <fieldset className="min-w-0 divide-y surface-panel" disabled={save.isPending || interrupted}>
-      {source ? <section className="space-y-2 p-4 text-sm sm:p-6">
-        <p><strong>{text("practiceOnly")} · <bdi>{name(source)}</bdi> · <bdi dir="ltr">{source.companyCode}</bdi></strong></p>
+      {source ? <section className="space-y-2 p-4 text-sm sm:px-6">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <bdi className="font-semibold">{name(source)}</bdi>
+          <PracticeBadge />
+        </div>
         <p className="font-medium text-destructive">{text("stopConversion")}</p>
         <label className="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
           <input id="practiceReviewed" type="checkbox" required className="size-5 shrink-0 accent-primary"
@@ -231,13 +234,15 @@ function SetupForm({ source, draft, plans, policy, done, reloadPolicy, reload, u
         </div>
       </details>
     </fieldset>
-    <section data-testid="setup-summary" className="min-w-0 space-y-4 surface-panel p-4 sm:p-6 xl:sticky xl:top-6">
+    <section data-testid="setup-summary" className="min-w-0 space-y-3 surface-panel p-4 sm:px-5 xl:sticky xl:top-6">
       <div>
-        <h2 className="text-lg font-semibold">{text("shopReview")}</h2>
-        {practice && <PracticeBadge />}
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <h2 className="text-lg font-semibold">{text("shopReview")}</h2>
+          {practice && <PracticeBadge />}
+        </div>
         <p className="mt-1 text-sm text-muted-foreground">{text("defaults")}</p>
       </div>
-      <dl>
+      <dl className="platform-review">
         <Pair label={text("shopName")}>{name(form)}</Pair>
         <Pair label={t("login.companyCode")}>{companyCode}</Pair>
         {branch.name.trim() && <Pair label={text("branchName")}>{branch.name.trim()}</Pair>}
@@ -249,9 +254,9 @@ function SetupForm({ source, draft, plans, policy, done, reloadPolicy, reload, u
           <Pair label={text("onlineMenu")}>{text(practice ? "menuOff" : plan.capabilities.onlineMenu ? "available" : "unavailable")}</Pair>
         </>}
       </dl>
-      {!interrupted && plan && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary-soft p-3">
+      {!interrupted && plan && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary-soft px-3 py-2">
         <div className="grid gap-0.5">
-          <strong><bdi>{name(plan)}</bdi></strong>
+          <strong>{text("plan")} · <bdi>{name(plan)}</bdi></strong>
           <span className="text-sm">{text(trial ? "futureRate" : "rate")} · {text(interval)}</span>
         </div>
         <bdi className="num text-xl font-bold">{amount(rate)}</bdi>
@@ -292,6 +297,6 @@ function TrialEstimate({ days }: { days: number }) {
   }, []);
   const clock = new Intl.DateTimeFormat(locale, { timeZone: defaultTimeZone, timeStyle: "short", numberingSystem: "latn" });
   return <Pair label={text("estimateEnd")}>
-    {day(addDays(storeDay(defaultTimeZone, now), days))} · {clock.format(now)} · {text("hebron")}
+    {day(addDays(storeDay(defaultTimeZone, now), days))} · <span className="whitespace-nowrap">{clock.format(now)}</span> · <span className="whitespace-nowrap">{text("hebron")}</span>
   </Pair>;
 }

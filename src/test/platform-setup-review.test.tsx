@@ -92,6 +92,23 @@ it.each([true, false])("warns only about menu access that can actually be lost (
   } else expect(preview).toHaveTextContent("The online menu stops immediately");
 });
 
+it("warns before disabling menus even if the cached plan list only contains practice shops", async () => {
+  api.listTenants.mockResolvedValue([practice]);
+  api.listPlans.mockResolvedValue([plan]);
+  mount("en", <AdminPlansPage />);
+  const edit = await screen.findByTestId("edit-plan_pro");
+  await waitFor(() => expect(edit).toBeEnabled());
+  fireEvent.click(edit);
+  expect(await screen.findByText(practice.companyCode)).toBeVisible();
+  const menu = document.getElementById("planMenu")!;
+  const warning = "Any published menus on this plan stop immediately. Items are retained.";
+  expect(screen.queryByText(warning)).toBeNull();
+  fireEvent.click(menu);
+  expect(screen.getByText(warning)).toBeVisible();
+  fireEvent.click(menu);
+  expect(screen.queryByText(warning)).toBeNull();
+});
+
 it("keeps practice bills in history and out of month totals", async () => {
   api.listTenants.mockResolvedValue([tenant, practice]);
   api.listInvoices.mockResolvedValue([row, { ...row, id: "test", invoiceNumber: "P-1", tenantId: practice.id }]);
@@ -242,6 +259,7 @@ for (const locale of ["ar", "en"] as const) {
     expect(invitation).toContain("/login?setup=demo-shop");
     expect(invitation).toContain(ar ? "للتجربة فقط" : "Practice only");
     expect(invitation).toContain(formatDateTime(end, locale));
+    expect(invitation).toContain(screen.getByTestId("trial-deadline").textContent);
     expect(invitation).not.toMatch(/private-user|test-only|@example|owner=1/);
   });
 
@@ -253,6 +271,9 @@ for (const locale of ["ar", "en"] as const) {
     api.getSubscriptionByTenant.mockResolvedValue({ status: "trialing", access: { mode: "full", endsAt: end } });
     mount(locale, undefined, startReal);
     const save = await screen.findByTestId("create-company");
+    expect(screen.getByTestId("practice-badge")).toBeVisible();
+    expect(screen.getAllByText(practice.companyCode)).toHaveLength(1);
+    expect(document.getElementById("practiceReviewed")).toHaveAccessibleName(ar ? /لا توجد معاملات حقيقية/ : /no real transactions/);
     expect(document.getElementById("startPractice")).toBeNull();
     expect(document.getElementById("preset")).toBeNull();
     for (const id of ["companyCode", "companyName", "ownerName", "ownerEmail", "ownerPassword", "city", "startAs", "startPlan"]) {

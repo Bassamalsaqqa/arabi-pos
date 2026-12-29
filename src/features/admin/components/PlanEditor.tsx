@@ -253,8 +253,8 @@ export function PlanEditor({ plan, affected, close, onDenied }: {
         </div>)}
       </div>}
       {(!retiring || priceChanged) && <p className="text-sm text-muted-foreground">{text("planImpact")}</p>}
-      {!retiring && plan.active && plan.capabilities.onlineMenu && !form.menu && affected.some(c => !c.isPractice && c.status !== "suspended") &&
-        <p className="text-sm font-medium text-destructive">{text("turnOffMenu")}</p>}
+      {!retiring && plan.active && plan.capabilities.onlineMenu && !form.menu &&
+        <p role="status" className="text-sm font-medium text-destructive">{text("turnOffPlanMenus")}</p>}
       {!form.active && <p className="text-sm">
         {text("planDisable")}{!!counts?.menu && <> {text("itemsRetained")}</>}
       </p>}

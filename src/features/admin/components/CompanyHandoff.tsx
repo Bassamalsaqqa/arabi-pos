@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Check, CheckCircle2, Copy, ExternalLink } from "lucide-react";
+import { Check, CheckCircle2, ChevronRight, Copy, ExternalLink } from "lucide-react";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -22,13 +22,16 @@ export function OwnerLogin({ tenant, username }: { tenant: Tenant; username: str
   const sub = subscription.data;
   const grace = sub?.access.mode === "grace";
   const end = grace ? sub.access.graceEndsAt : sub?.access.endsAt;
-  const deadline = end && [text(grace ? "graceUntil" : sub?.status === "trialing" ? "trialEnd" : "validTo"), time(end), text("hebron")].join(" · ");
+  const endLabel = text(grace ? "graceUntil" : sub?.status === "trialing" ? "trialEnd" : "validTo");
+  const deadline = end && [endLabel, time(end), text("hebron")].join(" · ");
   const invitation = [text(tenant.isPractice ? "practiceInvite" : "realInvite"), link, deadline, text("separatePassword")].filter(Boolean).join("\n");
   const [copy, setCopy] = useState<{ value: string; status: "done" | "manual" }>();
   const status = copy?.value === invitation && copy.status;
   if (!subscription.isSuccess || !subscription.isFetchedAfterMount) return <QueryState query={subscription} />;
   return <div className="grid gap-3">
-    {deadline && <p className="text-sm font-medium" data-testid="trial-deadline"><bdi>{deadline}</bdi></p>}
+    {end && <p className="text-sm font-medium" data-testid="trial-deadline">
+      {endLabel} · <time className="inline-block" dateTime={end}><bdi>{time(end)}</bdi></time> · <span className="whitespace-nowrap">{text("hebron")}</span>
+    </p>}
     {!sub || sub.access.mode === "restricted" || ((grace || sub.status === "trialing") && !end)
       ? <p role="status">{text(sub?.access.reason ?? "checkTrading")}</p> : <>
         <p className="text-sm">{text("shareSeparately")}</p>
@@ -63,7 +66,7 @@ export function Handoff({ result: { tenant, owner }, source }: { result: Company
         <h1 ref={heading} tabIndex={-1} className="text-xl font-bold outline-none">{text("ready")}</h1>
         {tenant.isPractice && <PracticeBadge />}
       </div>
-      <dl>
+      <dl className="platform-review">
         <Pair label={text("shopName")}>{name(tenant)}</Pair>
         <Pair label={t("login.companyCode")}>{tenant.companyCode}</Pair>
         <Pair label={t("login.username")}>{owner.username}</Pair>
@@ -71,8 +74,8 @@ export function Handoff({ result: { tenant, owner }, source }: { result: Company
       <OwnerLogin tenant={tenant} username={owner.username} />
     </section>
     {source && <RetirementChecklist source={source} />}
-    <Button asChild variant="ghost" className="w-full">
-      <Link to={"/admin/tenants?tenant=" + tenant.id}>{text("companyRecord")}</Link>
+    <Button asChild variant="link" className="w-full underline">
+      <Link to={"/admin/tenants?tenant=" + tenant.id}>{text("companyRecord")}<ChevronRight aria-hidden className="rtl:rotate-180" /></Link>
     </Button>
   </div>;
 }

@@ -91,7 +91,7 @@ function CompanyList() {
       </ResultSummary>
       <ul className="divide-y">
         {rows.slice(0, limit).map(c => <li className="first:border-t" key={c.id}>
-          <Link to={"?tenant=" + c.id + (c.status === "suspended" ? "&tab=access" : "")} className="grid grid-cols-[minmax(0,1fr)_fit-content(38%)_auto] items-center gap-x-2 gap-y-1 p-4 sm:px-6 hover:bg-muted/60 sm:gap-x-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)_auto]">
+          <Link to={"?tenant=" + c.id + (c.status === "suspended" ? "&tab=access" : "")} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 p-4 sm:px-6 hover:bg-muted/60 sm:gap-x-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)_auto]">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2"><bdi className="font-semibold">{name(c)}</bdi>{c.isPractice && <PracticeBadge />}</div>
               <div className="text-sm text-muted-foreground"><bdi dir="ltr">{c.companyCode}</bdi></div>
@@ -100,13 +100,13 @@ function CompanyList() {
               <span><bdi>{c.ownerName}</bdi></span>
               {c.city && <span><bdi>{c.city}</bdi></span>}
             </div>
-            <div className="col-start-2 row-start-1 min-w-0 text-end text-sm sm:col-auto sm:row-auto sm:text-start">
+            <div className="col-span-2 flex min-w-0 flex-wrap gap-x-3 text-sm sm:col-auto sm:grid">
               <p className={c.status === "suspended" ? "font-semibold text-destructive" : c.status === "active" ? "font-semibold text-primary" : "font-medium"}>
-                {text(c.status)}
+                {t("common.status")} · {text(c.status)}
               </p>
-              <bdi className="text-muted-foreground">{name(plans.data?.find(p => p.code === c.plan))}</bdi>
+              <span className="text-muted-foreground">{text("plan")} · <bdi>{name(plans.data?.find(p => p.code === c.plan))}</bdi></span>
             </div>
-            <ChevronRight aria-hidden className="col-start-3 row-span-2 row-start-1 size-4 text-muted-foreground sm:col-start-4 rtl:rotate-180" />
+            <ChevronRight aria-hidden className="col-start-2 row-start-1 size-4 text-muted-foreground sm:col-start-4 sm:row-span-2 rtl:rotate-180" />
             <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:col-span-3">
               <Trading tenant={c} sub={subscriptions.isSuccess ? byTenant.get(c.id) : undefined} />
               <span className="font-medium text-primary underline">{text(c.status === "suspended" ? "access" : "manageTerms")}</span>

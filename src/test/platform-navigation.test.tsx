@@ -168,8 +168,9 @@ it("rechecks the next trading boundary against server time and allows for an ext
 it.each(["ar", "en"] as const)("shows who can sell and filters only explicit practice records · %s", async locale => {
   const ar = locale === "ar";
   const end = "2027-01-03T22:00:00Z";
+  data.listPlans.mockResolvedValue([pro, { ...pro, id: "plan_trial", code: "trial", name: "Trial", nameAr: "تجريبي" }]);
   data.listTenants.mockResolvedValue([
-    { ...company, id: "a", companyCode: "store-a", status: "trial", isPractice: true },
+    { ...company, id: "a", companyCode: "store-a", status: "trial", plan: "trial", isPractice: true },
     { ...company, id: "b", companyCode: "demo-b", status: "trial" },
     { ...company, id: "c", companyCode: "locked-c", status: "suspended" },
   ]);
@@ -180,6 +181,8 @@ it.each(["ar", "en"] as const)("shows who can sell and filters only explicit pra
   ]);
   const main = mount("tenants", locale);
   const demo = await main.findByRole("link", { name: /store-a/ });
+  expect(demo).toHaveTextContent(ar ? "الحالة · تجربة" : "Status · Trial");
+  expect(demo).toHaveTextContent(ar ? "الخطة · تجريبي" : "Plan · Trial");
   expect(demo).toHaveTextContent(ar ? "انتهت التجربة" : "Trial expired");
   expect(demo).toHaveTextContent(formatDateTime(end, locale));
   const real = main.getByRole("link", { name: /demo-b/ });
