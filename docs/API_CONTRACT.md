@@ -31,8 +31,6 @@ Use status and code before displaying field errors. Handle 401 by signing in aga
 
 Platform admins use `POST /admin/auth/login` with `{email,password}` and a separate token. The returned admin and `GET /admin/auth/me` expose `canManageBilling` for that token. Plan updates and retirement previews require `admin.billing.manage`. Sessions without an explicit grant can view plans. Subscription changes and invoice writes require `admin.billing.manage`, retry keys and current terms or revisions. Send `expectedPeriodStart`, `expectedPeriodEnd` and `expectedEarly` together on renewal. Omit all three on immediate plan changes. The [subscription detail](../backend/app/Http/Controllers/Api/Admin/PlatformBillingController.php) distinguishes `access.endsAt` from the paid term protected on renewal (`renewalPeriodEnd`). Invoice only dates supported by `billableFrom` or `priorPeriods`. A billing pause blocks new and replacement invoices. Existing payments and corrections remain available.
 
-Retry a lost `POST /admin/tenants/{tenantId}/stores` reply with the original payload and key. Match `creationKey`, tenant and store identity. The returned store reflects subsequent owner edits.
-
 `GET /admin/collections` reports net ILS receipts by effective date in Asia/Hebron. Payments add to the total. Reversals and refunds subtract. Omit dates for month to date or send inclusive `from` and `to` (up to 31 days). Optionally filter by `tenantId`. Pass `nextCursor` as `before` with the same dates and company. Totals cover the entire period.
 
 Before retiring a plan, read `GET /admin/plans/{planId}/retirement-impact`. Review each company’s sales deadline and menu access. Send the returned `token` and `confirmed: true` in `retirement` on the plan update. On a 422 for `retirement`, refresh the list and confirm again.
@@ -47,14 +45,19 @@ For an open drawer, `GET /cash-sessions/{id}/events?page=1` returns up to 25 `ro
 
 ## Practice companies
 
-Use `POST /admin/tenants` with an `Idempotency-Key` for both operations. Admin company responses and merchant sessions expose `tenant.isPractice`. The marker is immutable and defaults to false for existing companies and omitted values. A trial, name or starter preset alone never sets it.
+**Unreleased.** Send an `Idempotency-Key` when creating a company or branch. Admin company responses and merchant sessions expose the immutable `tenant.isPractice` marker. Preserve existing classifications, catalogs, stock movements and transactions.
 
-- **Practice** requires `isPractice: true` and a `market`, `cafe` or `bakery` preset. Samples create catalog rows and opening movements for tracked stock. Public menu reads and publishing are blocked regardless of plan.
+- **New company** via `POST /admin/tenants` starts empty when `isPractice` is false or omitted, including trials. Omit `preset` or send `"blank"`. Practice requires `isPractice: true` and a `market`, `cafe` or `bakery` preset. Samples create catalog rows and opening movements for tracked stock. Practice blocks public menu reads and publishing regardless of plan.
+- **Additional branches** on `POST /admin/tenants/{tenantId}/stores` default to empty. Only the parent company’s stored practice marker permits a sample preset.
 - **Clean start** requires a marked `practiceSourceId`, `practiceReviewed: true` confirming no real transactions, `preset: "blank"`, a fresh company code, unique owner email and new owner credentials. Send `plan`, `status`, `billingInterval`, `rate`, `planRevision` and, for a trial, `expectedTrialDurationDays`. Review changed terms again. One source can create one separate company. The source stays intact.
 
-Retry a lost reply as the same administrator with the original key and body. After a reload, check the source’s admin-only `realTenantId` on `GET /admin/tenants/{tenantId}` before resubmitting. Creation posts no platform invoice or payment.
+Reject a new sample request for an unmarked company with 422 before writing anything. Refresh an outdated Admin tab and review the setup before submitting a corrected request.
 
-Practice remains visible in company counts, usage, audit, manual invoices and operational follow-ups. Exclude it from active subscription counts, revenue estimates, issued and overdue totals and collections. A filtered practice statement returns `company.isPractice: true`, zero totals and no entries. The POS prefixes downloaded practice report filenames with `practice-only-`. CSV content stays unchanged for compatibility.
+For a lost reply, retry as the same administrator with the original path, key and body. Even if the original request succeeded before this policy, return the same company or branch without seeding again. Match the branch’s `creationKey`, tenant and store ID. Later owner edits remain visible. After a reload, check the source’s admin-only `realTenantId` on `GET /admin/tenants/{tenantId}` before resubmitting a clean start. Creation posts no platform invoice or payment.
+
+Practice remains visible in company counts, usage, audit, manual invoices and operational follow-ups. Exclude it from active subscription counts, revenue estimates, issued and overdue totals and collections. A filtered practice statement returns `company.isPractice: true`, zero totals and no entries.
+
+Practice report and catalog downloads use the `practice-only-` prefix. Catalogs download as `practice-only-catalog.csv` for practice and `catalog.csv` otherwise. CSV content and import fields stay unchanged, including the exact cost pair `costAmount` and `costQuantity`.
 
 ## Retries and interrupted trade
 
