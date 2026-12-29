@@ -109,7 +109,12 @@ for (const food of [false, true]) {
     const badge = missing.locator(".till-quantity");
     await expect(badge).toContainText("1");
     expect(await badge.evaluate(el => el.clientWidth < el.parentElement!.clientWidth / 2)).toBe(true);
-    await lines.filter({ hasText: "PS-310" }).evaluate(el => el.scrollIntoView({ block: "start" }));
+    // Scroll only the ticket. Moving all ancestor scrollers would hide the workstation header.
+    await lines.filter({ hasText: "PS-310" }).evaluate(el => {
+      const list = el.closest(".till-lines")!;
+      list.scrollTop += el.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    });
+    await expect(page.getByTestId("counter-identity")).toBeInViewport({ ratio: 1 });
     await capture(page, kind + "-desktop");
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(page.locator("html")).toHaveClass(/dark/);
