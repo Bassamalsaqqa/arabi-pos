@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import { AmountInput } from "@/components/AmountInput";
 import { QuantityInput } from "@/components/QuantityInput";
 import { DocumentBar } from "@/components/DocumentBar";
@@ -118,29 +119,31 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial }: PurchaseE
                 aria-describedby={review ? "basis-" + item.id : undefined} aria-label={costLabel + " " + stockLabel(name, item)}
                 onValueChange={unitCost => update(row, { unitCost })} /></label>
           </div>
-          <details className="col-span-full min-w-0">
-            <summary className="min-h-11 cursor-pointer py-2 font-medium text-primary">
-              {other.some(key => row[key].text) ? other.filter(key => row[key].text).map(key =>
+          <details className="group col-span-full min-w-0">
+            <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl bg-muted/55 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden [&::marker]:hidden">
+              <Plus aria-hidden className="size-4 shrink-0 group-open:hidden" />
+              <Minus aria-hidden className="hidden size-4 shrink-0 group-open:block" />
+              <span>{other.some(key => row[key].text) ? other.filter(key => row[key].text).map(key =>
                 [t(`purchase.${key}`), row[key].text, metricLabel(item.unit, row[key].small, locale)].filter(Boolean).join(" ")
-              ).join(" · ") : t("purchase.differences")}
+              ).join(" · ") : t("purchase.differences")}</span>
             </summary>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2 text-sm">
+            <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2.5 rounded-xl bg-muted/35 p-3 text-sm">
               {other.map(key => <QuantityInput key={key} unit={item.unit} label={t(`purchase.${key}`)} nameDetail={stockLabel(name, item)}
                 value={row[key]} onValueChange={value => update(row, { [key]: value })} placeholder="0" />)}
             </div>
           </details>
-          {invalid && !(needsCost && review) && <p role="alert" className="col-span-full text-sm text-destructive">{t("purchase.invalid")}</p>}
+          {invalid && !(needsCost && review) && <p role="alert" className="col-span-full rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t("purchase.invalid")}</p>}
         </li>;
       })}</ul>
-      <div className="grid min-w-0 grid-cols-1 items-start gap-3 text-sm font-medium sm:grid-cols-2 xl:grid-cols-4">
-        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-base font-semibold col-span-full">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-3 rounded-2xl bg-card p-3.5 text-sm font-medium sm:grid-cols-2 sm:p-4 xl:grid-cols-4">
+        <label className="col-span-full flex min-h-11 cursor-pointer items-center gap-2.5 text-base font-semibold">
           <input type="checkbox" className="size-5 shrink-0 accent-primary" checked={createBill} onChange={e => setCreateBill(e.target.checked)} />
           {t("purchase.recordBill")}
         </label>
-        <label className="grid min-w-0 gap-1">{t("purchase.invoice")}<Input dir="auto" value={invoice} maxLength={120} required={createBill} onChange={e => setInvoice(e.target.value)} /></label>
-        <label className="grid min-w-0 gap-1">{t("purchase.discount")}<AmountInput value={discount} onValueChange={setDiscount} placeholder="0.00" /></label>
-        {createBill && <label className="grid min-w-0 gap-1">{t("bills.dueDate")}<Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>}
-        <label className="grid min-w-0 gap-1 sm:last:even:col-span-2">{t("common.note")}<Input dir="auto" value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
+        <label className="grid min-w-0 gap-1.5">{t("purchase.invoice")}<Input dir="auto" value={invoice} maxLength={120} required={createBill} onChange={e => setInvoice(e.target.value)} /></label>
+        <label className="grid min-w-0 gap-1.5">{t("purchase.discount")}<AmountInput value={discount} onValueChange={setDiscount} placeholder="0.00" /></label>
+        {createBill && <label className="grid min-w-0 gap-1.5">{t("bills.dueDate")}<Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>}
+        <label className="grid min-w-0 gap-1.5 sm:last:even:col-span-2">{t("common.note")}<Input dir="auto" value={note} maxLength={2000} onChange={e => setNote(e.target.value)} /></label>
       </div>
     </fieldset>
     <DocumentBar label={t(initial && save.retryOnly ? "common.retry" : "purchase.receiving")}

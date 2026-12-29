@@ -85,28 +85,28 @@ export function ReturnPurchase({ order, receipt, onCancel, onSaved, initial }: P
             : <bdi className="num text-end font-semibold">{money(cents / 100)}</bdi>)}
         </li>;
       })}</ul>
-      <label className="grid gap-1 text-sm font-medium">{t("purchase.returnReason")}
+      <label className="grid gap-1.5 rounded-2xl bg-card p-3.5 text-sm font-medium sm:p-4">{t("purchase.returnReason")}
         <Input dir="auto" value={reason} required maxLength={300} onChange={e => setReason(e.target.value)} />
       </label>
-      {!billed && <p className="rounded-lg bg-muted p-3 text-sm">{t("purchase.stockOnly")}</p>}
+      {!billed && <p className="rounded-2xl bg-muted/60 px-3.5 py-3 text-sm">{t("purchase.stockOnly")}</p>}
       {billed && remaining === undefined && <QueryState query={balance} />}
-      {needsReview && <p role="alert">{t("purchase.review")}</p>}
-      {billed && remaining !== undefined && !needsReview && <>
+      {needsReview && <p role="alert" className="rounded-2xl bg-[hsl(var(--destructive-soft))] px-3.5 py-3 text-sm font-medium text-destructive">{t("purchase.review")}</p>}
+      {billed && remaining !== undefined && !needsReview && <div className="space-y-3 rounded-2xl bg-card p-3.5 sm:p-4">
         <dl className="space-y-2 tabular-nums">
           <div className="flex flex-wrap justify-between gap-2">
-            <dt>{t("purchase.creditApplied")}</dt><dd><bdi className="num">{invalid ? "—" : money(applied / 100)}</bdi></dd>
+            <dt>{t("purchase.creditApplied")}</dt><dd className="font-semibold"><bdi className="num">{invalid ? "—" : money(applied / 100)}</bdi></dd>
           </div>
           {!invalid && total > applied && <div className="flex flex-wrap justify-between gap-2">
-            <dt>{t("purchase.excess")}</dt><dd><bdi>{money((total - applied) / 100)}</bdi></dd>
+            <dt>{t("purchase.excess")}</dt><dd className="font-semibold"><bdi>{money((total - applied) / 100)}</bdi></dd>
           </div>}
         </dl>
         <p className="text-sm text-muted-foreground">{t("supplier.applyNote")}</p>
-        {changed && <label className="flex min-h-11 cursor-pointer items-center gap-3">
+        {changed && <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-[hsl(var(--warning-soft))] px-3 py-2 font-medium text-[hsl(var(--warning))]">
           <Checkbox className="size-5 shrink-0" checked={checked} disabled={invalid || !items.length}
             onCheckedChange={value => setReviewed(value === true ? { due, total } : undefined)} />
           {t("purchase.checkedCredit")}
         </label>}
-      </>}
+      </div>}
     </fieldset>
     <DocumentBar label={t(save.retryOnly ? "common.retry" : "purchase.returning")} onConfirm={submit}
       disabled={save.unavailable || save.stale || (!save.retryOnly && (invalid || !items.length || !reason.trim() || blocked))}

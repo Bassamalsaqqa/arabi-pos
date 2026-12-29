@@ -38,33 +38,33 @@ export function TransferDecisionDialog({ transfer, action, onSaved, onCancel }: 
   }, onSaved);
   const ready = action === "send" || (reason.trim() && (!discrepancy || quantity));
   return <Dialog open onOpenChange={open => { if (!open && !save.isPending) onCancel(); }}>
-    <DialogContent className="[overflow-wrap:anywhere]">
+    <DialogContent className="rounded-3xl [overflow-wrap:anywhere]">
       <DialogHeader>
         <DialogTitle>{t(`transfer.${action}`)}</DialogTitle>
         <DialogDescription><bdi>{branch(transfer, locale)}</bdi> · <bdi>{transfer.transferNumber}</bdi></DialogDescription>
       </DialogHeader>
       <fieldset disabled={save.locked} className="min-w-0 space-y-3 text-sm">
         {discrepancy && selected ? <>
-          {choices.length > 1 ? <label className="grid min-w-0 gap-1 font-medium">{t("transfer.product")}
+          {choices.length > 1 ? <label className="grid min-w-0 gap-1.5 font-medium">{t("transfer.product")}
             <NativeSelect value={selected.id} onChange={e => setEntry({ id: e.target.value })}>
               {choices.map(item => <option value={item.id} key={item.id}>{stockLabel(itemName(item, locale), item)}</option>)}
             </NativeSelect>
-          </label> : <bdi className="block font-semibold">{stockLabel(itemName(selected, locale), selected)}</bdi>}
+          </label> : <bdi className="block text-base font-bold">{stockLabel(itemName(selected, locale), selected)}</bdi>}
           <TransferUnitCost unit={selected.unit} cost={selected.unitCostSnapshot} rounded={selected.costRounded} />
-          <label className="grid min-w-0 gap-1 font-medium">{t("transfer.decision")}
+          <label className="grid min-w-0 gap-1.5 font-medium">{t("transfer.decision")}
             <NativeSelect value={decision} onChange={e => setDecision(e.target.value as TransferDecision)}>
               {options.map(key => <option key={key} value={key}>{t(`transfer.${key}`)}</option>)}
             </NativeSelect>
           </label>
-          <p className="text-muted-foreground">{t(decision === "rejected" ? "transfer.rejectedHint" : decision === "returned" ? "transfer.returnHint" : "transfer.lostHint")}</p>
-          <p className="text-muted-foreground">{t(fromRejected ? "transfer.rejected" : "transfer.remaining")} <bdi>{formatQuantity(selected[field], selected.unit, locale)}</bdi></p>
+          <p className="rounded-xl bg-[hsl(var(--warning-soft))] px-3 py-2 text-sm text-[hsl(var(--warning))]">{t(decision === "rejected" ? "transfer.rejectedHint" : decision === "returned" ? "transfer.returnHint" : "transfer.lostHint")}</p>
+          <p className="text-muted-foreground">{t(fromRejected ? "transfer.rejected" : "transfer.remaining")} <bdi className="font-semibold text-foreground">{formatQuantity(selected[field], selected.unit, locale)}</bdi></p>
           <QuantityInput unit={selected.unit} value={draft} onValueChange={draft => setEntry({ id: selected.id, draft })}
             label={t("common.quantity")} aria-label={measuredUnit(selected.unit) ? undefined : t("common.quantity")} aria-invalid={!!draft.text && !quantity} />
-          {draft.text && !quantity && <p role="alert" className="text-destructive">{t("transfer.invalid")}</p>}
-        </> : <p>{t(action === "send" ? "transfer.sendHint" : "transfer.cancelHint")}</p>}
-        {action !== "send" && <label className="grid min-w-0 gap-1 font-medium">{t("products.adjust.reason")}<Input dir="auto" maxLength={300} value={reason}
+          {draft.text && !quantity && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-destructive">{t("transfer.invalid")}</p>}
+        </> : <p className="rounded-xl bg-muted/50 px-3 py-2">{t(action === "send" ? "transfer.sendHint" : "transfer.cancelHint")}</p>}
+        {action !== "send" && <label className="grid min-w-0 gap-1.5 font-medium">{t("products.adjust.reason")}<Input dir="auto" maxLength={300} value={reason}
           required onChange={e => setReason(e.target.value)} /></label>}
-        {save.error && <p role="alert" className="text-destructive">{t(transferError(save.error))}</p>}
+        {save.error && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-destructive">{t(transferError(save.error))}</p>}
       </fieldset>
       <DialogFooter>
         <Button variant="outline" disabled={save.isPending} onClick={onCancel}>{t("common.cancel")}</Button>

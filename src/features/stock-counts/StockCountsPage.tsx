@@ -53,17 +53,26 @@ export default function StockCountsPage() {
     <PageHeader title={t("nav.stockCounts")} divider={false} actions={adjust &&
       <Button size="lg" onClick={() => setAdding(true)}>{!pending && <Plus />}{t(pending ? "count.recover" : "count.new")}</Button>} />
     {(history.isPending || history.isError) && <QueryState query={history} />}
-    {rows?.length === 0 ? <EmptyState title={t(adjust ? "count.empty" : "count.none")} icon={<ClipboardList />} /> :
+    {rows?.length === 0 ? <EmptyState title={t(adjust ? "count.empty" : "count.none")} icon={<ClipboardList className="size-8" />}
+      action={adjust ? <Button size="lg" onClick={() => setAdding(true)}>{!pending && <Plus />}{t(pending ? "count.recover" : "count.new")}</Button> : undefined} /> :
       <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
-        {rows?.map(count => <li key={count.id}>
-          <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-x-3 gap-y-1 rounded-xl p-3 text-start [overflow-wrap:anywhere] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:p-4 [@container(min-width:42rem)]:grid-cols-[minmax(0,1fr)_8rem_12rem_7rem] [@container(min-width:42rem)]:gap-4"
-            onClick={() => select(count.id)}>
-            <bdi className="font-semibold [overflow-wrap:anywhere]">{count.name}</bdi>
-            <span className="justify-self-end [@container(min-width:42rem)]:justify-self-start"><CountStatus status={count.status} /></span>
-            <time className="text-sm text-muted-foreground" dateTime={count.createdAt}>{formatDateTime(count.createdAt, locale, store?.settings?.localization.timezone)}</time>
-            <bdi dir="ltr" className="justify-self-end font-semibold tabular-nums">{count.countedLines} / {count.totalLines}</bdi>
-          </button>
-        </li>)}
+        {rows?.map(count => {
+          const pct = count.totalLines > 0 ? Math.min(100, Math.round((count.countedLines / count.totalLines) * 100)) : 0;
+          return <li key={count.id}>
+            <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-x-3 gap-y-2 p-3.5 text-start [overflow-wrap:anywhere] transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring sm:p-4 [@container(min-width:42rem)]:grid-cols-[minmax(0,1fr)_8rem_12rem_8rem] [@container(min-width:42rem)]:gap-4"
+              onClick={() => select(count.id)}>
+              <bdi className="text-base font-bold [overflow-wrap:anywhere]">{count.name}</bdi>
+              <span className="justify-self-end [@container(min-width:42rem)]:justify-self-start"><CountStatus status={count.status} /></span>
+              <time className="text-sm text-muted-foreground" dateTime={count.createdAt}>{formatDateTime(count.createdAt, locale, store?.settings?.localization.timezone)}</time>
+              <span className="justify-self-end space-y-1 text-end">
+                <bdi dir="ltr" className="block font-bold tabular-nums">{count.countedLines} / {count.totalLines}</bdi>
+                {count.totalLines > 0 && <span aria-hidden className="block h-1.5 w-20 overflow-hidden rounded-full bg-muted">
+                  <span className={`block h-full rounded-full ${pct === 100 ? "bg-[hsl(var(--success))]" : "bg-primary"}`} style={{ width: `${pct}%` }} />
+                </span>}
+              </span>
+            </button>
+          </li>;
+        })}
       </ul>}
     {history.hasNextPage && <Button variant="outline" className="mt-4 w-full" onClick={() => void history.fetchNextPage()} disabled={history.isFetching}>{t("figures.showMore")}</Button>}
     {adding && <NewCountDialog key={register?.id} onSaved={saved} onClose={() => setAdding(false)} />}

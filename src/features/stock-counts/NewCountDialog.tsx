@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "@/app/StoreProvider";
 import { QueryState } from "@/components/QueryState";
+import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -54,33 +55,36 @@ export function NewCountDialog({ onSaved, onClose }: { onSaved: (c: StockCount) 
   const message = attempt === "unavailable" ? "ledger.entryUnavailable" : saved ? "count.unconfirmed"
     : start.error ? countError(start.error) : null;
   return <Dialog open onOpenChange={open => { if (!open && !start.isPending) onClose(); }}>
-    <DialogContent className="max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
+    <DialogContent className="max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-3xl">
       <DialogHeader><DialogTitle>{t(attempt ? "count.recover" : "count.new")}</DialogTitle></DialogHeader>
       <div className="scroll-soft min-h-0 overflow-y-auto p-1">
-        <fieldset disabled={start.isPending || !!attempt} className="grid min-w-0 gap-3 text-sm font-medium sm:grid-cols-2">
-          <label className="grid gap-1">{t("products.type")}
+        <fieldset disabled={start.isPending || !!attempt} className="grid min-w-0 gap-3.5 text-sm font-medium sm:grid-cols-2">
+          <label className="grid gap-1.5">{t("products.type")}
             <NativeSelect value={type} onChange={event => setType(event.target.value as StockCount["type"])}>
               <option value="full">{t("count.full")}</option><option value="cycle">{t("count.cycle")}</option>
             </NativeSelect>
           </label>
-          <label className="grid gap-1">{t("count.title")}<Input dir="auto" placeholder={title} value={name} onChange={e => setName(e.target.value)} maxLength={160} /></label>
-          <label className="col-span-full grid gap-1">{t("common.note")}<Input dir="auto" value={note} onChange={e => setNote(e.target.value)} maxLength={1000} /></label>
-          {type === "cycle" && <div className="col-span-full min-w-0 space-y-2">
-            <div aria-live="polite">{t("products.selected")} · {ids.length}</div>
+          <label className="grid gap-1.5">{t("count.title")}<Input dir="auto" placeholder={title} value={name} onChange={e => setName(e.target.value)} maxLength={160} /></label>
+          <label className="col-span-full grid gap-1.5">{t("common.note")}<Input dir="auto" value={note} onChange={e => setNote(e.target.value)} maxLength={1000} /></label>
+          {type === "cycle" && <div className="col-span-full min-w-0 space-y-2 rounded-2xl bg-muted/40 p-3">
+            <div aria-live="polite" className="flex items-center justify-between gap-2">
+              <span>{t("products.selected")}</span>
+              <StatusPill tone={ids.length ? "primary" : "neutral"}>{ids.length}</StatusPill>
+            </div>
             <Input data-barcode="" aria-label={t("catalog.search")} placeholder={t("catalog.searchHint")} value={search} onChange={e => { setSearch(e.target.value); setLimit(30); }} />
             {query.isError || query.isPending ? <QueryState query={query} /> :
-              !matching.length && <p>{t("catalog.none")}</p>}
-            {matching.slice(0, limit).map(p => <label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 py-1 hover:bg-muted has-[:checked]:bg-primary-soft">
+              !matching.length && <p className="py-2 text-center text-muted-foreground">{t("catalog.none")}</p>}
+            <div className="space-y-1">{matching.slice(0, limit).map(p => <label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2.5 py-1 hover:bg-background/60 has-[:checked]:bg-primary-soft">
               <input type="checkbox" checked={ids.includes(p.id)} className="size-5 shrink-0 accent-primary" onChange={event =>
                 setIds(event.target.checked ? [...ids, p.id] : ids.filter(id => id !== p.id))} />
               <bdi className="min-w-0 flex-1 [overflow-wrap:anywhere]">{catalogName(p, locale)}</bdi><bdi className="max-w-[45%] tabular-nums text-muted-foreground [overflow-wrap:anywhere]">{p.sku || p.barcode}</bdi>
-            </label>)}
+            </label>)}</div>
             {matching.length > limit && <Button variant="ghost" onClick={() => setLimit(limit + 30)}>{t("figures.showMore")}</Button>}
           </div>}
         </fieldset>
       </div>
       <div className="space-y-2">
-        {message && <p role="alert" className="text-sm text-destructive">{t(message)}</p>}
+        {message && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t(message)}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={start.isPending} onClick={onClose}>{t(attempt ? "common.close" : "common.cancel")}</Button>
           <Button disabled={start.isPending || attempt === "unavailable" || (!name.trim() && !title) || (type === "cycle" && !ids.length)}

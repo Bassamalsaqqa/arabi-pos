@@ -32,21 +32,21 @@ export function MatchBill({ order, receipt, onCancel, onSaved }: PurchaseEdit & 
     }), onSaved);
   return <>
     <PageHeader divider={false} title={t("purchase.linkBill")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi></>} />
-    <fieldset disabled={save.locked} className="grid min-w-0 max-w-3xl grid-cols-1 gap-4 text-sm font-medium [overflow-wrap:anywhere] sm:grid-cols-2">
+    <fieldset disabled={save.locked} className="grid min-w-0 max-w-3xl grid-cols-1 gap-4 rounded-2xl bg-card p-4 text-sm font-medium [overflow-wrap:anywhere] sm:grid-cols-2">
       {!invoices.isSuccess ? <QueryState query={invoices} /> : <>
-        {!!matching?.length && <label className="col-span-full grid min-w-0 gap-1">{t("purchase.linkExisting")}
+        {!!matching?.length && <label className="col-span-full grid min-w-0 gap-1.5">{t("purchase.linkExisting")}
           <NativeSelect value={bill?.id || ""} onChange={e => choose(e.target.value)}>
             <option value="">{t("bills.add")}</option>
             {matching.map(b => <option key={b.id} value={b.id}>{b.invoiceNumber} · {money(b.totalAmount)}</option>)}
           </NativeSelect>
         </label>}
-        {bill ? <div className="col-span-full grid gap-3 rounded-2xl bg-card p-4 text-base tabular-nums">
-          <bdi className="font-semibold">{bill.invoiceNumber}</bdi>
-          <div className="flex flex-wrap justify-between gap-2">{t("bills.paid")}<bdi>{money(bill.paidAmount)}</bdi></div>
-          <div className="flex flex-wrap justify-between gap-2">{t("bills.remaining")}<bdi>{money(bill.remainingAmount)}</bdi></div>
+        {bill ? <div className="col-span-full grid gap-2.5 rounded-xl bg-muted/45 p-3.5 text-base tabular-nums">
+          <bdi className="font-bold">{bill.invoiceNumber}</bdi>
+          <div className="flex flex-wrap justify-between gap-2">{t("bills.paid")}<bdi className="font-semibold">{money(bill.paidAmount)}</bdi></div>
+          <div className="flex flex-wrap justify-between gap-2">{t("bills.remaining")}<bdi className="font-bold">{money(bill.remainingAmount)}</bdi></div>
         </div> : <>
-          <label className="grid min-w-0 gap-1">{t("purchase.invoice")}<Input dir="auto" maxLength={120} required value={reference} readOnly={!!receipt.supplierInvoiceNumber} onChange={e => setReference(e.target.value)} /></label>
-          <label className="grid min-w-0 gap-1">{t("bills.dueDate")}<Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>
+          <label className="grid min-w-0 gap-1.5">{t("purchase.invoice")}<Input dir="auto" maxLength={120} required value={reference} readOnly={!!receipt.supplierInvoiceNumber} onChange={e => setReference(e.target.value)} /></label>
+          <label className="grid min-w-0 gap-1.5">{t("bills.dueDate")}<Input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>
         </>}
       </>}
     </fieldset>

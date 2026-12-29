@@ -19,13 +19,13 @@ export default function LabelsDialog({ products, onClose }: { products: Product[
   const printable = products.filter(product => modules(product.barcode || "") <= 590);
   const skipped = products.length - printable.length;
   return <Dialog open onOpenChange={next => { if (!next) onClose(); }}>
-    <DialogContent className="max-w-3xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
+    <DialogContent className="max-w-3xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-3xl">
       <DialogHeader><DialogTitle>{t("products.labels")} · {printable.length}</DialogTitle></DialogHeader>
       <div className="min-h-0 overflow-y-auto scroll-soft">
-        {skipped > 0 && <p className="mb-3 text-sm text-muted-foreground">{t("catalog.labelsSkipped")} · {skipped}</p>}
+        {skipped > 0 && <p className="mb-3 rounded-xl bg-[hsl(var(--warning-soft))] px-3 py-2 text-sm font-medium text-[hsl(var(--warning))]">{t("catalog.labelsSkipped")} · {skipped}</p>}
         <div id="catalog-label-sheet" className="grid gap-3 sm:grid-cols-2">
           {printable.map(product => <div key={product.id}
-            className={"min-w-0 break-inside-avoid border bg-white p-3 text-center text-black " + (modules(product.barcode!) > 280 ? "col-span-full" : "")}>
+            className={"min-w-0 break-inside-avoid rounded-xl border border-dashed border-border bg-white p-3 text-center text-black " + (modules(product.barcode!) > 280 ? "col-span-full" : "")}>
             <div className="flex flex-wrap justify-between gap-2 font-semibold [overflow-wrap:anywhere]">
               <bdi>{catalogName(product, locale)}</bdi>
               <span><bdi>{money(product.price)}</bdi>{product.unit && product.unit !== "piece" && <> / {t(`products.unit.${product.unit}`)}</>}</span>
