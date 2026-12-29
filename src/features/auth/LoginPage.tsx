@@ -54,7 +54,8 @@ export default function LoginPage() {
     try {
       if (status === "offline") await retry();
       const session = await login(companyCode.trim(), username.trim(), password, remember);
-      const from = setup && session.tenant.companyCode === setup && session.user.role === "owner" ? "/products?new=1" : previous;
+      const setupOwner = setup && session.tenant.companyCode === setup && session.user.role === "owner";
+      const from = setupOwner ? (session.tenant.isPractice === true ? "/pos" : "/products?new=1") : previous;
       if (session.selectedStore) navigate(from, { replace: true });
       else navigate("/select-store", { replace: true, state: { destination: from } });
     } catch (cause) {

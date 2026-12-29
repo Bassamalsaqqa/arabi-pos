@@ -1,5 +1,6 @@
 import { forwardRef, type ReactNode } from "react";
 import { ReceiptDateTime } from "@/components/ReceiptDateTime";
+import { PracticeStamp } from "@/components/PracticeStamp";
 import { useI18n, formatMoney } from "@/i18n/I18nProvider";
 import { useStore } from "@/app/StoreProvider";
 import { cn } from "@/lib/utils";
@@ -46,6 +47,7 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(function Receipt
       className="receipt mx-auto max-w-full bg-white p-3 text-[13px] leading-snug text-black [overflow-wrap:anywhere]"
     >
       <div className="text-center space-y-0.5">
+        <PracticeStamp />
         {receiptSettings?.includeLogo && seller?.logoUrl && (
           <img src={seller.logoUrl} alt="" className="mx-auto mb-1 h-12 max-w-32 object-contain" />
         )}

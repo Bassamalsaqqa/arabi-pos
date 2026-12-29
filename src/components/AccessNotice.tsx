@@ -6,11 +6,13 @@ import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { Button } from "./ui/button";
 
 export function AccessNotice() {
-  const { access, restricted, refreshSession, user } = useAuth();
+  const { access, restricted, refreshSession, tenant, user } = useAuth();
   const { locale, t } = useI18n();
   const { store } = useStore();
   const [loading, setLoading] = useState(false);
-  if (!access || access.mode === "full" || (access.mode === "review" && user?.role !== "owner")) return null;
+  const practice = tenant?.isPractice === true && <strong data-testid="practice-badge"
+    className="shrink-0 bg-amber-100 px-2 text-center text-sm font-bold text-amber-950">{t("access.practice")}</strong>;
+  if (!access || access.mode === "full" || (access.mode === "review" && user?.role !== "owner")) return practice;
 
   const grace = access.mode === "grace";
   const review = access.mode === "review";
@@ -22,7 +24,7 @@ export function AccessNotice() {
     <div role="status" data-testid="access-notice"
       className="flex min-h-11 shrink-0 items-center justify-center gap-2 border-b bg-amber-50 px-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-50">
       <Icon aria-hidden className="size-4 shrink-0" />
-      <span className="py-1 font-medium">{t(label)}
+      <span className="py-1 font-medium">{practice} {t(label)}
         {!restricted && !review && date && store && <> · <time dateTime={date}><bdi>{formatDateTime(date, locale, store.settings?.localization.timezone)}</bdi></time></>}
       </span>
       <Button size="icon" variant="ghost" disabled={loading} title={t("access.check")} aria-label={t("access.check")}

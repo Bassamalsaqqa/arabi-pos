@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ReceiptDateTime } from "@/components/ReceiptDateTime";
+import { PracticeStamp } from "@/components/PracticeStamp";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
 import { useReceiptPrint } from "@/hooks/useReceiptPrint";
 import { api } from "@/services/api";
@@ -33,6 +34,7 @@ export function CustomerPaymentReceiptDialog({ receipt, onClose }: {
       <div ref={printer.ref} data-print-notice={t("receipt.printFromApp")} data-receipt={store?.settings?.receipt.paperWidth ?? "80mm"}
         className="mx-auto max-w-full bg-white p-3 text-sm text-black [overflow-wrap:anywhere]">
         <div className="space-y-0.5 text-center">
+          <PracticeStamp />
           <div className="text-base font-bold"><bdi>{branch}</bdi></div>
           <div className="hidden font-bold print:block">{title}</div>
           {movement.source === "collection_correction" && <div className="font-bold">{t("collection.noFunds")}</div>}
