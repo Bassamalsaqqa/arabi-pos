@@ -90,11 +90,3 @@ export function Pair({ label, children }: { label: string; children: ReactNode }
     <dd className="min-w-0 font-medium"><bdi>{children || (children === 0 ? 0 : "—")}</bdi></dd>
   </div>;
 }
-
-export function DisclosureLabel() {
-  const { t, locale } = usePlatform();
-  return <span aria-hidden className="rounded-xl bg-primary-soft px-3 py-2 font-semibold text-primary">
-    <span className="group-open:hidden">{locale === "ar" ? "عرض" : "Show"}</span>
-    <span className="hidden group-open:inline">{t("common.close")}</span>
-  </span>;
-}

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertCircle, BadgeCheck, Store, Wallet, Plus, RefreshCw, X } from "lucide-react";
+import { AlertCircle, BadgeCheck, Store, Building2, Plus, RefreshCw, X } from "lucide-react";
 import { AccountSummary } from "@/components/AccountSummary";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -43,11 +43,11 @@ export default function AdminOverviewPage() {
 }
 
 function Highlights({ data, practice }: { data: PlatformOverview; practice?: number }) {
-  const { text, locale, amount } = usePlatform();
+  const { text, locale } = usePlatform();
   const metrics = [
     [locale === "ar" ? "متاجر التدريب" : "Practice shops", practice, Store, ""],
     [locale === "ar" ? "اشتراكات نشطة" : "Active subscriptions", data.activeSubscriptions, BadgeCheck, "platform-good"],
-    [text("collected"), data.incomplete ? text("incomplete") : amount(data.collected, data.currency), Wallet, data.incomplete ? "platform-warning" : "platform-info"],
+    [text("shops"), data.companies, Building2, "platform-info"],
   ] as const;
   return <dl className="platform-metrics">
     {metrics.map(([label, value, Icon, tone]) => <div key={label}>

@@ -1,4 +1,4 @@
-import { DisclosureLabel } from "./Fields";
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import type { PlatformKey } from "@/i18n/platform";
 import type { PlatformAuditLog } from "@/types";
 import { usePlatform } from "../usePlatform";
@@ -49,7 +49,7 @@ export function ActivityChanges({ row }: { row: PlatformAuditLog }) {
     return code;
   };
   return <details className="group text-sm">
-    <summary className="min-h-11 w-fit cursor-pointer py-2.5 font-medium text-primary">{text("details")}<DisclosureLabel /></summary>
+    <summary className="min-h-11 w-fit cursor-pointer py-2.5 font-medium text-primary">{text("details")}<DisclosureIndicator /></summary>
     {!!changed.length && <table className="w-full table-fixed text-start text-sm">
       <thead>
         <tr className="bg-muted/60 text-muted-foreground">

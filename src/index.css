@@ -186,7 +186,7 @@
 
   /* Keep field geometry and state cues consistent across native and Radix controls. */
   .form-control {
-    @apply w-full min-w-0 rounded-md border border-transparent bg-muted px-3 py-2 text-base text-card-foreground
+    @apply w-full min-w-0 rounded-md border border-muted-foreground/50 bg-muted px-3 py-2 text-base text-card-foreground
            placeholder:text-muted-foreground transition-colors hover:border-muted-foreground
            disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70;
   }

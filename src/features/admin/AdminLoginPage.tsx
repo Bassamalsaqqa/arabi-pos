@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { LangSwitch } from "@/components/LangSwitch";
 import { SunMoonSwitch } from "@/components/SunMoonSwitch";
@@ -51,9 +51,6 @@ export default function AdminLoginPage() {
         <div className="space-y-2 text-center">
           <img src={`/brand/${brand}-standard.svg`} alt={t("app.name")} className="mx-auto mb-5 h-16 max-w-full object-contain dark:hidden" />
           <img src={`/brand/${brand}-reverse.svg`} alt={t("app.name")} className="mx-auto mb-5 hidden h-16 max-w-full object-contain dark:block" />
-          <div className="flex items-center justify-center gap-2 text-sm font-semibold text-primary">
-            <ShieldCheck aria-hidden className="size-5" /> {text("console")}
-          </div>
           <h1 className="text-2xl font-bold leading-snug">{text("signIn")}</h1>
           <p className="text-sm text-muted-foreground">{t("admin.login.subtitle")}</p>
         </div>

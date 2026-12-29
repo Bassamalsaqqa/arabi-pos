@@ -1,6 +1,6 @@
 import { AmountInput } from "@/components/AmountInput";
 import { useEffect, useId, useState } from "react";
-import { Minus, Plus } from "lucide-react";
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -76,10 +76,7 @@ export function CustomerFormDialog({ open, customer, pending, canManageTerms, on
                 {invalidDays && <span className="block">{t("debts.paymentTerms")} · {daysMessage}</span>}
               </span>}
             </span>
-            <span aria-hidden className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground shadow-xs">
-              <Plus className="size-4 group-open:hidden" />
-              <Minus className="hidden size-4 group-open:block" />
-            </span>
+            <DisclosureIndicator />
           </summary>
           <div className="grid gap-4 border-t py-3 sm:grid-cols-2">
           <Field label={t("debts.email")}><Input className="min-h-11 rounded-xl bg-card" type="email" value={form.email} onChange={(event) => update("email", event.target.value)} /></Field>

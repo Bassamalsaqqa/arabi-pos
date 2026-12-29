@@ -10,7 +10,7 @@ export function Trading({ tenant, sub }: { tenant: Tenant; sub?: Subscription })
   const grace = access?.mode === "grace";
   const end = grace ? access.graceEndsAt : access?.endsAt;
   return <>
-    <span className={stopped ? "font-semibold text-destructive" : "font-medium"}>
+    <span className={stopped ? "platform-state platform-stop" : access?.mode === "full" ? "platform-state platform-good" : "platform-state"}>
       {text(stopped ? "restricted" : access ? "trading" : "checkTrading")}
       {reason && <> · <span>{text(reason)}</span></>}
     </span>

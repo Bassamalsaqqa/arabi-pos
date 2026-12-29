@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Minus, Plus } from "lucide-react";
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import { AmountInput } from "@/components/AmountInput";
 import { QuantityInput } from "@/components/QuantityInput";
 import { DocumentBar } from "@/components/DocumentBar";
@@ -121,8 +121,7 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial }: PurchaseE
           </div>
           <details className="group col-span-full min-w-0">
             <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl bg-muted/55 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden [&::marker]:hidden">
-              <Plus aria-hidden className="size-4 shrink-0 group-open:hidden" />
-              <Minus aria-hidden className="hidden size-4 shrink-0 group-open:block" />
+              <DisclosureIndicator />
               <span>{other.some(key => row[key].text) ? other.filter(key => row[key].text).map(key =>
                 [t(`purchase.${key}`), row[key].text, metricLabel(item.unit, row[key].small, locale)].filter(Boolean).join(" ")
               ).join(" · ") : t("purchase.differences")}</span>

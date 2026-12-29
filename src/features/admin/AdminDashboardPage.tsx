@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { Plus, Search, Store } from "lucide-react";
+import { Plus, Store } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
@@ -72,11 +72,8 @@ function CompanyList() {
     <div className="platform-filters">
       <div className="grid min-w-0 content-start gap-1.5">
         <Label htmlFor="companySearch">{text("searchShop")}</Label>
-        <div className="relative">
-          <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 hidden size-4 text-muted-foreground sm:block" />
-          <Input id="companySearch" type="search" aria-label={text("searchShop")} placeholder={text("searchShopHint")} autoComplete="off"
-            className="h-12 placeholder:text-sm sm:ps-9" value={search} onChange={e => { setLimit(40); setSearch(e.target.value); }} />
-        </div>
+        <Input id="companySearch" type="search" placeholder={text("searchShopHint")} autoComplete="off"
+          className="h-12 placeholder:text-sm" value={search} onChange={e => { setLimit(40); setSearch(e.target.value); }} />
       </div>
       <PlatformChoice label={text("plan")} value={plan} onChange={e => { setLimit(40); setPlan(e.target.value); }}>
         <option value="">{text("allPlans")}</option>
@@ -97,7 +94,7 @@ function CompanyList() {
         {rows.slice(0, limit).map(c => <li className="first:border-t" key={c.id}>
           <Link to={"?tenant=" + c.id + (c.status === "suspended" ? "&tab=access" : "")} className="grid grid-cols-1 items-center gap-x-2 gap-y-1 p-4 sm:px-6 hover:bg-muted/60 sm:gap-x-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)]">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2"><Store className="platform-icon hidden sm:block" aria-hidden /><bdi className="font-semibold">{name(c)}</bdi>{c.isPractice && <PracticeBadge />}</div>
+              <div className="flex flex-wrap items-center gap-2"><Store className="platform-icon hidden sm:block" aria-hidden /><bdi className="font-semibold text-primary underline-offset-4 hover:underline">{name(c)}</bdi>{c.isPractice && <PracticeBadge />}</div>
               <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-muted-foreground">
                 <bdi dir="ltr">{c.companyCode}</bdi>
                 <bdi>{c.ownerName}</bdi>

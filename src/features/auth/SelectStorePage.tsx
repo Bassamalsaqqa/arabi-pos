@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Store, LogOut } from "lucide-react";
+import { Check, LogOut } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
@@ -61,7 +61,7 @@ export default function SelectStorePage() {
           {pending === branch.id ? <span role="status">{t("common.loading")}</span>
             : active ? <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">
               <Check aria-hidden className="size-5" />{t("login.current")}
-            </span> : <Store aria-hidden className="size-5 shrink-0 text-primary" />}
+            </span> : <span className="text-sm font-semibold text-primary">{locale === "ar" ? "اختيار" : "Select"}</span>}
         </button>;
       })}
     </div>}

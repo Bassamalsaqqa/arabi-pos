@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Minus, Plus } from "lucide-react";
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { AmountInput } from "@/components/AmountInput";
@@ -71,10 +72,7 @@ export function BillDialog({ suppliers, selected, onClose }: {
           <details className="group col-span-full rounded-xl bg-muted/40 px-3.5 py-1" open={saved ? true : undefined}>
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
               <span>{t("common.note")} ({t("common.optional")})</span>
-              <span aria-hidden className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground shadow-xs">
-                <Plus className="size-4 group-open:hidden" />
-                <Minus className="hidden size-4 group-open:block" />
-              </span>
+              <DisclosureIndicator />
             </summary>
             <div className="border-t py-3">
               <Input className="min-h-11 rounded-xl bg-card" dir="auto" aria-label={t("common.note")} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />

@@ -1,3 +1,4 @@
+import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import { useContext, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -18,7 +19,7 @@ import { failedField, usePlatform } from "../usePlatform";
 import { BranchFields } from "./BranchFields";
 import { Handoff } from "./CompanyHandoff";
 import { PracticeAction, PracticeBadge, RetirementChecklist } from "./Practice";
-import { Back, Choice, DisclosureLabel, Field, Pair, Password, SaveError } from "./Fields";
+import { Back, Choice, Field, Pair, Password, SaveError } from "./Fields";
 
 export function Setup({ sourceId }: { sourceId?: string }) {
   const { text } = usePlatform();
@@ -200,7 +201,7 @@ function SetupForm({ source, draft, plans, policy, done, reloadPolicy, reload, u
               <span>{t("login.username")} <bdi>{form.ownerUsername}</bdi></span>
             </span>
           </span>
-          <DisclosureLabel />
+          <DisclosureIndicator />
         </summary>
         <div className="grid gap-4 pb-4 sm:grid-cols-2">
           <Field id="companyCode" label={t("login.companyCode")} hint={companyCode && source?.companyCode === companyCode ? text("codeUsed") : text("codeHint")} required maxLength={80}
@@ -212,7 +213,7 @@ function SetupForm({ source, draft, plans, policy, done, reloadPolicy, reload, u
       </details>
       <details ref={options} data-testid="setup-options" className="group px-4 sm:px-6">
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold">
-          {text("setupOptions")}<DisclosureLabel />
+          {text("setupOptions")}<DisclosureIndicator />
         </summary>
         <div className="grid gap-4 pb-4 sm:pb-6 sm:grid-cols-2">
           <Choice id="startAs" label={text("startAs")} required value={trial === undefined ? "" : trial ? "trial" : "active"} onChange={e => setTrial(e.target.value === "trial")}>

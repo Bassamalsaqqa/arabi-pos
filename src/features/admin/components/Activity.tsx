@@ -87,7 +87,7 @@ export function Activity({ companies, tenant }: { companies: Tenant[]; tenant?: 
       </PlatformChoice>
       <div className="grid min-w-0 gap-1.5 sm:col-span-2 xl:col-auto">
         <Label htmlFor="activityActor">{locale === "ar" ? "المنفّذ في السجلات المحمّلة" : "Operator in loaded records"}</Label>
-        <Input id="activityActor" className="h-12" type="search" dir="auto" value={actor} onChange={e => setActor(e.target.value)} />
+        <Input id="activityActor" placeholder={locale === "ar" ? "اسم المنفّذ" : "Operator name"} className="h-12" type="search" dir="auto" value={actor} onChange={e => setActor(e.target.value)} />
       </div>
     </div>
     {(!entries || history.isError) && <QueryState query={history.isFetchNextPageError

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Minus, Plus } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
@@ -24,6 +25,7 @@ function loginError(error: unknown): TranslationKey {
 }
 
 export default function LoginPage() {
+  const [help, setHelp] = useState(false);
   const { login, loading } = useAuth();
   const { t } = useI18n();
   const { status, retry } = useNetworkStatus();
@@ -96,11 +98,12 @@ export default function LoginPage() {
       </Button>
     </form>
     <div className="mt-2 flex flex-wrap items-start justify-between gap-x-2 text-sm sm:mt-4">
-      <details className="open:w-full">
-        <summary className="min-h-11 cursor-pointer py-3 font-medium text-primary">{t("login.needHelp")}</summary>
-        <p className="mb-2 leading-relaxed text-muted-foreground">{t("login.help")}</p>
-      </details>
+      <button type="button" className="inline-flex min-h-11 items-center gap-2 text-start font-medium text-primary hover:underline"
+        aria-expanded={help} aria-controls="login-help" onClick={() => setHelp(!help)}>
+        {t("login.needHelp")}{help ? <Minus aria-hidden size={18} /> : <Plus aria-hidden size={18} />}
+      </button>
       <Link to="/admin/login" className="min-h-11 py-3 text-muted-foreground hover:underline">{t("login.adminLink")}</Link>
+      <p id="login-help" hidden={!help} className="basis-full leading-relaxed text-muted-foreground">{t("login.help")}</p>
     </div>
   </AccessLayout>;
 }

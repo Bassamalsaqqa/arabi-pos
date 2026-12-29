@@ -1,6 +1,6 @@
 import { useContext, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ShieldCheck, LogOut, LayoutDashboard, Building2, Layers, CalendarDays, FileText, ScrollText, LayoutGrid, Settings } from "lucide-react";
+import { ShieldCheck, LogOut, LayoutDashboard, Building2, Layers, CalendarDays, FileText, ScrollText, Menu, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { LangSwitch } from "@/components/LangSwitch";
 import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
@@ -35,7 +35,7 @@ function Navigation({ onSelect }: { onSelect?: () => void }) {
 
 const shortcuts = links.slice(0, 3);
 
-function MobileNavigation() {
+function MobileNavigation({ operator }: { operator?: string }) {
   const { t, text } = usePlatform();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
@@ -46,11 +46,14 @@ function MobileNavigation() {
     </NavLink>)}
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger aria-current={section ? "true" : undefined}>
-        <LayoutGrid aria-hidden className="size-5" />
+        <Menu aria-hidden className="size-5" />
         <span>{t("nav.more")}{section && <span className="sr-only"> · {t(section[1])}</span>}</span>
       </SheetTrigger>
       <SheetContent side="bottom" aria-describedby={undefined} className="platform-sheet">
-        <SheetHeader className="pe-9"><SheetTitle>{text("console")}</SheetTitle></SheetHeader>
+        <SheetHeader>
+          <SheetTitle>{text("console")}</SheetTitle>
+          {operator && <bdi className="text-sm text-muted-foreground [overflow-wrap:anywhere] sm:hidden">{operator}</bdi>}
+        </SheetHeader>
         <Navigation onSelect={() => setOpen(false)} />
       </SheetContent>
     </Sheet>
@@ -77,15 +80,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
     <div className="min-w-0">
       <NetworkStatusBanner />
       <header className="border-b bg-card">
-        <div className="mx-auto flex min-h-[72px] max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 sm:px-6 lg:px-8">
+        <div className="mx-auto flex min-h-[72px] max-w-[1500px] flex-wrap items-center gap-x-1 gap-y-1 px-2 py-2 sm:gap-x-3 sm:px-6 lg:px-8">
           <Link to="/admin" className="me-auto inline-flex min-h-11 items-center gap-2 font-bold">
             <ShieldCheck aria-hidden className="platform-icon hidden sm:block" />
             <img className="sm:hidden" src="/brand/mark.svg" width="36" height="36" alt="" />
-            {text("console")}
+            <span className="max-sm:text-sm">{text("console")}</span>
           </Link>
           <div className="ms-auto flex flex-wrap items-center gap-0.5 sm:gap-2">
             <LangSwitch className="max-sm:[&_svg]:hidden" /><SunMoonSwitch />
-            {operator && <bdi className="min-w-0 border-s ps-2 text-sm font-semibold [overflow-wrap:anywhere] sm:ps-4">{operator}</bdi>}
+            {operator && <bdi className="hidden min-w-0 border-s ps-4 text-sm font-semibold [overflow-wrap:anywhere] sm:block">{operator}</bdi>}
             <Button variant="ghost" size="sm" aria-label={t("nav.logout")} data-testid="platform-logout" onClick={logout}
               disabled={busy} className="min-w-11 px-2 sm:px-3"><LogOut className="rtl:rotate-180" /><span className="hidden sm:inline">{t("nav.logout")}</span></Button>
           </div>
@@ -93,6 +96,6 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </header>
       <main className="mx-auto min-w-0 max-w-[1500px] p-4 sm:p-6 lg:p-8">{children}</main>
     </div>
-    <MobileNavigation />
+    <MobileNavigation operator={operator} />
   </div>;
 }

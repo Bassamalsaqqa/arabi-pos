@@ -17,7 +17,7 @@ function PlanCompanies({ plan, count }: { plan: PlanDefinition; count?: number }
   const { text, name } = usePlatform();
   if (!count) return <dl><Pair label={text("affected")}>{count}</Pair></dl>;
   return <Link to={"/admin/subscriptions?plan=" + encodeURIComponent(plan.id)}
-    className="flex min-h-11 items-center justify-between gap-2 text-sm font-medium text-primary hover:underline">
+    className="flex min-h-11 items-center justify-between gap-2 text-sm font-medium text-primary underline underline-offset-4">
     <span>{text("affected")}<span className="sr-only"> · <bdi>{name(plan)}</bdi></span></span>
     <span className="platform-state">
       {count}
