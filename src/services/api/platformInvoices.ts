@@ -57,6 +57,7 @@ function priorPayment(invoice: InvoiceDetails): InvoiceDetails["priorPayment"] {
 
 function details(invoice: InvoiceDetails) {
   const copy = cloneApiState(invoice);
+  copy.isPractice = tenants.find(tenant => tenant.id === invoice.tenantId)?.isPractice ?? false;
   copy.asOf = storeDay();
   copy.priorPayment = priorPayment(invoice);
   if (outstanding(copy)) copy.status = copy.dueDate && copy.dueDate < copy.asOf ? "overdue" : "issued";
