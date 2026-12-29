@@ -49,6 +49,10 @@
   container: catalog / inline-size;
 }
 .till-search { grid-area: search; min-width: 0; }
+.till-search-field label { height: max(48px, 1.5rem); padding-inline: 48px; }
+.till-search-field > :is(svg, button) { inset-block: 0; margin-block: auto; }
+.till-search-field > button { width: 44px; height: 44px; }
+.till-search-field > button svg { width: 24px; height: 24px; }
 .till-search :is(label, input) { background: hsl(var(--arabi-paper)); border: none; }
 .till-categories { grid-area: categories; min-width: 0; display: flex; gap: 8px; }
 .till-category-strip { scrollbar-width: thin; padding: 1px; }
@@ -140,7 +144,7 @@
 .till-payment {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: clamp(6px, 1cqh, 10px);
   padding: 12px 16px 16px;
   border-top: 1px solid hsl(var(--arabi-rule));
   min-width: 0;
@@ -162,6 +166,16 @@
   overflow-wrap: anywhere;
   font-weight: 600;
 }
+.till-amounts > small {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 .5em;
+  font-size: .875rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
 .till-amounts > div + div { padding-inline: 8px; border-radius: 12px; }
 .till-change { background: hsl(var(--arabi-mint)); color: hsl(var(--arabi-green)); }
 .till-short { background: hsl(var(--arabi-honey)); color: hsl(var(--arabi-warn)); }
@@ -171,7 +185,7 @@
   font-weight: 700;
   line-height: 1.25;
 }
-.till-amounts .till-change > bdi { font-size: min(2.125rem, 8cqi); }
+.till-amounts > div + div > bdi { font-size: min(2.125rem, 8cqi); }
 .till-cash {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 44px;
@@ -211,6 +225,8 @@
 }
 .till-actions .pos-action-primary:disabled { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); opacity: 1; }
 .till-actions button:enabled:hover, .cash-chip:enabled:hover { box-shadow: inset 0 0 0 2px hsl(var(--ring)); }
+.till-notes .cash-chip { font-size: min(1rem, 6cqi); overflow-wrap: normal; }
+.cash-chip bdi { white-space: nowrap; }
 .cash-chip:first-child { background: hsl(var(--arabi-tint)); color: hsl(var(--arabi-purple)); }
 .cash-chip[aria-pressed=true], .till-switch button[aria-pressed=true] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
 .till-switch, .till-switch .till-pay { display: none; }
@@ -264,18 +280,16 @@
   .till-search > div:first-child { grid-column: 1 / -1; width: 100cqi; justify-self: end; }
   .till-filters { display: contents; }
   .till-filters button { background: hsl(var(--arabi-paper)); min-width: 44px; width: 100%; min-height: 44px; height: auto; }
-  .till-filters button:has(span) { padding-inline: 2px; }
+  .till-filters button svg { max-width: 24px; max-height: 24px; }
+  .till-filters button:has(span) { padding: 0 2px; line-height: 1.25; }
   .till-filters > button[aria-pressed=true] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
   .till-filters button span { display: inline; font-size: clamp(14px, .875rem, 4.8cqi); }
   .till-filters button:has(span) svg, .till-category-strip button svg { display: none; }
   .till-categories > button { width: 48px; height: 48px; }
-  .till-category-strip button { padding-inline: 6px; gap: 4px; font-size: min(1rem, 5.5cqi); }
-  .till-category-label { max-width: min(37cqi, 106px); white-space: normal; overflow-wrap: anywhere; }
+  .till-category-strip button { min-height: 48px; padding-inline: 6px; gap: 8px; font-size: min(1rem, 5.5cqi); }
+  .till-category-label { max-width: 50cqi; white-space: normal; overflow-wrap: break-word; }
+  .till-category-strip .num { flex: none; font-size: .875em; }
   .till-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .till-search label { padding-inline: 50px; height: 48px; }
-  .till-search button.absolute { inset-block-start: 2px; }
-  .till-search button.absolute:last-child { inset-inline-end: 2px; }
-  .till-search button.absolute { width: 44px; height: 44px; }
 }
 @container till (height < 540px) {
   .pos-canvas[data-single=true] .till-switch { padding: 2px 4px; gap: 4px; }

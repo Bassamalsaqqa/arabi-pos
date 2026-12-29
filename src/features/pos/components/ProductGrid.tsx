@@ -291,8 +291,8 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
   return (
     <section className="till-products">
       <div className="till-search flex items-center gap-2">
-        <div className="relative min-w-0 flex-1">
-          <label className="form-control block h-12 cursor-text rounded-xl px-12 py-0 focus-within:outline focus-within:outline-2 focus-within:outline-ring focus-within:-outline-offset-1">
+        <div className="till-search-field relative min-w-0 flex-1">
+          <label className="form-control block cursor-text rounded-xl py-0 focus-within:outline focus-within:outline-2 focus-within:outline-ring focus-within:-outline-offset-1">
             <Input dir="auto" data-barcode="" ref={searchInputRef} value={search} onChange={e => setSearch(e.target.value)}
               onKeyDown={event => {
                 if (event.key !== "Enter" || event.repeat || event.nativeEvent.isComposing || !onScanCode) return;
@@ -301,13 +301,13 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
                 if (code) onScanCode(code);
               }}
               autoComplete="off" spellCheck={false} placeholder={t("pos.searchHint")} aria-label={t("pos.searchPlaceholder")}
-              aria-keyshortcuts="F2" className="h-full border-0 px-0 text-base focus-visible:outline-none" />
+              aria-keyshortcuts="F2" className="h-full border-0 p-0 text-base focus-visible:outline-none" />
           </label>
-          {search ? <Button type="button" variant="ghost" size="icon" className="absolute start-0.5 top-0.5 size-11"
+          {search ? <Button type="button" variant="ghost" size="icon" className="absolute start-[2px]"
             aria-label={locale === "ar" ? "مسح البحث" : "Clear search"}
             onClick={() => { setSearch(""); searchInputRef?.current?.focus(); }}><X /></Button>
-            : <Search className="pointer-events-none absolute start-3.5 top-3.5 size-5 text-muted-foreground" />}
-          <Button type="button" variant="ghost" size="icon" className="absolute end-0.5 top-0.5 size-11"
+            : <Search className="pointer-events-none absolute start-[13px] size-[22px] text-muted-foreground" />}
+          <Button type="button" variant="ghost" size="icon" className="absolute end-[2px]"
             onClick={() => setScanOpen(true)} aria-label={t("pos.scan.open")}><Barcode /></Button>
         </div>
         {filters}

@@ -158,6 +158,7 @@ export function CartPanel({ compactPayment, storeReady, cart, productsById, cash
   const setCash = (value: string | number) => {
     if (takeCash && cashReturn.canEnter) cart.setCashReceived(value);
   };
+  const awaitingCash = hasCash && !cart.cashText && !cart.paidCash && !cart.payments.length;
   const validCash = readMoney(cart.cashText) != null;
   const discount = (cents(cart.subtotal) - cents(cart.total)) / 100;
   const clearLabel = t(claimEnded ? "pos.claim.clear" : cart.heldLabel ? "pos.returnHeld" : "pos.clearCart");
@@ -270,14 +271,24 @@ export function CartPanel({ compactPayment, storeReady, cart, productsById, cash
               <bdi className="num">{validCash ? money(cart.cashReceived) : "—"}</bdi>
             </div>
           ) : <>
+            {discount > 0 && <small className="text-muted-foreground">
+              <span>{t("common.discount")}</span>
+              <bdi dir="ltr" className="num">{money(discount)}</bdi>
+            </small>}
             <div>
-              <span>{t("pos.saleDue")}{discount > 0 && <small className="ms-1 text-muted-foreground">{t("common.discount")} <bdi>{money(discount)}</bdi></small>}</span>
+              <span>{t("pos.saleDue")}</span>
               <bdi className="num">{remainingDue}</bdi>
             </div>
             {previousAmount ? <div>
               <span>{locale === "ar" ? "المبلغ السابق" : "Previous entry"}</span>
               <bdi className="num">{previousAmount}</bdi>
-            </div> : (outstanding > 0 || cart.paidCash) && <div className={validCash && !outstanding ? "till-change" : cart.cashText ? "till-short" : "text-muted-foreground"}>
+            </div> : awaitingCash && outstanding > 0 ? (
+              // Reserve the result slot without announcing the same amount twice or moving the cash field.
+              <div className="invisible" aria-hidden="true">
+                <span>{t("pos.changeBack")}</span>
+                <bdi>&nbsp;</bdi>
+              </div>
+            ) : (outstanding > 0 || cart.paidCash) && <div className={validCash && !outstanding ? "till-change" : cart.cashText ? "till-short" : "text-muted-foreground"}>
               <span>{t(outstanding > 0 ? "pos.stillDue" : "pos.changeBack")}</span>
               <bdi className="num" data-testid="change-due">{cart.cashText && !validCash ? "—" : money(outstanding || cart.changeDue)}</bdi>
             </div>}

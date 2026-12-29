@@ -40,8 +40,9 @@ async function save(page: Page, name: string) {
 
 // Inspect the live positions before fill/click can scroll a clipped control into view.
 async function expectTenderInView(page: Page) {
-  const parts = page.locator(".till-amounts > div > :is(span,bdi), .till-cash :is(label,input,button), .cash-chip, .pos-action-primary, .pos-action-secondary");
-  await expect(parts).toHaveCount(14);
+  const parts = page.locator(".till-amounts > div:not([aria-hidden]) > :is(span,bdi), .till-cash :is(label,input,button), .cash-chip, .pos-action-primary, .pos-action-secondary");
+  const awaitingCash = await page.locator("#cash-received").inputValue() === "";
+  await expect(parts).toHaveCount(awaitingCash ? 12 : 14);
   for (const part of await parts.all()) await expect(part).toBeInViewport({ ratio: 1 });
   const problems = await parts.evaluateAll(nodes => nodes.flatMap(node => {
     const box = node.getBoundingClientRect();

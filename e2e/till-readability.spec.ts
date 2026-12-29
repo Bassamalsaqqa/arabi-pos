@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expectWholeWords } from "./whole-words";
 import { base, shop, visit } from "./shop";
 
 async function readableAmounts(page: Page, selector: string) {
@@ -18,18 +19,34 @@ async function readableAmounts(page: Page, selector: string) {
   }));
 }
 
+async function startTill(page: Page, request: APIRequestContext, locale: "en" | "ar", price: number) {
+  const { session, headers } = await shop(request, "blank");
+  let drawerId: string;
+  for (const [url, data] of [
+    ["/cash-sessions", { openingFloat: 0 }],
+    ["/products", { name: "Wholesale lot", nameAr: "دفعة جملة", unit: "piece", active: true, price }],
+  ] as const) {
+    const response = await request.post(base + url, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    if (url === "/cash-sessions") drawerId = (await response.json()).data.id;
+  }
+  await visit(page, session.token, "/pos", locale);
+  await expect(page.locator(".till-grid button").first()).toBeVisible();
+  return async () => (await (await request.get(base + "/cash-sessions/" + drawerId + "/stats", { headers })).json()).data;
+}
+
+async function setScale(page: Page, scale: number) {
+  await page.evaluate(async value => {
+    document.documentElement.style.fontSize = value + "%";
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, scale);
+}
+
 for (const locale of ["ar", "en"] as const) {
   test(`large till totals, discounts and change stay intact at enlarged text · ${locale}`, async ({ page, request }) => {
     test.setTimeout(60000);
-    const { session, headers } = await shop(request, "blank");
-    for (const [url, data] of [
-      ["/cash-sessions", { openingFloat: 0 }],
-      ["/products", { name: "Wholesale lot", nameAr: "دفعة جملة", unit: "piece", active: true, price: 5678901234.25 }],
-    ] as const) {
-      const response = await request.post(base + url, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
-      expect(response.ok(), await response.text()).toBeTruthy();
-    }
-    await visit(page, session.token, "/pos", locale);
+    await startTill(page, request, locale, 5678901234.25);
     await page.locator(".till-grid button").first().click();
     await page.locator(".till-line").getByRole("button", { name: /^(خصم|Discount)/ }).click();
     await page.locator("#controlled-discount-value").fill("123456789.89");
@@ -42,11 +59,7 @@ for (const locale of ["ar", "en"] as const) {
     for (const [width, height] of [[1366, 768], [768, 1024], [640, 360], [390, 844], [320, 568]]) {
       await page.setViewportSize({ width, height });
       for (const scale of [125, 150, 200]) {
-        await page.evaluate(async value => {
-          document.documentElement.style.fontSize = value + "%";
-          await document.fonts.ready;
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        }, scale);
+        await setScale(page, scale);
         const key = `${locale}-${width}-${scale}`;
         const ticket = page.getByTestId("show-ticket");
         if (await ticket.isVisible()) {
@@ -90,3 +103,144 @@ for (const locale of ["ar", "en"] as const) {
     }
   });
 }
+
+test.describe("touch checkout", () => {
+  test.use({ hasTouch: true });
+
+  for (const locale of ["ar", "en"] as const) {
+    test(`search and navigation fit the till at every text size · ${locale}`, async ({ page, request, browserName }) => {
+      test.setTimeout(60000);
+      await startTill(page, request, locale, 100);
+      const field = page.locator(".till-search > div").first();
+      const input = field.locator("input");
+      for (const [width, height] of [[1366, 768], [640, 360], [320, 568]]) {
+        await page.setViewportSize({ width, height });
+        for (const scale of [100, 112, 125, 150, 200]) {
+          await test.step(`${width} at ${scale}%`, async () => {
+            await setScale(page, scale);
+            const tasks = page.locator(".rail-task:visible");
+            expect(await tasks.count()).toBeGreaterThanOrEqual(width === 1366 ? 7 : 4);
+            for (const task of await tasks.all()) {
+              await task.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+              await expectWholeWords(task, (await task.textContent())!.trim());
+            }
+            expect(await page.locator(".till-results").evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(44);
+            const all = page.locator(".till-category-strip button").first();
+            await expectWholeWords(all, locale === "ar" ? "جميع الأقسام" : "All categories");
+            await page.keyboard.press("F2");
+            await expect(input).toBeFocused();
+            for (const filled of [false, true]) {
+              if (filled) await input.fill(locale === "ar" ? "جملة" : "lot");
+              await expect(field.locator(filled ? "button" : ".lucide-search")).toHaveCount(filled ? 2 : 1);
+              await expect(field).toBeInViewport({ ratio: 1 });
+              expect(await field.evaluate(el => {
+                const box = el.querySelector("label")!.getBoundingClientRect();
+                const text = el.querySelector("input")!.getBoundingClientRect();
+                const ends = Array.from(el.querySelectorAll(":scope > svg, :scope > button"));
+                return ends.length === 2 && ends.every(control => {
+                  const r = control.getBoundingClientRect();
+                  return r.width > 0 && r.height > 0 && r.left >= box.left && r.right <= box.right &&
+                    r.top >= box.top && r.bottom <= box.bottom && Math.abs(r.top + r.bottom - box.top - box.bottom) <= 2 &&
+                    (r.right <= text.left || r.left >= text.right) &&
+                    (!control.matches("button") || (r.width >= 44 && r.height >= 44 &&
+                      control.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))));
+                });
+              })).toBe(true);
+            }
+            if (scale === 200 && process.env.POS_EVIDENCE_DIR && browserName === "chromium") {
+              await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/catalog-" + locale + "-" + width + ".png" });
+            }
+            await field.locator("button").first().tap();
+            await expect(input).toHaveValue("");
+            await expect(input).toBeFocused();
+            if (scale === 200) {
+              await field.locator("button").last().tap();
+              await expect(page.locator("#barcode-manual")).toBeVisible();
+              await page.keyboard.press("Escape");
+              await expect(page.getByRole("dialog")).toBeHidden();
+            }
+          });
+        }
+      }
+    });
+
+    for (const [width, height] of [[320, 568], [640, 360]]) {
+      test(`discounted sale by touch at 200% · ${locale} ${width}×${height}`, async ({ page, request, browserName }) => {
+        const stats = await startTill(page, request, locale, 100);
+        await page.locator(".till-grid button").first().tap();
+        await page.locator(".till-line").getByRole("button", { name: /^(خصم|Discount)/ }).tap();
+        await page.locator("#controlled-discount-value").fill("10");
+        await page.getByRole("button", { name: /تطبيق الخصم|Apply discount/ }).tap();
+        await page.setViewportSize({ width, height });
+        await setScale(page, 200);
+        await page.getByTestId("show-pay").tap();
+        const cash = page.locator("#cash-received");
+        const finish = page.locator(".pos-action-primary");
+        const amounts = page.locator(".till-amounts");
+        await expect(amounts.locator("small > bdi")).toContainText("10.00");
+        await expect(amounts.locator("div > bdi:visible")).toHaveCount(1);
+        await expect(amounts.locator("div > bdi:visible")).toContainText("90.00");
+        await expect(page.getByTestId("change-due")).toHaveCount(0);
+        await expect(finish).toBeDisabled();
+        if (process.env.POS_EVIDENCE_DIR && browserName === "chromium") await page.screenshot({
+          path: process.env.POS_EVIDENCE_DIR + "/untouched-" + locale + "-" + width + ".png",
+        });
+        await cash.tap();
+        const offsets = () => page.locator("#cash-received, .pos-action-primary").evaluateAll(
+          nodes => nodes.map(n => (n as HTMLElement).offsetTop));
+        const before = await offsets();
+        await cash.fill("50");
+        await expect(page.getByTestId("change-due")).toContainText("40.00");
+        await expect(finish).toBeDisabled();
+        expect(await offsets()).toEqual(before);
+        await cash.fill("100");
+        await expect(page.getByTestId("change-due")).toContainText("10.00");
+        await expect(finish).toBeEnabled();
+        expect(await offsets()).toEqual(before);
+        if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
+          path: process.env.POS_EVIDENCE_DIR + "/sale-" + browserName + "-" + locale + "-" + width + ".png",
+        });
+        const panel = (await page.locator(".till-ticket").boundingBox())!;
+        // Swipe beside the focused number input. A drag on the input can select digits instead.
+        const x = locale === "ar" ? panel.x + 22 : panel.x + panel.width - 22;
+        const button = (await finish.boundingBox())!;
+        if (button.y + button.height > panel.y + panel.height) {
+          if (browserName === "chromium") {
+            const touch = await page.context().newCDPSession(page);
+            try {
+              const point = (f: number) => [{ x, y: panel.y + panel.height * f }];
+              await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(.9) });
+              for (const f of [.75, .6, .45, .3, .15]) {
+                await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(f) });
+              }
+              await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+            } finally { await touch.detach(); }
+          } else {
+            // Playwright exposes touch taps but no WebKit swipe API.
+            await page.mouse.move(x, panel.y + panel.height / 2);
+            await page.mouse.wheel(0, panel.height);
+          }
+        }
+        await expect(finish).toBeInViewport({ ratio: 1 });
+        const target = await finish.evaluate(button => {
+          const box = button.getBoundingClientRect();
+          const xs = [box.left + 8, box.left + box.width / 2, box.right - 8];
+          const ys = [box.top + 8, box.top + box.height / 2, box.bottom - 8];
+          if (box.width < 44 || box.height < 48 ||
+            !xs.every(x => ys.every(y => button.contains(document.elementFromPoint(x, y))))) throw Error("Obstructed Finish");
+          return { x: xs[1], y: ys[1] };
+        });
+        expect(await readableAmounts(page, ".cash-chip bdi")).toEqual([]);
+        if (process.env.POS_EVIDENCE_DIR) await page.screenshot({
+          path: process.env.POS_EVIDENCE_DIR + "/finish-" + browserName + "-" + locale + "-" + width + ".png",
+        });
+        const posted = page.waitForResponse(r => r.url().endsWith("/orders") && r.request().method() === "POST");
+        await page.touchscreen.tap(target.x, target.y);
+        const receipt = (await (await posted).json()).data;
+        expect(receipt).toMatchObject({ total: 90, payments: [{ method: "cash", amount: 90, tenderedAmount: 100, changeAmount: 10 }] });
+        await expect(page.locator("[data-receipt]")).toContainText(receipt.receiptNumber);
+        expect(await stats()).toMatchObject({ orders: 1, totalSales: 90, expectedCash: 90 });
+      });
+    }
+  }
+});
