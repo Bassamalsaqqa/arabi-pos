@@ -1,8 +1,12 @@
+import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { searchKey } from "@/utils/searchKey";
+import { PlatformChoice } from "./PlatformChoice";
 import { useRecordParam } from "@/hooks/useRecordParam";
 import { api } from "@/services/api";
 import type { PlatformAuditAction, PlatformAuditLog, Tenant } from "@/types";
@@ -46,7 +50,8 @@ function Item({ row, company }: { row: PlatformAuditLog; company?: Tenant }) {
 }
 
 export function Activity({ companies, tenant }: { companies: Tenant[]; tenant?: Tenant }) {
-  const { text, name } = usePlatform();
+  const { text, name, locale } = usePlatform();
+  const [actor, setActor] = useState("");
   const [params, setParams] = useSearchParams();
   const [selected, setTenant] = useRecordParam("tenant");
   const tenantId = tenant?.id ?? selected;
@@ -64,20 +69,26 @@ export function Activity({ companies, tenant }: { companies: Tenant[]; tenant?: 
     getNextPageParam: result => result.nextCursor ?? undefined,
     staleTime: 0, retry: false,
   });
-  const entries = history.data?.pages.flatMap(page => page.rows);
+  const loaded = history.data?.pages.flatMap(page => page.rows);
+  const term = searchKey(actor);
+  const entries = term ? loaded?.filter(row => searchKey(row.actorName || row.actorAdminId || "").includes(term)) : loaded;
   const shops = new Map(companies.map(shop => [shop.id, shop]));
   return <section aria-label={text("activity")} className="min-w-0 space-y-4">
-    <div className="grid items-center gap-4 sm:grid-cols-2">
+    <div className="grid items-end gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {tenant ? <h2 className="text-lg font-semibold">{text("activity")}</h2> :
-        <NativeSelect id="activityTenant" aria-label={text("company")} value={tenantId ?? ""} onChange={e => setTenant(e.target.value)}>
+        <PlatformChoice id="activityTenant" label={text("company")} value={tenantId ?? ""} onChange={e => setTenant(e.target.value)}>
           <option value="">{text("allCompanies")}</option>
           {tenantId && !shops.has(tenantId) && <option value={tenantId}>{text("missingShop")}</option>}
           {companies.map(c => <option key={c.id} value={c.id}>{name(c)} · {c.companyCode}</option>)}
-        </NativeSelect>}
-      <NativeSelect id="activityAction" aria-label={text("action")} value={action} onChange={e => choose(e.target.value)}>
+        </PlatformChoice>}
+      <PlatformChoice id="activityAction" label={text("action")} value={action} onChange={e => choose(e.target.value)}>
         <option value="all">{text("allActions")}</option>
         {actions.map(key => <option key={key} value={key}>{text(key)}</option>)}
-      </NativeSelect>
+      </PlatformChoice>
+      <div className="grid min-w-0 gap-1.5 sm:col-span-2 xl:col-auto">
+        <Label htmlFor="activityActor">{locale === "ar" ? "المنفّذ في السجلات المحمّلة" : "Operator in loaded records"}</Label>
+        <Input id="activityActor" className="h-12" type="search" dir="auto" value={actor} onChange={e => setActor(e.target.value)} />
+      </div>
     </div>
     {(!entries || history.isError) && <QueryState query={history.isFetchNextPageError
       ? { isError: true, refetch: history.fetchNextPage } : history} />}
@@ -85,7 +96,7 @@ export function Activity({ companies, tenant }: { companies: Tenant[]; tenant?: 
       {entries.map(row => <Item key={row.id} row={row} company={shops.get(row.tenantId ?? "")} />)}
     </ol>}
     {history.isSuccess && !entries?.length && <p role="status" data-testid="activity-empty"
-      className="surface-panel p-4 sm:p-6 text-sm text-muted-foreground">{text("noActivity")}</p>}
+      className="surface-panel p-4 sm:p-6 text-sm text-muted-foreground">{text(term ? "none" : "noActivity")}</p>}
     {history.hasNextPage && !history.isFetchNextPageError && <Button variant="outline" className="w-full" disabled={history.isFetching}
       onClick={() => void history.fetchNextPage()}>{text("more")}</Button>}
   </section>;

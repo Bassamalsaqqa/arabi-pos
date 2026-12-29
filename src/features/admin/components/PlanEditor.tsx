@@ -15,7 +15,7 @@ import { readMoney, toWesternDigits } from "@/utils/numbers";
 import { plansQuery, useAdminWrite } from "../queries";
 import { failedField, usePlatform } from "../usePlatform";
 import { PracticeBadge } from "./Practice";
-import { Field, Pair, SaveError } from "./Fields";
+import { DisclosureLabel, Field, Pair, SaveError } from "./Fields";
 
 function editPlan(plan: PlanDefinition) {
   return {
@@ -208,8 +208,8 @@ export function PlanEditor({ plan, affected, close, onDenied }: {
             onChange={e => update({ ...form, [key]: toWesternDigits(e.target.value) })} />)}
         </div>
       </div>
-      <details className="px-4 sm:px-6">
-        <summary className="cursor-pointer py-4 font-medium">{text("planDetails")}</summary>
+      <details className="group px-4 sm:px-6">
+        <summary className="cursor-pointer py-4 font-medium">{text("planDetails")}<DisclosureLabel /></summary>
         <div className="grid gap-4 pb-4 sm:pb-6 sm:grid-cols-2">
           {([["descriptionAr", "arDescription"], ["description", "enDescription"], ["featuresAr", "arFeatures"], ["features", "enFeatures"]] as const)
             .map(([key, label]) => <div key={key} className="grid gap-1.5">

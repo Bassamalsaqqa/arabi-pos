@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Label } from "@/components/ui/label";
+import { PlatformChoice } from "./components/PlatformChoice";
 import { searchKey } from "@/utils/searchKey";
 import { useRecordParam } from "@/hooks/useRecordParam";
 import { currentTerms, estimated } from "@/utils/billing";
@@ -64,15 +64,18 @@ export default function AdminSubscriptionsPage() {
   return <AdminShell>
     <PageHeader title={text("registered")} subtitle={text("warnDays")} divider={false} />
     <div className="platform-filters">
-      <Input id="subscriptionSearch" className="placeholder:text-sm" aria-label={text("searchShop")} placeholder={text("searchShopHint")}
-        type="search" value={search} onChange={e => { setSearch(e.target.value); setLimit(40); }} />
-      <NativeSelect aria-label={text("plan")} value={selectedPlan ?? ""} onChange={e => { setPlan(e.target.value); setLimit(40); }}>
+      <div className="grid min-w-0 content-start gap-1.5">
+        <Label htmlFor="subscriptionSearch">{text("searchShop")}</Label>
+        <Input id="subscriptionSearch" className="h-12 placeholder:text-sm" aria-label={text("searchShop")} placeholder={text("searchShopHint")}
+          type="search" value={search} onChange={e => { setSearch(e.target.value); setLimit(40); }} />
+      </div>
+      <PlatformChoice label={text("plan")} value={selectedPlan ?? ""} onChange={e => { setPlan(e.target.value); setLimit(40); }}>
         <option value="">{text("allPlans")}</option>
         {plans.data?.map(plan => <option key={plan.id} value={plan.id}>{name(plan)}</option>)}
-      </NativeSelect>
-      <NativeSelect aria-label={text("termsStatus")} value={view} onChange={e => { select(e.target.value); setLimit(40); }}>
+      </PlatformChoice>
+      <PlatformChoice label={text("termsStatus")} value={view} onChange={e => { select(e.target.value); setLimit(40); }}>
         {views.map(key => <option key={key} value={key}>{text(key === "all" ? "allStates" : key)}</option>)}
-      </NativeSelect>
+      </PlatformChoice>
     </div>
     {loading ? <QueryState query={loading} /> : <section className="surface-panel" data-testid="terms-results">
       <ResultSummary clear={!rows.length && (search || selectedPlan || view !== "all") ? clearFilters : undefined}>
@@ -81,7 +84,7 @@ export default function AdminSubscriptionsPage() {
       <ul className="divide-y">
         {rows.slice(0, limit).map(({ tenant, sub, plan, confirmed, access, detail, contract }) => <li key={tenant.id} className="first:border-t">
           <Link to={`/admin/tenants?tenant=${tenant.id}&tab=subscription`}
-            className="grid min-w-0 grid-cols-[1fr_1.5fr] items-center gap-x-4 gap-y-1.5 p-4 sm:px-6 hover:bg-muted/60 md:grid-cols-[1.5fr_1fr_0.8fr_1.2fr_auto]">
+            className="grid min-w-0 grid-cols-[1fr_1.5fr] items-center gap-x-4 gap-y-1.5 p-4 sm:px-6 hover:bg-muted/60 md:grid-cols-[1.5fr_1fr_0.8fr_1.2fr]">
             <div className="col-span-2 min-w-0 md:col-auto">
               <div className="flex flex-wrap items-center gap-2"><bdi className="font-semibold">{name(tenant)}</bdi>{tenant.isPractice && <PracticeBadge />}</div>
               <div className="text-sm text-muted-foreground"><bdi dir="ltr">{tenant.companyCode}</bdi></div>
@@ -99,7 +102,6 @@ export default function AdminSubscriptionsPage() {
               <bdi className="num font-medium">{confirmed ? amount(sub?.rate) : "—"}</bdi>
               <div className="font-medium text-primary underline">{text("manageTerms")}</div>
             </div>
-            <ChevronRight className="hidden size-4 text-muted-foreground rtl:rotate-180 md:block" aria-hidden />
           </Link>
         </li>)}
       </ul>

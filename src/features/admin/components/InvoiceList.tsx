@@ -1,12 +1,13 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronRight, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Label } from "@/components/ui/label";
+import { PlatformChoice } from "./PlatformChoice";
 import { searchKey } from "@/utils/searchKey";
 import { api } from "@/services/api";
 import type { PlatformInvoice, Tenant } from "@/types";
@@ -26,7 +27,7 @@ const views = { all: "allStates", month: "issued", review: "review", ...states }
 
 export function InvoiceStatus({ row }: { row: PlatformInvoice }) {
   const { text } = usePlatform();
-  return <span className={row.status === "overdue" ? "font-semibold text-destructive" : row.status === "paid" ? "font-semibold text-primary" : "font-medium"}>
+  return <span className={row.status === "overdue" ? "platform-state platform-stop" : row.status === "paid" ? "platform-state platform-good" : "platform-state"}>
     {text(states[row.status])}
   </span>;
 }
@@ -101,12 +102,15 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
     {tenant && !practiceCompany && list.isSuccess && list.isFetchedAfterMount && <CompanyBalance tenantId={tenant.id} rows={list.data}
       select={key => { setSearch(""); select(key); }} />}
     <div className="mb-4 grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(12rem,1fr)]">
-      <Input className="placeholder:text-sm" aria-label={text("findBill")} placeholder={tenant ? text("invoiceNo") : text("findBillHint")}
-        type="search" value={search} onChange={e => { setSearch(e.target.value); setLimit(40); }} />
-      <NativeSelect aria-label={text("invoiceState")} value={view} onChange={e => select(e.target.value)}>
+      <div className="grid min-w-0 content-start gap-1.5">
+        <Label htmlFor="invoiceSearch">{text("findBill")}</Label>
+        <Input id="invoiceSearch" className="h-12 placeholder:text-sm" aria-label={text("findBill")} placeholder={tenant ? text("invoiceNo") : text("findBillHint")}
+          type="search" value={search} onChange={e => { setSearch(e.target.value); setLimit(40); }} />
+      </div>
+      <PlatformChoice label={text("invoiceState")} value={view} onChange={e => select(e.target.value)}>
         {isBalanceView(view) && <option value={view}>{text(balanceLabels[view])}</option>}
         {Object.entries(views).map(([key, label]) => <option value={key} key={key}>{text(label)}</option>)}
-      </NativeSelect>
+      </PlatformChoice>
     </div>
     {!list.isSuccess || !results || (tenant && !list.isFetchedAfterMount) ? <QueryState query={list} /> : <section className="surface-panel">
       <ResultSummary clear={!results.length && (search || view !== "all") ? () => {
@@ -131,8 +135,7 @@ export function InvoiceList({ companies, tenant }: { companies: Tenant[]; tenant
             <div className="text-sm"><span className="block text-muted-foreground">{text("dueDate")}</span>{day(row.dueDate)}</div>
             <bdi className="num text-end font-semibold">{amount(row.amount, row.currency)}</bdi>
             <span className="col-span-2 flex items-center justify-end gap-1 text-sm font-medium text-primary md:col-auto">
-              <span className="md:hidden">{text("viewInvoice")}</span>
-              <ChevronRight aria-hidden className="size-4 rtl:rotate-180" />
+              {text("viewInvoice")}
             </span>
           </Link>
         </li>)}

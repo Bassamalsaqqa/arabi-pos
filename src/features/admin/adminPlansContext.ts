@@ -14,6 +14,7 @@ export interface SetupDraft {
 
 export const AdminPlansContext = createContext<{
   canManagePlans: boolean;
+  operatorName?: string;
   deny: () => void;
   draft?: SetupDraft;
   keep: (draft?: SetupDraft) => void;

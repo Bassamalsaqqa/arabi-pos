@@ -17,7 +17,7 @@ function AdminPlansProvider({ children, admin }: { children: ReactNode; admin: A
   useEffect(() => {
     if (pathname !== "/admin/plans") keep(undefined);
   }, [pathname]);
-  return <AdminPlansContext.Provider value={{ draft, keep, canManagePlans, deny }}>{children}</AdminPlansContext.Provider>;
+  return <AdminPlansContext.Provider value={{ draft, keep, canManagePlans, deny, operatorName: admin.name }}>{children}</AdminPlansContext.Provider>;
 }
 
 export default function AdminProtectedRoute({ children }: { children: ReactNode }) {

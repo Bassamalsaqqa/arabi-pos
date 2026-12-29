@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronRight, Plus, Search } from "lucide-react";
+import { Plus, Search, Store } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Label } from "@/components/ui/label";
+import { PlatformChoice } from "./components/PlatformChoice";
 import { searchKey } from "@/utils/searchKey";
 import { useRecordParam } from "@/hooks/useRecordParam";
 import { AdminShell } from "./AdminShell";
@@ -69,19 +70,22 @@ function CompanyList() {
   return <>
     <PageHeader title={text("shops")} divider={false} actions={addCompany} />
     <div className="platform-filters">
-      <div className="relative">
-        <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 hidden size-4 text-muted-foreground sm:block" />
-        <Input type="search" aria-label={text("searchShop")} placeholder={text("searchShopHint")} autoComplete="off"
-          className="placeholder:text-sm sm:ps-9" value={search} onChange={e => { setLimit(40); setSearch(e.target.value); }} />
+      <div className="grid min-w-0 content-start gap-1.5">
+        <Label htmlFor="companySearch">{text("searchShop")}</Label>
+        <div className="relative">
+          <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 hidden size-4 text-muted-foreground sm:block" />
+          <Input id="companySearch" type="search" aria-label={text("searchShop")} placeholder={text("searchShopHint")} autoComplete="off"
+            className="h-12 placeholder:text-sm sm:ps-9" value={search} onChange={e => { setLimit(40); setSearch(e.target.value); }} />
+        </div>
       </div>
-      <NativeSelect aria-label={text("plan")} value={plan} onChange={e => { setLimit(40); setPlan(e.target.value); }}>
+      <PlatformChoice label={text("plan")} value={plan} onChange={e => { setLimit(40); setPlan(e.target.value); }}>
         <option value="">{text("allPlans")}</option>
         {plans.data?.map(p => <option key={p.code} value={p.code}>{name(p)}</option>)}
-      </NativeSelect>
-      <NativeSelect aria-label={t("common.status")} value={status} onChange={e => { setLimit(40); setStatus(e.target.value); }}>
+      </PlatformChoice>
+      <PlatformChoice label={t("common.status")} value={status} onChange={e => { setLimit(40); setStatus(e.target.value); }}>
         <option value="">{text("allStates")}</option>
         {(["active", "trial", "suspended", "practiceOnly"] as const).map(key => <option key={key} value={key}>{text(key)}</option>)}
-      </NativeSelect>
+      </PlatformChoice>
     </div>
     {!companies.isSuccess ? <QueryState query={companies} /> : <div className="surface-panel" data-testid="company-results">
       {plans.isError && <QueryState query={plans} />}
@@ -91,25 +95,24 @@ function CompanyList() {
       </ResultSummary>
       <ul className="divide-y">
         {rows.slice(0, limit).map(c => <li className="first:border-t" key={c.id}>
-          <Link to={"?tenant=" + c.id + (c.status === "suspended" ? "&tab=access" : "")} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 p-4 sm:px-6 hover:bg-muted/60 sm:gap-x-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)_auto]">
+          <Link to={"?tenant=" + c.id + (c.status === "suspended" ? "&tab=access" : "")} className="grid grid-cols-1 items-center gap-x-2 gap-y-1 p-4 sm:px-6 hover:bg-muted/60 sm:gap-x-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)]">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2"><bdi className="font-semibold">{name(c)}</bdi>{c.isPractice && <PracticeBadge />}</div>
-              <div className="text-sm text-muted-foreground"><bdi dir="ltr">{c.companyCode}</bdi></div>
+              <div className="flex flex-wrap items-center gap-2"><Store className="platform-icon hidden sm:block" aria-hidden /><bdi className="font-semibold">{name(c)}</bdi>{c.isPractice && <PracticeBadge />}</div>
+              <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+                <bdi dir="ltr">{c.companyCode}</bdi>
+                <bdi>{c.ownerName}</bdi>
+                {c.city && <bdi>{c.city}</bdi>}
+              </div>
             </div>
-            <div className="col-span-2 flex flex-wrap gap-x-3 text-sm text-muted-foreground sm:col-auto sm:grid">
-              <span><bdi>{c.ownerName}</bdi></span>
-              {c.city && <span><bdi>{c.city}</bdi></span>}
-            </div>
-            <div className="col-span-2 flex min-w-0 flex-wrap gap-x-3 text-sm sm:col-auto sm:grid">
-              <p className={c.status === "suspended" ? "font-semibold text-destructive" : c.status === "active" ? "font-semibold text-primary" : "font-medium"}>
+            <div className="grid min-w-0 gap-1 text-sm">
+              <p className={c.status === "suspended" ? "platform-state platform-stop" : c.status === "active" ? "platform-state platform-good" : "platform-state"}>
                 {t("common.status")} · {text(c.status)}
               </p>
-              <span className="text-muted-foreground">{text("plan")} · <bdi>{name(plans.data?.find(p => p.code === c.plan))}</bdi></span>
-            </div>
-            <ChevronRight aria-hidden className="col-start-2 row-start-1 size-4 text-muted-foreground sm:col-start-4 sm:row-span-2 rtl:rotate-180" />
-            <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:col-span-3">
               <Trading tenant={c} sub={subscriptions.isSuccess ? byTenant.get(c.id) : undefined} />
-              <span className="font-medium text-primary underline">{text(c.status === "suspended" ? "access" : "manageTerms")}</span>
+            </div>
+            <div className="grid min-w-0 gap-1 text-sm">
+              <span>{text("plan")} · <bdi>{name(plans.data?.find(p => p.code === c.plan))}</bdi></span>
+              <span className="font-semibold text-primary underline underline-offset-4">{text(c.status === "suspended" ? "access" : "manageTerms")}</span>
             </div>
           </Link>
         </li>)}
