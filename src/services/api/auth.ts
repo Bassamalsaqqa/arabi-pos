@@ -33,9 +33,10 @@ function buildSession(user: User): AuthSession {
     register = null;
   }
   const role = branchRole(user, selected?.id ?? user.storeId);
+  const { realTenantId: _adminOnly, ...merchantTenant } = tenant;
   return {
     user: { ...user, role },
-    tenant: { ...tenant },
+    tenant: { isPractice: false, ...merchantTenant },
     stores: accessible.map((s) => ({ ...s })),
     selectedStore: selected ? { ...selected } : null,
     abilities: abilitiesFor(role),

@@ -1,4 +1,5 @@
 import type { Store, Tenant, User } from "@/types";
+import { planRate } from "@/utils/billing";
 import type {
   AdminUser, BranchInput, CompanyChanges, CompanyDetails, CompanyInput, CompanySetup, PlatformPolicy, ResetOwner,
 } from "@/types/platform";
@@ -10,7 +11,7 @@ import { mockOverview } from "./platformBilling";
 import { createInitialSubscription } from "./platformTerms";
 import { appendAuditLog } from "./platformActivity";
 import { branchRole, ok, uid } from "./_utils";
-import { buildPresetSeed } from "./_starterPresets";
+import { buildPresetSeed, STARTER_PRESETS } from "./_starterPresets";
 
 const adminKey = "pos.admin";
 let policy: PlatformPolicy = { minimumPasswordLength: 6, trialDurationDays: 14, revision: "1" };
@@ -34,7 +35,7 @@ function company(id: string): CompanyDetails {
   }));
   return {
     tenant: {
-      ...tenant, revision: tenant.revision ?? "1", storesCount: branches.length, usersCount: people.length,
+      isPractice: false, realTenantId: null, ...tenant, revision: tenant.revision ?? "1", storesCount: branches.length, usersCount: people.length,
       activeUsersCount: people.filter(person => person.active).length,
       productsCount: products.filter(product => ids.has(product.storeId)).length,
       openShiftsCount: cashSessions.filter(session => ids.has(session.storeId) && session.status === "open").length,
@@ -61,6 +62,24 @@ function email(value: string, except?: string) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized) ||
     tenants.some(t => t.id !== except && t.ownerEmail.toLowerCase() === normalized)) throw new ValidationError("ownerEmail");
   return normalized;
+}
+
+function practiceSource(input: CompanyInput) {
+  const { isPractice, preset, practiceSourceId, practiceReviewed } = input;
+  if ("realTenantId" in input) throw new ValidationError("realTenantId");
+  if (isPractice !== undefined && typeof isPractice !== "boolean") throw new ValidationError("isPractice");
+  if (preset !== undefined && !STARTER_PRESETS.includes(preset)) throw new ValidationError("preset");
+  if (practiceSourceId === undefined) {
+    if (isPractice && (!preset || preset === "blank")) throw new ValidationError("preset");
+    if (practiceReviewed !== undefined) throw new ValidationError("practiceReviewed");
+    return;
+  }
+  const source = tenants.find(t => t.id === practiceSourceId);
+  if (!source?.isPractice || source.realTenantId) throw new ValidationError("practiceSourceId");
+  if (isPractice) throw new ValidationError("isPractice");
+  if (preset !== undefined && preset !== "blank") throw new ValidationError("preset");
+  if (practiceReviewed !== true) throw new ValidationError("practiceReviewed");
+  return source;
 }
 
 export const adminApi = {
@@ -95,22 +114,26 @@ export const adminApi = {
   listTenants: () => ok<Tenant[]>(tenants.map(t => company(t.id).tenant)),
   company: async (id: string) => ok(company(id)),
   createTenant: async (input: CompanyInput) => {
+    const source = practiceSource(input);
     const code = required(input.companyCode, "companyCode").toLowerCase();
     if (!/^[a-z0-9_-]{1,80}$/.test(code) || tenants.some(t => t.companyCode === code)) throw new ValidationError("companyCode");
     if (!["trial", "active"].includes(input.status)) throw new ValidationError("status");
     if (required(input.ownerPassword, "ownerPassword").length < policy.minimumPasswordLength) throw new ValidationError("ownerPassword");
-    if (input.status === "trial" && input.expectedTrialDurationDays != null && input.expectedTrialDurationDays !== policy.trialDurationDays)
+    if (input.status === "trial" && (source || input.expectedTrialDurationDays != null) && input.expectedTrialDurationDays !== policy.trialDurationDays)
       throw new ValidationError("expectedTrialDurationDays");
     const plan = planDefinitions.find(p => p.code === input.plan && p.active && p.currency === "ILS");
     if (!plan) throw new ValidationError("plan");
-    if (input.planRevision != null && input.planRevision !== plan.revision) throw new ValidationError("planRevision");
-    const rate = input.billingInterval === "yearly" ? plan.yearlyPrice : plan.monthlyPrice;
-    if ((input.status === "active" && !input.billingInterval) || ((input.status === "active" || input.rate != null) && input.rate !== rate))
+    if ((source || input.planRevision != null) && input.planRevision !== plan.revision) throw new ValidationError("planRevision");
+    if ((source || input.status === "active" || input.billingInterval !== undefined)
+      && input.billingInterval !== "monthly" && input.billingInterval !== "yearly") throw new ValidationError("billingInterval");
+    const rate = planRate(plan, input.billingInterval ?? "monthly");
+    if (rate == null || ((source || input.status === "active" || input.rate != null) && input.rate !== rate))
       throw new ValidationError("rate");
     const tenant: Tenant = {
       id: uid("t"), companyCode: code, name: required(input.name, "name"), nameAr: input.nameAr,
       ownerName: required(input.ownerName, "ownerName"), ownerEmail: email(input.ownerEmail),
       city: input.city || null, plan: input.plan, status: input.status,
+      isPractice: input.isPractice ?? false, realTenantId: null,
       createdAt: new Date().toISOString(), storesCount: 1, usersCount: 1,
     };
     const username = required(input.ownerUsername, "ownerUsername").toLowerCase();
@@ -122,10 +145,18 @@ export const adminApi = {
     tenants.unshift(tenant);
     users.push(owner);
     createInitialSubscription(tenant.id, tenant.plan, tenant.status, policy.trialDurationDays, input.billingInterval);
-    appendAuditLog({ action: "tenant.created", targetType: "tenant", targetId: tenant.id, tenantId: tenant.id, after: tenant, message: tenant.name });
+    // Complete the link before yielding so a second submit cannot create another shop.
+    if (source) source.realTenantId = tenant.id;
+    appendAuditLog({ action: "tenant.created", targetType: "tenant", targetId: tenant.id, tenantId: tenant.id,
+      after: { ...tenant, practiceSourceId: source?.id, practiceReviewed: input.practiceReviewed, preset: input.preset,
+        planRevision: input.planRevision, expectedTrialDurationDays: input.expectedTrialDurationDays,
+        billingInterval: input.billingInterval, rate: input.rate }, message: tenant.name });
     return ok<CompanySetup>({ tenant: company(tenant.id).tenant, store: { ...store }, owner: { ...owner } });
   },
   updateTenant: async (id: string, patch: CompanyChanges) => {
+    for (const field of ["isPractice", "practiceSourceId", "realTenantId"]) {
+      if (field in patch) throw new ValidationError(field);
+    }
     const { tenant } = company(id);
     if (patch.revision && patch.revision !== tenant.revision) throw new ValidationError("revision");
     const target = tenants.find(t => t.id === id)!;

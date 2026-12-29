@@ -4,6 +4,7 @@ import { signedEventAmount } from "@/utils/companyBalance";
 import { addDays, defaultTimeZone, storeDay } from "@/utils/storeTime";
 import { platformInvoices, tenants } from "./mockData";
 import { invalid } from "./platformActivity";
+import { summaryInvoices } from "./platformInvoices";
 import { ok } from "./_utils";
 
 function posting(event: InvoiceEvent, from: string, to: string) {
@@ -15,7 +16,7 @@ function posting(event: InvoiceEvent, from: string, to: string) {
 
 export function netCollected(from: string, to: string) {
   let cents = 0;
-  for (const bill of platformInvoices) {
+  for (const bill of summaryInvoices(platformInvoices)) {
     for (const event of bill.events) cents += posting(event, from, to)?.cents ?? 0;
   }
   return cents / 100;
@@ -30,7 +31,7 @@ export async function collections(filters: CollectionFilters): Promise<Collectio
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) invalid("limit");
   const shops = new Map(tenants.map(shop => [shop.id, shop]));
   const company = tenantId === undefined ? null : shops.get(tenantId) ?? invalid("tenantId");
-  const bills = platformInvoices.filter(bill => !company || bill.tenantId === company.id);
+  const bills = summaryInvoices(platformInvoices).filter(bill => !company || bill.tenantId === company.id);
   const sources = new Map(bills.flatMap(bill => bill.events.map(event => [event.id, bill] as const)));
   const entries: CollectionRow[] = [];
   let cents = 0;

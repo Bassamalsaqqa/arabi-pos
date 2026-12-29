@@ -11,6 +11,12 @@ import { ok, uid } from "./_utils";
 const outstanding = (row: PlatformInvoice) => row.status === "overdue" || row.status === "issued";
 const billed = (row: PlatformInvoice) => outstanding(row) || row.status === "paid";
 
+/** Keep manual records available on the company even when omitted from platform totals. */
+export function summaryInvoices<T extends PlatformInvoice>(rows: T[]) {
+  const practice = new Set(tenants.filter(t => t.isPractice).map(t => t.id));
+  return rows.filter(row => !practice.has(row.tenantId));
+}
+
 function numberForYear(today: string) {
   const prefix = "INV-" + today.slice(0, 4) + "-";
   let sequence = 0;

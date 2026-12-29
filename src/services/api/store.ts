@@ -237,7 +237,7 @@ function staffInput(username: string, pin: string | null | undefined, except?: s
 
 function menuIncluded() {
   const tenant = tenants.find(row => row.id === getActiveStore().tenantId);
-  return planDefinitions.find(plan => plan.code === tenant?.plan)?.capabilities?.onlineMenu === true;
+  return !!tenant && !tenant.isPractice && planDefinitions.find(plan => plan.code === tenant.plan && plan.active)?.capabilities?.onlineMenu === true;
 }
 
 function settingsLocks(id: string) {
