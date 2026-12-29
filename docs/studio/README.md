@@ -1,6 +1,8 @@
 # Arabi POS Studio review
 
-This draft compares main at `42956428d3755e9ed371feae69a663b83aad5ada` with the integrated redesign at `a5d437a`. All shops, staff, menus, payments and stock movements shown here are disposable local fixtures. No migration or deployment is included.
+This draft compares main at `42956428d3755e9ed371feae69a663b83aad5ada` with the integrated application at `28d684445d36`. All shops, staff, menus, payments and stock movements shown here are disposable local fixtures. No migration or deployment is included.
+
+[Busy supermarket and restaurant](#busy-tills-and-payment-recovery) · [Enlarged monetary amounts](#enlarged-amounts) · [Cash recovery](#browser-checks-after-the-first-hosted-run) · [Remaining acceptance work](#review-and-remaining-work)
 
 ## Visual comparison
 
@@ -44,7 +46,47 @@ Read each image from left to right. The first panel shows main, the second shows
 | /admin/audit | [Desktop](comparisons/ar-admin-audit.webp) | [Phone](comparisons/en-admin-audit.webp) |
 | Public menu | [Desktop](comparisons/ar-menu.webp) | [Phone](comparisons/en-menu.webp) |
 
-## Workflow evidence
+## Busy tills and payment recovery
+
+The [busy till test](../../e2e/busy-till.spec.ts) creates two separate shops with the local Laravel API. Each has 1,000 imported pack or catering variants, plus ten barcode items in a featured category. Eight have local product photos, one returns HTTP 404 and one has no image URL. The count in the category strip shows the full catalog. Only the featured category is open in these pictures.
+
+| Workflow | Desktop · 1440 × 900 | Dark tablet · 1024 × 768 | Dark phone · 390 × 844 | Phone ticket |
+| --- | --- | --- | --- | --- |
+| Supermarket · English | [Grid and ticket](busy/supermarket-desktop.webp) | [Tablet](busy/supermarket-1024.webp) | [Catalog](busy/supermarket-390.webp) | [40 lines](busy/supermarket-ticket.webp) |
+| Restaurant · Arabic | [Grid and ticket](busy/restaurant-desktop.webp) | [Tablet](busy/restaurant-1024.webp) | [Catalog](busy/restaurant-390.webp) | [40 lines](busy/restaurant-ticket.webp) |
+
+![Restaurant with a populated ticket and Arabic product cards](busy/restaurant-desktop.webp)
+
+The supermarket received 50 F9-prefixed keyboard scans. The restaurant used a required roast choice with a ₪0.75 surcharge and 49 scans. The test sends each sequence without programmed delays, including a code from the end of the import and ten repeats of one item. Each 40-line ticket produced one receipt. Expected drawer cash matched sales at ₪331.00 and ₪331.75 respectively. The repeated item fell from 100 units to 89 in each shop. These are functional checks of simulated keyboard input. Scanner optics, device speed and physical key timing still need a hardware trial.
+
+The [rejection test](../../e2e/checkout-stock.spec.ts) also covers a race in which a sale fails and the item is restocked before the till receives the response. The cashier sees the rejection with the original tender intact. No order posts until the cashier tries again. A lost reply follows the separate uncertain-payment path. After a confirmed stock rejection and interrupted cash return, the [Arabic](recovery/cash-reload-ar.png) and [English](recovery/cash-reload-en.png) dialogs ask whether the cash was already handed back.
+
+## Enlarged amounts
+
+The [browser test](../../e2e/till-readability.spec.ts) enters a ₪5,678,901,234.25 item, a ₪123,456,789.89 line discount and ₪9,000,000,000.00 received. The remaining price is ₪5,555,444,444.36 and the change is ₪3,444,555,555.64. Chromium measures text ranges for splitting and horizontal clipping, checks the input's scrollable width and verifies the payment action remains enabled. At the largest sizes a cashier can scroll the payment area vertically. The main views show the totals. Separate landscape views show the full tender in the input. The test changes root text size while keeping the CSS viewport fixed.
+
+| CSS viewport | Arabic 125% | Arabic 150% | Arabic 200% | English 125% | English 150% | English 200% |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1366 × 768 | [125%](busy/money-ar-1366-125.webp) | [150%](busy/money-ar-1366-150.webp) | [200%](busy/money-ar-1366-200.webp) | [125%](busy/money-en-1366-125.webp) | [150%](busy/money-en-1366-150.webp) | [200%](busy/money-en-1366-200.webp) |
+| 768 × 1024 | [125%](busy/money-ar-768-125.webp) | [150%](busy/money-ar-768-150.webp) | [200%](busy/money-ar-768-200.webp) | [125%](busy/money-en-768-125.webp) | [150%](busy/money-en-768-150.webp) | [200%](busy/money-en-768-200.webp) |
+| 640 × 360 | [125%](busy/money-ar-640-125.webp) | [150%](busy/money-ar-640-150.webp) | [200%](busy/money-ar-640-200.webp) | [125%](busy/money-en-640-125.webp) | [150%](busy/money-en-640-150.webp) | [200%](busy/money-en-640-200.webp) |
+| 390 × 844 | [125%](busy/money-ar-390-125.webp) | [150%](busy/money-ar-390-150.webp) | [200%](busy/money-ar-390-200.webp) | [125%](busy/money-en-390-125.webp) | [150%](busy/money-en-390-150.webp) | [200%](busy/money-en-390-200.webp) |
+| 320 × 568 | [125%](busy/money-ar-320-125.webp) | [150%](busy/money-ar-320-150.webp) | [200%](busy/money-ar-320-200.webp) | [125%](busy/money-en-320-125.webp) | [150%](busy/money-en-320-150.webp) | [200%](busy/money-en-320-200.webp) |
+
+Landscape cash entry at 640 × 360
+
+- Arabic · [125%](busy/entry-ar-640-125.webp) · [150%](busy/entry-ar-640-150.webp) · [200%](busy/entry-ar-640-200.webp)
+- English · [125%](busy/entry-en-640-125.webp) · [150%](busy/entry-en-640-150.webp) · [200%](busy/entry-en-640-200.webp)
+
+## Refinement review
+
+A separate audit covered merchant, sign-in, platform and public menu screens. The changes give optional sections a consistent open or closed indicator, expose invalid credit terms when collapsed and restore dialog descriptions for screen readers. The platform dashboard keeps collection amounts and their drill-downs in Billing. The public menu treats a sole service mode as information and adds a category picker only when its index overflows.
+
+Two independent reviewers examined the integrated changes through `a2fbc37e` and the available browser evidence. The follow-up restores access to the signed-in operator after rotation, preserves the rejection message during a rapid restock, corrects a 13–15 px cash-input overflow at 640 × 360 and uses the sticky category bar’s measured height for both navigation and highlighting. The tests reproduce these cases with the normal production builds and a local API. A broken thumbnail now leaves a compact quantity badge beside the product information.
+
+The previous hosted run at [16a8b379](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52538863716) passed all 764 browser cases without retries after the reduced-motion correction. See the draft PR for the latest CI result.
+
+## Earlier workflow evidence
 
 - A plain item, exact cash and completion took three taps on desktop. A phone added one tap to open the ticket. The matched cash example used ₪10.00 for ₪4.00 due. The ticket and confirmed receipt both showed ₪6.00 change.
 - The 30-line dark ticket retained modifiers and the entered cash through 12 viewport sizes plus five smaller zoom-equivalent layouts in each language. The final receipt showed ₪90.75 with ₪9.25 change. Keyboard and touch checks covered scanner focus, numeric keypad, F2, F4, F8 and F9, 125% type, rotation and reduced motion.
@@ -60,7 +102,7 @@ Read each image from left to right. The first panel shows main, the second shows
 - The ticket now puts the full cash handback and its confirmation action together ahead of disabled tender controls. Rejection, cancel, reload and confirmed return left zero orders and zero expected cash. The resize test waits for the till to finish changing panes.
 - The stock-count scanner and the count stay visible after eight scans. The test also checks the quantity during save, review after another sale and a final stock balance of seven. Review of the first fix caught a hidden focus indicator.
 - Browser checks covered CSV file selection at 150% type, measured quantities through partial refund, full category and supplier filter targets, accessible branch switching during a transfer, and WebKit language changes during phone rotation. Practice setup now activates the displayed sample button with the keyboard or touch and verifies the underlying value.
-- The original comparison panels and timing samples predate this follow-up. The captures below show the revised recovery and count flows at 320 × 568.
+- The paired gallery above has been refreshed. The historical timing samples predate this follow-up. The captures below show the revised recovery and count flows at 320 × 568.
 
 | Workflow | Arabic | English |
 | --- | --- | --- |
@@ -73,7 +115,9 @@ Read each image from left to right. The first panel shows main, the second shows
 
 The rotation test now taps the center recorded at first appearance. It reproduced the miss on both engines before the fix. Disabling transitions under reduced motion kept the target usable. All 28 local rotation and restored-payment cases passed with retries disabled, including the original ticket, receipt and cash-balance checks. Independent review found no application dependency on transition completion.
 
-## Timings and output sizes
+## Timings and output sizes at the original comparison revision
+
+The performance sample compares `4295642` with `a5d437a`. It predates the final visual pass. No speed improvement is claimed for the new build.
 
 Chromium 151.0.7922.34 on one Linux worker, English, 1366 × 768, five-item market catalog, one operator, open drawer, local Laravel and SQLite. Each build received 12 fresh browser contexts, each followed by a warm navigation. Timings include Playwright dispatch and visibility checks. Readiness includes font loading. The modal measurement follows a warm-up. Scanner timing starts at Enter. The final three rows start at the same click. Nearest-rank p95 is the maximum in this small sample. Treat tail changes as observations, not predictions for a shop terminal.
 
@@ -105,14 +149,20 @@ Copy [the capture spec](studio.spec.ts.txt) into an isolated checkout as `e2e/st
 E2E_BUILD=1 npm run test:e2e -- studio.spec --workers=1 --retries=0
 ```
 
+To capture the larger catalogs, amount matrix and recovery states, use the same environment on the draft revision and run the following.
+
+```sh
+E2E_BUILD=1 npm run test:e2e -- busy-till.spec till-readability.spec checkout-stock.spec stock-counts.spec --workers=1 --retries=0
+```
+
 The runner creates a separate database and loopback origins. The capture script uses synthetic products and the local API. Delete the temporary spec from the checkout after the run. [Raw timing samples](timings.json) retain the browser version and measurements without session data.
 
 ## Review and remaining work
 
 Two independent read-only reviews at `3d33b53` covered transaction presentation, authorization, checkout, menu and responsive behavior. Follow-up changes preserve product codes on broken thumbnails, keep focus on the active grid or list button, eliminate false positive bars for zero sales, and use actual payment data when no hourly series is available. Browser findings also led to a narrower menu grid, a scrollable platform form above the dock, revised compact payment controls and better spacing for seven-digit report amounts.
 
-A third reviewer examined the integrated checkout and regression changes through `a5d437a`. Two findings led to a follow-up beyond the paired captures. Short screens now keep the running total under the ticket label on both Products and Ticket. Selected controls use the text color for their inset keyboard focus outline. Price-review tests now check the entire changed amount in each pane at 568 × 320 and 360 × 390 at 125% type in both languages. Layout tests check the selected button's computed outline and keyboard focus. An initial fix shifted Pay during restore at enlarged type. Reserving both lines keeps the target steady. All 20 affected Chromium cases passed on `fa72768`.
+A third reviewer examined the integrated checkout and regression changes through `a5d437a`. Two findings led to a follow-up included in the refreshed captures. Short screens now keep the running total under the ticket label on both Products and Ticket. Selected controls use the text color for their inset keyboard focus outline. Price-review tests now check the entire changed amount in each pane at 568 × 320 and 360 × 390 at 125% type in both languages. Layout tests check the selected button's computed outline and keyboard focus. An initial fix shifted Pay during restore at enlarged type. Reserving both lines keeps the target steady. All 20 affected Chromium cases passed on `fa72768`.
 
 The existing ledger, eligibility, role and recovery rules take precedence over prototype shortcuts. Stored shop presets stay authoritative. The platform and merchant scopes remain separate. Only fresh or unconfigured themes default to Arabi. No demonstration credentials or fictional data were added to remote mode.
 
-The paired captures cover 33 views per language. They do not exhaust every overlay, empty, denied, failed or loading state, role, preset, system theme, browser or zoom combination. High contrast, large retail datasets and full reconciliation of every ledger scenario remain outside the local sample. Hosted MySQL and WebKit results belong to the PR checks. Physical scanner bursts, glare, soft keyboards, Arabic font rendering on paper, printer errors and cutters, cash drawer pulses, real terminal outcomes, Android and iOS QR handling and assistive technology remain unverified. The planned two owners, three cashiers including an older participant, and a separate platform operator have not been observed. Follow [the bilingual acceptance protocol](../UI_BILINGUAL_ACCEPTANCE.md) before release. This draft stops before merge and deployment.
+The paired captures cover 33 views per language. They do not exhaust every overlay, empty, denied, failed or loading state, role, preset, system theme, browser or zoom combination. High contrast, a production-size catalog of unique photographs and full reconciliation of every ledger scenario remain outside the local sample. Hosted MySQL and WebKit results belong to the PR checks. Physical scanner bursts, glare, soft keyboards, Arabic font rendering on paper, printer errors and cutters, cash drawer pulses, real terminal outcomes, Android and iOS QR handling and assistive technology remain unverified. The planned two owners, three cashiers including an older participant, and a separate platform operator have not been observed. Follow [the bilingual acceptance protocol](../UI_BILINGUAL_ACCEPTANCE.md) before release. This draft stops before merge and deployment.
