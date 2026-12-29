@@ -4,6 +4,8 @@ Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMA
 
 ## Private practice shops (unreleased)
 
+**[Showcase loader](SHOWCASE_CATALOG.md).** Leave the published showcase and legacy classifications untouched. On disposable SQLite and MySQL, verify that both the company code and branch name are required. The first practice branch uses a preset, so add a uniquely named empty, unpublished branch to a marked practice company. Verify one opening movement for 48 units of `PS-WAT-001`. Even with `--force`, ambiguous, unmarked, published or nonempty targets must fail without writes. After a sale or archive, confirm a repeat attempt preserves stock and archived products.
+
 **[Sample inventory review](https://github.com/Bassamalsaqqa/arabi-pos/pull/2#pullrequestreview-6541864333).** Verify the [creation rules](API_CONTRACT.md#practice-companies) in Arabic and English. Only marked practice companies may use samples. For real companies, including unmarked trials and clean starts, verify the first branch and every added branch start with an empty catalog and zero stock. Keep all existing data and classifications.
 
 If an old Admin tab gets a sample rejection, refresh and review the setup. If the reply was lost, retry the saved request unchanged first. Check that a previously successful keyed request still returns the same company or branch without adding stock. Confirm practice exports use `practice-only-catalog.csv` and real exports use `catalog.csv` with the same columns.

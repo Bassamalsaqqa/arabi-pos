@@ -1,7 +1,12 @@
 # Palestinian sample catalog
 
-For an existing **demo** branch, run `php artisan app:seed-showcase-store test main` in `backend/` after migrations. Replace `test main` with the exact company code and store name. This separate command is unnecessary for the [local café fixture](LOCAL_DEVELOPMENT.md).
+**Unreleased.** Use disposable data only. Leave the published showcase and all existing inventory untouched. Never run this loader during an upgrade. The [local café fixture](LOCAL_DEVELOPMENT.md) is separate.
 
-It updates matching categories and modifier groups by English name and products by SKU, including archived matches. Check the target before any rerun. Production requires `--force` and separate authorization. Never run it during an upgrade.
+1. In an isolated test environment, choose a company explicitly marked **Practice only**. A trial or demo name never qualifies a legacy company. Do not reclassify it.
+2. The first practice branch already has a preset. Choose **Branches → Add branch → Empty** and give the new branch a unique name. Leave it unpublished.
+3. From `backend/`, supply both arguments to `php artisan app:seed-showcase-store "<company-code>" "<branch-name>"`. The name must match exactly one branch in that practice company. It must be empty and unpublished.
+4. Verify **48 bottles** of mineral water (`PS-WAT-001`) and a single opening stock movement for 48. If the result is uncertain, inspect the catalog and stock history before taking further action.
 
-The sample includes مسخّن رول, سندويشة فلافل, كعك القدس بالحلوم, بيتزا خضار القدس, ليمون ونعنع, قهوة عربية and tracked مياه معدنية. Prices and costs are examples. Product images live in `public/showcase/`. Prepared dishes use size and extras options without finished-goods stock.
+Load once. The loader must refuse a repeat without changing prices, costs, archived products or quantities after sales. Never clear a branch to run it again. Use a new empty practice branch for another exercise. Production requires separate authorization and `--force`, which cannot override the target checks.
+
+The sample includes مسخّن رول, سندويشة فلافل, كعك القدس بالحلوم, بيتزا خضار القدس, ليمون ونعنع, قهوة عربية and مياه معدنية. Prices and costs are examples. Product images live in `public/showcase/`. Prepared dishes use size and extras options without finished-goods stock.
