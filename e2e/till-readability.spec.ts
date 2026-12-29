@@ -31,7 +31,7 @@ async function startTill(page: Page, request: APIRequestContext, locale: "en" | 
     if (url === "/cash-sessions") drawerId = (await response.json()).data.id;
   }
   await visit(page, session.token, "/pos", locale);
-  await expect(page.locator(".till-grid button").first()).toBeVisible();
+  await page.locator(".till-grid button").first().waitFor({ state: "visible" });
   return async () => (await (await request.get(base + "/cash-sessions/" + drawerId + "/stats", { headers })).json()).data;
 }
 
@@ -214,16 +214,23 @@ test.describe("touch checkout", () => {
             const touch = await page.context().newCDPSession(page);
             try {
               const point = (f: number) => [{ x, y: panel.y + panel.height * f }];
-              await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(.9) });
-              for (const f of [.75, .6, .45, .3, .15]) {
-                await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(f) });
+              // A wrapped change caption can put Finish more than one swipe away.
+              const ticket = page.locator(".till-ticket");
+              const top = await ticket.evaluate(el => el.scrollTop);
+              for (let swipe = 0; swipe < 2; swipe++) {
+                await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(.9) });
+                for (const f of [.75, .6, .45, .3, .15]) {
+                  await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(f) });
+                }
+                await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+                if (!swipe) await expect.poll(() => ticket.evaluate(el => el.scrollTop)).toBeGreaterThan(top);
+                if (await ticket.evaluate(el => el.scrollTop + el.clientHeight >= el.scrollHeight - 1)) break;
               }
-              await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
             } finally { await touch.detach(); }
           } else {
             // Playwright exposes touch taps but no WebKit swipe API.
             await page.mouse.move(x, panel.y + panel.height / 2);
-            await page.mouse.wheel(0, panel.height);
+            await page.mouse.wheel(0, 2 * panel.height);
           }
         }
         await expect(finish).toBeInViewport({ ratio: 1 });
