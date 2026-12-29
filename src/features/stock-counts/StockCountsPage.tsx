@@ -53,8 +53,7 @@ export default function StockCountsPage() {
     <PageHeader title={t("nav.stockCounts")} divider={false} actions={adjust &&
       <Button size="lg" onClick={() => setAdding(true)}>{!pending && <Plus />}{t(pending ? "count.recover" : "count.new")}</Button>} />
     {(history.isPending || history.isError) && <QueryState query={history} />}
-    {rows?.length === 0 ? <EmptyState title={t(adjust ? "count.empty" : "count.none")} icon={<ClipboardList className="size-8" />}
-      action={adjust ? <Button size="lg" onClick={() => setAdding(true)}>{!pending && <Plus />}{t(pending ? "count.recover" : "count.new")}</Button> : undefined} /> :
+    {rows?.length === 0 ? <EmptyState title={t(adjust ? "count.empty" : "count.none")} icon={<ClipboardList className="size-8" />} /> :
       <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
         {rows?.map(count => {
           const pct = count.totalLines > 0 ? Math.min(100, Math.round((count.countedLines / count.totalLines) * 100)) : 0;

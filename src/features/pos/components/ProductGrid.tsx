@@ -120,7 +120,7 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
         {/* A failed thumbnail unmounts. Leave room for the pin beside the name. */}
         <div className={cn("min-w-0 flex-1", !list && image && "first:pe-9")}>
           <div className="text-[1.0625rem] font-bold leading-snug"><bdi>{name}</bdi></div>
-          {(list || image) && <bdi className={list ? "block text-sm text-muted-foreground" : "sr-only"}>{product.sku || product.barcode}</bdi>}
+          {(list || image) && <bdi dir="ltr" className="block text-sm text-muted-foreground">{product.sku || product.barcode}</bdi>}
           {stockStatus && <span className={cn("block text-sm font-medium", out ? "text-destructive" : "text-foreground")}>{stockStatus}</span>}
         </div>
         {list && <QuantityBadge product={product} />}

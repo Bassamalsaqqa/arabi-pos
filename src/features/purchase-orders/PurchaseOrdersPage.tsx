@@ -80,8 +80,7 @@ export default function PurchaseOrdersPage() {
       <Button size="lg" onClick={() => setAdding(true)}><Plus />{t("purchase.new")}</Button>
     } />
     {(history.isPending || history.isError) && <QueryState query={history} />}
-    {rows?.length === 0 ? <EmptyState title={t("purchase.empty")} icon={<PackageCheck className="size-8" />}
-      action={<Button size="lg" onClick={() => setAdding(true)}><Plus />{t("purchase.new")}</Button>} /> :
+    {rows?.length === 0 ? <EmptyState title={t("purchase.empty")} icon={<PackageCheck className="size-8" />} /> :
       <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
         {rows?.map(row => <li key={row.id}>
           <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-x-3 gap-y-1.5 p-3.5 text-start [overflow-wrap:anywhere] transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring sm:p-4 [@container(min-width:42rem)]:grid-cols-[minmax(0,1fr)_8rem_12rem_9rem] [@container(min-width:42rem)]:gap-4"

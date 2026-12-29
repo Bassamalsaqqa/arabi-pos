@@ -199,8 +199,8 @@ for (const locale of ["ar", "en"] as const) {
     await expect(dialog.getByRole("alert")).toContainText(ar ? "تعذّر حفظ الفاتورة" : "Couldn’t save the ticket");
     await expect(amount).toHaveValue("10.00");
     await expect(amount).not.toBeEditable();
-    await expect(page.locator(".till-actions button")).toHaveCount(4);
-    await expect(page.locator(".till-actions button:enabled")).toHaveCount(0);
+    await expect(page.locator(".pos-action-primary, .pos-action-secondary")).toHaveCount(4);
+    await expect(page.locator(":is(.pos-action-primary,.pos-action-secondary):enabled")).toHaveCount(0);
     await expect(page.locator(".till-lines article button:enabled")).toHaveCount(0);
     await expect(page.locator("body")).not.toContainText(handback);
     expect(await cashRecords(page)).toEqual([]);

@@ -57,8 +57,7 @@ export default function CategoriesPage() {
       actions={<Button size="lg" disabled={!query.data} onClick={() => setEdit("add")}><Plus />{t("categories.add")}</Button>} />
     {(query.isPending || query.isError) && <QueryState query={query} />}
     {moveError && <p role="alert" className="mb-3 rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm font-medium text-destructive">{moveError}</p>}
-    {query.data && !categories.length && <EmptyState icon={<FolderOpen className="size-8" />} title={t("categories.first")}
-      action={<Button size="lg" onClick={() => setEdit("add")}><Plus />{t("categories.add")}</Button>} />}
+    {query.data && !categories.length && <EmptyState icon={<FolderOpen className="size-8" />} title={t("categories.first")} />}
     {!!categories.length && <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,25rem),1fr))] gap-3">
       {categories.map((category, index) => <CategoryRow key={category.id} category={category}
         canReorder={categories.length > 1} isFirst={index === 0} isLast={index === categories.length - 1}

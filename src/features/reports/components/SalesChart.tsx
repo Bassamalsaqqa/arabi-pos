@@ -248,7 +248,7 @@ export function SalesChart({
                   {data.map((item, index) => {
                     const selected = index === activeIndex;
                     const negative = item.value < 0;
-                    const ratio = maxAbs > 0 ? Math.max(4, (Math.abs(item.value) / maxAbs) * 100) : 4;
+                    const ratio = maxAbs ? Math.abs(item.value) / maxAbs * 100 : 0;
                     const barHeightRem = (ratio / 100) * 10.5;
                     const barColor = negative
                       ? arabiColors.red
@@ -289,7 +289,7 @@ export function SalesChart({
                           aria-hidden
                           className="block w-full max-w-14 rounded-b-[4px] rounded-t-[10px] transition-all duration-150 group-hover:opacity-90"
                           style={{
-                            height: `${Math.max(0.5, barHeightRem)}rem`,
+                            height: `${barHeightRem}rem`,
                             backgroundColor: barColor,
                           }}
                         />
@@ -394,7 +394,7 @@ function HorizontalBars({
       {data.map((item, index) => {
         const selected = index === activeIndex;
         const negative = item.value < 0;
-        const widthPct = maxAbs > 0 ? Math.max(2, (Math.abs(item.value) / maxAbs) * 100) : 2;
+        const widthPct = maxAbs ? Math.abs(item.value) / maxAbs * 100 : 0;
         const barColor = negative
           ? arabiColors.red
           : selected

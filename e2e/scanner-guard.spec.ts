@@ -558,7 +558,7 @@ for (const locale of ["ar", "en"] as const) {
 
     await expect(warning).toBeVisible();
     await expect(warning).toBeInViewport({ ratio: 1 });
-    const actions = page.locator(".till-actions > button");
+    const actions = page.locator(".pos-action-primary, .pos-action-secondary");
     await expect(actions).toHaveCount(4);
     expect(await actions.evaluateAll(buttons => buttons.every(button => {
       const { width, height } = button.getBoundingClientRect();

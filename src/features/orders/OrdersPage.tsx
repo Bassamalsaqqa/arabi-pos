@@ -101,7 +101,7 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
       ? [formatDate(dates.from, locale), dates.to !== dates.from && formatDate(dates.to, locale)].filter(Boolean).join(" – ") : undefined}
       actions={canExport && <CsvExport choices={[{ label: t("orders.title"), download: () => api.orders.csv(filters) }]}
         disabled={!valid || !searchReady || list.isError || !rows.length || list.isFetching} />} />
-    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-card p-3 sm:p-4">
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl sm:bg-card sm:p-4">
       <div className="relative min-w-0 flex-[1_1_14rem]">
         <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
         <Input type="search" data-barcode="" value={search} autoComplete="off" maxLength={180}

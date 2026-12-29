@@ -1,20 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
-import { hasAbility } from "@/app/abilities";
-import { useAuth } from "@/app/AuthProvider";
 import { BusinessDates } from "@/components/BusinessDates";
 import { CsvExport } from "@/components/CsvExport";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { runtimeConfig } from "@/config/env";
-import { receiptLink } from "@/features/orders/receiptLinks";
 import { useBusinessDay } from "@/hooks/useBusinessDay";
 import { formatDate, formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { SalesRangeReport } from "@/types";
-import { catalogName } from "@/utils/catalog";
 import { isRangeValid, periodDates, type Period } from "@/utils/storeTime";
 import { EntriesDialog } from "./components/EntriesDialog";
 import { ExceptionInbox } from "./components/ExceptionInbox";
@@ -26,7 +22,6 @@ import { Comparison, TradingStatement } from "./components/TradingStatement";
 
 function buildPrimaryChart(
   report: SalesRangeReport,
-  canSell: boolean,
   locale: "ar" | "en",
   t: ReturnType<typeof useI18n>["t"],
 ): {
@@ -35,13 +30,9 @@ function buildPrimaryChart(
   data: ChartDatum[];
   orientation: "vertical" | "horizontal";
   emptyMessage: string;
-} {
+} | null {
   const ar = locale === "ar";
-  const from = report.range?.from;
-  const to = report.range?.to;
   const hours = report.hours ?? [];
-  const categories = report.categories ?? [];
-  const products = report.products ?? [];
 
   if (hours.length > 0) {
     return {
@@ -61,63 +52,13 @@ function buildPrimaryChart(
     };
   }
 
-  if (categories.length > 0) {
-    return {
-      title: ar ? "المبيعات حسب التصنيف" : "Sales by category",
-      subtitle: ar
-        ? "لا توجد بيانات ساعات — يعرض التصنيفات الفعلية للفترة"
-        : "No hourly series available — showing actual categories",
-      orientation: "horizontal",
-      emptyMessage: t("figures.emptyBreakdown"),
-      data: categories.slice(0, 8).map((row, idx) => ({
-        key: `cat-${row.id ?? idx}`,
-        label: catalogName(row, locale) || t("figures.uncategorized"),
-        value: row.sales,
-        to:
-          canSell && from && to && row.id
-            ? receiptLink({ from, to, kind: "posted", categoryId: row.id })
-            : undefined,
-      })),
-    };
-  }
-
-  if (products.length > 0) {
-    return {
-      title: ar ? "الأصناف الأعلى مبيعًا" : "Top products",
-      subtitle: ar
-        ? "لا توجد بيانات ساعات — يعرض الأصناف الفعلية للفترة"
-        : "No hourly series available — showing actual products",
-      orientation: "horizontal",
-      emptyMessage: t("figures.emptyBreakdown"),
-      data: products.slice(0, 8).map((row, idx) => ({
-        key: `prod-${row.id ?? idx}`,
-        label: catalogName(row, locale) || t("figures.uncategorized"),
-        value: row.sales,
-        to:
-          canSell && from && to && row.id
-            ? receiptLink({ from, to, kind: "posted", productId: row.id })
-            : undefined,
-      })),
-    };
-  }
-
-  return {
-    title: ar ? "المبيعات حسب الساعة" : "Sales by hour",
-    subtitle: ar
-      ? "تُعرض الفترات التي تحتوي على مبيعات مسجلة فقط"
-      : "Only periods with recorded sales are shown",
-    orientation: "vertical",
-    emptyMessage: t("figures.emptyBreakdown"),
-    data: [],
-  };
+  return null;
 }
 
 export default function ReportsPage() {
   const { t, locale } = useI18n();
   const ar = locale === "ar";
   const client = useQueryClient();
-  const { abilities } = useAuth();
-  const canSell = hasAbility(abilities, "pos.sell");
   const [params, update] = useSearchParams();
   const { zone, day } = useBusinessDay();
   const period = params.get("period");
@@ -164,7 +105,7 @@ export default function ReportsPage() {
     );
   }
 
-  const primaryChart = report ? buildPrimaryChart(report, canSell, locale, t) : null;
+  const primaryChart = report ? buildPrimaryChart(report, locale, t) : null;
 
   return (
     <PageContainer>
@@ -242,7 +183,6 @@ export default function ReportsPage() {
               </div>
             )}
 
-            {/* Layer 1: Summary KPIs */}
             <div className="space-y-3">
               <ReportSummaryGrid
                 summary={report.summary}
@@ -260,8 +200,9 @@ export default function ReportsPage() {
               </div>
             </div>
 
-            {/* Layer 2: Visual Overview (Interactive Chart + Tender Mix) */}
-            {!empty && primaryChart && (
+            {report.current && <Balances current={report.current} />}
+
+            {!empty && (primaryChart ? (
               <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(18rem,1fr)]">
                 <SalesChart
                   title={primaryChart.title}
@@ -272,15 +213,10 @@ export default function ReportsPage() {
                 />
                 <TenderMixCard report={report} />
               </div>
-            )}
+            ) : <TenderMixCard report={report} />)}
 
-            {/* Layer 3: Current point-in-time balances (distinct from period totals) */}
-            {report.current && <Balances current={report.current} />}
-
-            {/* Layer 4: Exceptions needing review */}
             <ExceptionInbox key={from + "/" + to} {...report.exceptions} zone={zone} />
 
-            {/* Layer 5: Detailed breakdowns and accounting statement */}
             {!empty && (
               <section
                 aria-label={ar ? "التفاصيل المحاسبية" : "Detailed breakdown"}

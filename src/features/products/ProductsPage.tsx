@@ -157,10 +157,7 @@ export default function ProductsPage() {
       {shown.length ? <ul className="min-w-0 divide-y rounded-2xl bg-card [container-type:inline-size]">
         {shown.map(p => <ProductRow key={p.id} product={p} category={byId.get(p.categoryId)} selected={selection.has(p.id)}
           onSelect={toggleOne} openDialog={openDialog} />)}
-      </ul> : <EmptyState title={t(products.data!.length ? "catalog.none" : "catalog.first")} icon={<Package className="size-8" />}
-        action={products.data!.length ?
-          <Button variant="secondary" onClick={clearFilters}><X />{t("history.clear")}</Button> :
-          <Button size="lg" onClick={() => openDialog({ action: "add" })}><Plus />{t("products.add")}</Button>} />}
+      </ul> : <EmptyState title={t(products.data!.length ? "catalog.none" : "catalog.first")} icon={<Package className="size-8" />} />}
       {filtered.length > limit && <Button className="mt-4 w-full" variant="outline" onClick={() => setLimit(limit + pageSize)}>
         {t("figures.showMore")} <bdi>{shown.length} / {filtered.length}</bdi></Button>}
     </>}

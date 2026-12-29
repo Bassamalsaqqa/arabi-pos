@@ -28,7 +28,7 @@ import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
 import { catalogName } from "@/utils/catalog";
 import { StaffSwitchDialog } from "@/features/auth/StaffSwitchDialog";
 
-import { useOperatorTextSize } from "@/components/TextSize";
+import { useOperatorTextSize } from "@/hooks/useOperatorTextSize";
 import "./shop-shell.css";
 
 type Destination = "/" | keyof typeof routeAbilities;

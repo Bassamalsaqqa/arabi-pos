@@ -30,8 +30,8 @@ export function AppTopBar({ onStaff, onRegister, onLogout }: { onRegister: () =>
         <Monitor /><bdi className="max-w-36 truncate">{register.name}</bdi><bdi className="max-w-16 truncate text-muted-foreground">{register.code}</bdi>
       </Button>}
       {hasAbility(abilities, "pos.sell") && (
-        <Button variant="ghost" className="min-w-0 px-2" onClick={onStaff} title={t("staff.changeEmployee")} aria-label={user?.name + " · " + t("staff.changeEmployee")}>
-          <Repeat2 /><span className="grid min-w-0 text-start"><bdi className="max-w-36 truncate">{user?.name}</bdi>
+        <Button variant="ghost" className="min-w-0 px-2" onClick={onStaff} title={t("staff.changeEmployee")}>
+          <Repeat2 /><span className="sr-only">{t("staff.changeEmployee")}</span><span className="grid min-w-0 text-start"><bdi className="max-w-36 truncate">{user?.name}</bdi>
             {user && <span className="truncate text-sm font-medium text-muted-foreground">{t(`users.role.${user.role}`)}</span>}
           </span>
         </Button>

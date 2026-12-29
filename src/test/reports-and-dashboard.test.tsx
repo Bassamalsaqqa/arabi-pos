@@ -247,6 +247,16 @@ afterEach(() => {
 });
 
 describe("SalesChart", () => {
+  it.each([0, 100])("leaves a zero period unfilled beside %i in both layouts", other => {
+    const { container } = mount(<SalesChart title="Sales" data={[
+      { key: "start", label: "09:00", value: 0 },
+      { key: "end", label: "10:00", value: other },
+    ]} emptyMessage="No sales" />, "/reports", "en");
+    const bars = container.querySelectorAll("button span[style]");
+    expect(Array.from(bars).some(bar => (bar as HTMLElement).style.width === "0%")).toBe(true);
+    expect(Array.from(bars).some(bar => (bar as HTMLElement).style.height === "0rem")).toBe(true);
+  });
+
   it("supports interactive selection, readout updates, and semantic table toggle", () => {
     mount(
       <SalesChart
@@ -331,13 +341,13 @@ describe("TenderMixCard", () => {
 });
 
 describe("ReportsPage", () => {
-  it("falls back to actual categories when hourly series is empty and avoids <details>", async () => {
+  it("falls back to the tender breakdown when hourly series is empty and avoids <details>", async () => {
     const report = makeReport({ hours: [] });
     vi.mocked(api.reports.range).mockResolvedValue(report);
 
     const { container } = mount(<ReportsPage />, `/reports?from=${DAY}&to=${DAY}`, "en");
-    await waitFor(() => expect(screen.getByText("Sales by category")).toBeVisible());
-    expect(screen.getByText(/No hourly series available/i)).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "How customers paid" })).toBeVisible());
+    expect(screen.queryByText("Sales by category")).toBeNull();
 
     // Missing-cost suppression preserved
     expect(screen.getByText(/Cost or return records are incomplete/i)).toBeVisible();

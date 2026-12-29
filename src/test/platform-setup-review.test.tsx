@@ -382,7 +382,7 @@ for (const locale of ["ar", "en"] as const) {
     api.listPlans.mockResolvedValue([trial, plan, { ...plan, id: "basic", code: "basic", monthlyPrice: null },
       { ...plan, id: "other", code: "other", currency: "USD" }]);
     mount(locale);
-    const select = await screen.findByLabelText(ar ? "الخطة" : "Plan");
+    const select = await screen.findByLabelText(ar ? "الخطة" : "Plan", { selector: "select" });
     expect(select).toHaveValue("");
     expect(within(select).getAllByRole("option").map(option => option.getAttribute("value"))).toEqual(["", "pro"]);
     const options = screen.getByTestId("setup-options");
@@ -425,7 +425,7 @@ for (const locale of ["ar", "en"] as const) {
   it("defaults only to a free trial and never silently switches to a paid rate · " + locale, async () => {
     api.listPlans.mockResolvedValue([{ ...trial, active: true, yearlyPrice: 25 }, plan]);
     mount(locale);
-    const select = await screen.findByLabelText(ar ? "الخطة" : "Plan");
+    const select = await screen.findByLabelText(ar ? "الخطة" : "Plan", { selector: "select" });
     expect(select).toHaveValue("trial");
     expect(select).not.toBeVisible();
     fireEvent.change(document.querySelector("#interval")!, { target: { value: "yearly" } });

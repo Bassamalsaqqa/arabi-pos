@@ -68,8 +68,7 @@ export default function InventoryTransfersPage() {
     {stores.isError ? <QueryState query={stores} /> : !stores.isPending && !targets.length &&
       <p className="mb-4 text-sm text-muted-foreground">{t("transfer.branches")}</p>}
     {(history.isPending || history.isError) && <QueryState query={history} />}
-    {rows?.length === 0 ? <EmptyState title={t("transfer.empty")} icon={<Package className="size-8" />}
-      action={targets.length > 0 ? <Button size="lg" onClick={() => setAdding(true)}><Plus />{t("transfer.new")}</Button> : undefined} /> :
+    {rows?.length === 0 ? <EmptyState title={t("transfer.empty")} icon={<Package className="size-8" />} /> :
       <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
         {rows?.map(row => <li key={row.id}>
           <button className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-x-3 gap-y-1.5 p-3.5 text-start [overflow-wrap:anywhere] transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring sm:p-4 [@container(min-width:42rem)]:grid-cols-[minmax(0,1fr)_9rem_13rem] [@container(min-width:42rem)]:gap-4"

@@ -65,7 +65,7 @@ for (const locale of ["ar", "en"] as const) {
     await main.getByRole("link", { name: copy["history.showAll"] }).click();
     await expect(main.getByRole("button", { name: copy["history.all"], exact: true })).toHaveAttribute("aria-pressed", "true");
     await page.goto("/");
-    await page.getByRole("banner").getByRole("link", { name: copy["nav.receipts"], exact: true }).click();
+    await page.getByRole("navigation", { name: copy["nav.group.workspace"] }).getByRole("link", { name: copy["nav.receipts"], exact: true }).click();
     await expect(main.getByRole("button", { name: copy["common.today"], exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -75,21 +75,24 @@ for (const locale of ["ar", "en"] as const) {
     await visit(page, session.token, "/", locale);
     const side = page.getByRole("complementary", { name: copy["nav.sidebar"] });
     const settings = side.locator('a[href="/settings"]');
-    await expect(settings).toBeAttached();
-    await expect(settings).not.toBeInViewport();
-    await side.getByRole("button", { name: ar ? "المزيد من الصفحات" : "More pages" }).click();
     await expect(settings).toBeInViewport({ ratio: 1 });
-    await side.getByRole("button", { name: ar ? "أعلى القائمة" : "Top of menu" }).click();
-    await expect(side.locator('a[href="/"]')).toBeInViewport({ ratio: 1 });
-
-    await page.goto("/stock-counts");
-    await expect(side.locator('a[aria-current="page"][href="/stock-counts"]')).toBeInViewport({ ratio: 1 });
-    await capture(page, "current-page-" + locale);
-    await page.setViewportSize({ width: 360, height: 740 });
-    const trigger = page.getByRole("button", { name: copy["nav.more"], exact: true });
-    await trigger.click();
+    const trigger = side.getByRole("button", { name: copy["nav.more"], exact: true });
     const menu = page.getByRole("dialog", { name: copy["nav.sidebar"] });
+    await trigger.click();
+    await expect(menu.locator('a[href="/"]')).toBeFocused();
+    await expect(menu.locator('a[href="/settings"]')).toBeVisible();
+    await menu.locator('a[href="/stock-counts"]').click();
+    await expect(menu).toBeHidden();
+    await expect(page).toHaveURL(/stock-counts$/);
+    await expect(trigger).toHaveAttribute("data-current", "true");
+    await trigger.click();
     const current = menu.locator('a[aria-current="page"][href="/stock-counts"]');
+    await expect(current).toBeInViewport({ ratio: 1 });
+    await capture(page, "current-page-" + locale);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await page.setViewportSize({ width: 360, height: 740 });
+    await trigger.click();
     await expect(current).toBeFocused();
     await expect(current).toBeInViewport({ ratio: 1 });
     await capture(page, "current-drawer-" + locale);
@@ -100,7 +103,7 @@ for (const locale of ["ar", "en"] as const) {
     await expect(trigger).toBeFocused();
   });
 
-  test("Narrow tills show the next categories without changing the current filter · " + locale, async ({ page, request }) => {
+  test("Narrow tills search categories without changing the current filter · " + locale, async ({ page, request }) => {
     const { session, headers } = await shop(request);
     const drawer = await request.post(base + "/cash-sessions", {
       headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { openingFloat: 0 },
@@ -109,27 +112,32 @@ for (const locale of ["ar", "en"] as const) {
     await page.setViewportSize({ width: 320, height: 568 });
     await visit(page, session.token, "/pos", locale);
     const rail = page.getByRole("group", { name: copy["nav.categories"] });
-    const next = rail.getByRole("button", { name: ar ? "الأقسام التالية" : "Next categories" });
-    const back = rail.getByRole("button", { name: ar ? "الأقسام السابقة" : "Previous categories" });
+    const picker = rail.getByRole("button", { name: copy["nav.categories"], exact: true });
+    const sheet = page.getByRole("dialog", { name: copy["nav.categories"] });
     const all = rail.getByRole("button", { name: new RegExp(copy["pos.allCategories"]) });
     const drinks = rail.getByRole("button", { name: ar ? /^مشروبات/ : /^Beverages/ });
-    await expect(next).toBeInViewport({ ratio: 1 });
+    await expect(picker).toBeInViewport({ ratio: 1 });
     await expect(all).toBeInViewport({ ratio: 1 });
     await expect(rail.locator("button[aria-pressed]")).toHaveCount(4);
     const tiles = page.locator(".till-grid > div");
     await expect(tiles).toHaveCount(5);
     await expect(tiles.nth(3)).toBeInViewport({ ratio: 1 });
     await capture(page, "browse-" + locale);
-    await next.click();
-    await expect(drinks).toBeInViewport({ ratio: 1 });
+    await picker.click();
+    await sheet.getByRole("textbox").fill(ar ? "مشروبات" : "Beverages");
+    await expect(sheet.getByRole("button", { name: ar ? /^مشروبات/ : /^Beverages/ })).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(picker).toBeFocused();
     await expect(all).toHaveAttribute("aria-pressed", "true");
     await expect(tiles).toHaveCount(5);
-    await drinks.click();
+    await picker.click();
+    await sheet.getByRole("button", { name: ar ? /^مشروبات/ : /^Beverages/ }).click();
+    await expect(drinks).toBeInViewport({ ratio: 1 });
     await expect(drinks).toHaveAttribute("aria-pressed", "true");
     await expect(tiles).toHaveCount(2);
-    await back.click();
+    await picker.click();
+    await sheet.getByRole("button", { name: new RegExp(copy["pos.allCategories"]) }).click();
     await expect(all).toBeInViewport({ ratio: 1 });
-    await all.click();
     await expect(tiles).toHaveCount(5);
 
     const nav = page.getByRole("navigation", { name: copy["nav.group.workspace"] });
@@ -144,7 +152,7 @@ for (const locale of ["ar", "en"] as const) {
       await expectWholeWords(all, copy["pos.allCategories"]);
       await expectWholeWords(filters.getByRole("button", { name: copy["pos.favoritesOnly"] }), copy["pos.favorites"]);
       await expectWholeWords(filters.getByRole("button", { name: copy["pos.recent"] }), copy["pos.recent"]);
-      for (const control of [back, next, filters.getByRole("button", { name: copy["pos.layout.masonry"], exact: true })]) {
+      for (const control of [picker, filters.getByRole("button", { name: copy["pos.layout.masonry"], exact: true })]) {
         await expect(control).toBeInViewport({ ratio: 1 });
         const box = await control.boundingBox();
         expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(44);
@@ -152,9 +160,14 @@ for (const locale of ["ar", "en"] as const) {
       await expect(tiles.first()).toBeInViewport({ ratio: 1 });
     }
     await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+
+    const list = filters.getByRole("button", { name: copy["pos.layout.masonry"], exact: true });
+    await list.focus();
+    await page.keyboard.press("Enter");
+    await expect(list).toBeFocused();
+    await expect(list).toHaveAttribute("aria-pressed", "true");
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await expect(next).toBeHidden();
-    await expect(back).toBeHidden();
+    await expect(picker).toBeInViewport({ ratio: 1 });
   });
 }
 
@@ -183,7 +196,7 @@ test.describe("Touch category navigation", () => {
       await page.evaluate(async () => { await document.fonts.ready; });
       for (const width of [330, 320, 310, 360]) {
         await page.setViewportSize({ width, height: 740 });
-        // A single frame can catch the strip between removing and restoring its arrows.
+        // Measure across frames to catch width oscillation when the labels wrap.
         const widths = await rail.locator(".till-category-strip").evaluate(async strip => {
           const frames = [];
           for (let frame = 0; frame < 10; frame++) {
@@ -213,8 +226,8 @@ test.describe("Touch category navigation", () => {
       const ar = locale === "ar";
       const copy = dictionaries[locale];
       const rail = page.getByRole("group", { name: copy["nav.categories"] });
-      const back = rail.getByRole("button", { name: ar ? "الأقسام السابقة" : "Previous categories" });
-      const next = rail.getByRole("button", { name: ar ? "الأقسام التالية" : "Next categories" });
+      const picker = rail.getByRole("button", { name: copy["nav.categories"], exact: true });
+      const sheet = page.getByRole("dialog", { name: copy["nav.categories"] });
       const all = rail.getByRole("button", { name: new RegExp(copy["pos.allCategories"]) });
       const drinks = rail.getByRole("button", { name: ar ? /^مشروبات/ : /^Beverages/ });
       const tiles = page.locator(".till-grid > div");
@@ -225,25 +238,22 @@ test.describe("Touch category navigation", () => {
           await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
           await expect(tiles).toHaveCount(5);
           await page.evaluate(async () => { await document.fonts.ready; });
-          await expect(back).toHaveAttribute("aria-disabled", "true");
-          await expect(next).toHaveAttribute("aria-disabled", "false");
+          await expect(picker).toBeInViewport({ ratio: 1 });
           await expect(all).toHaveAttribute("aria-pressed", "true");
           await expectWholeWords(all, copy["pos.allCategories"]);
           await capture(page, ["categories", browserName, locale, width, size].join("-"));
-          await next.tap();
-          await expect(back).toHaveAttribute("aria-disabled", "false");
-          await expect(drinks).toBeInViewport({ ratio: 1 });
-          await expect(all).toHaveAttribute("aria-pressed", "true");
-          await drinks.tap();
+          await picker.tap();
+          await expect(sheet.getByRole("button", { pressed: true })).toContainText(copy["pos.allCategories"]);
+          await sheet.getByRole("button", { name: ar ? /^مشروبات/ : /^Beverages/ }).tap();
           await expect(tiles).toHaveCount(2);
           await expect(drinks).toHaveAttribute("aria-pressed", "true");
           await expect(drinks).toBeInViewport({ ratio: 1 });
-          await back.tap();
-          await expect(all).toBeInViewport({ ratio: 1 });
-          await expect(drinks).toHaveAttribute("aria-pressed", "true");
-          await all.tap();
+          await picker.tap();
+          await expect(sheet.getByRole("button", { pressed: true })).toContainText(ar ? "مشروبات" : "Beverages");
+          await sheet.getByRole("button", { name: new RegExp(copy["pos.allCategories"]) }).tap();
           await expect(tiles).toHaveCount(5);
-          await expect(back).toHaveAttribute("aria-disabled", "true");
+          await expect(all).toBeInViewport({ ratio: 1 });
+          await expect(all).toHaveAttribute("aria-pressed", "true");
         }
       }
     });

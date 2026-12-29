@@ -108,7 +108,6 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const ticketButton = useRef<HTMLButtonElement>(null);
   const payButton = useRef<HTMLButtonElement>(null);
-  const compactMethods = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const till = canvas.current;
@@ -447,7 +446,6 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         </button>
         <button type="button" ref={payButton} className="till-pay" data-testid="show-pay"
           aria-pressed={activePane === "pay"} onClick={openPayment}>{locale === "ar" ? "الدفع" : "Pay"}</button>
-        <div ref={compactMethods} className="empty:hidden" />
       </div>
       <TicketFeedback cart={cart} />
       {scans > 0 && <div className="sr-only" role="status">{t("pos.scan.lookup")}</div>}
@@ -521,7 +519,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
               onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
           </TicketQuantities.Provider>
         </div>
-        <CartPanel compactMethods={activePane === "pay" ? compactMethods.current : null} storeReady={!!store} cart={{ ...cart, canComplete }} cashReturn={cashReturn} productsById={catalog.byId}
+        <CartPanel compactPayment={activePane === "pay"} storeReady={!!store} cart={{ ...cart, canComplete }} cashReturn={cashReturn} productsById={catalog.byId}
           reviewRequired={reviewRequired} acceptTender={!blocked && validTicket} busy={busy || scans > 0} heldCount={heldCount.data} onResume={openHeld} onComplete={requestComplete} cardApproval={approval.cardApproval}
           onHold={() => {
             if (blocked || !cart.lines.length || cart.locked || cart.paidCash || !cart.enabled.length) return;

@@ -1,5 +1,4 @@
 import type { CardApproval } from "../hooks/useDiscountApproval";
-import { createPortal } from "react-dom";
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { CheckCircle2, CreditCard, UserRound, ArrowUpFromLine, BadgePercent, Banknote, CirclePause, Minus, Pencil, Plus, ReceiptText, StickyNote, Trash2, Undo2, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,7 +25,7 @@ import { CustomerCode, TicketAccountWarning } from "./CustomerPicker";
 import { PaymentDialog } from "./PaymentDialog";
 
 interface CartPanelProps {
-  compactMethods?: HTMLElement | null;
+  compactPayment?: boolean;
   storeReady: boolean;
   cart: PosCart;
   productsById: ReadonlyMap<string, Product>;
@@ -64,8 +63,9 @@ const TicketLine = memo(function TicketLine({ line, onAction }: { line: CartLine
   const remove = () => onAction(line, "remove");
   return (
     <article className="till-line">
-      <button type="button" className="till-line-name" aria-label={(locale === "ar" ? "تعديل " : "Edit ") + name}
+      <button type="button" className="till-line-name"
         onClick={event => onAction(line, "quantity", event.currentTarget)}>
+        <span className="sr-only">{locale === "ar" ? "تعديل " : "Edit "}</span>
         {image && <ProductThumbnail src={image} className="size-12 shrink-0 object-contain" />}
         <span className="min-w-0">
           <bdi className="block text-[1.0625rem] font-bold">{catalogName(line.product, locale)}</bdi>
@@ -116,7 +116,7 @@ const TicketRows = memo(function TicketRows({ lines, onAction }: { lines: CartLi
   return lines.map(line => <TicketLine key={line.key} line={line} onAction={onAction} />);
 });
 
-export function CartPanel({ compactMethods, storeReady, cart, productsById, cashReturn, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
+export function CartPanel({ compactPayment, storeReady, cart, productsById, cashReturn, busy, acceptTender, reviewRequired, cardApproval, heldCount, claimEnded, onHold, onResume, onClear, onComplete }: CartPanelProps) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const [dialog, setDialog] = useState<"clear" | "payment" | "note" | "quantity" | "discount">();
@@ -193,6 +193,16 @@ export function CartPanel({ compactMethods, storeReady, cart, productsById, cash
     prior.current = count;
   }, [count]);
 
+  const hold = (
+    <button type="button" className="pos-action-secondary" disabled={!canHold} onClick={onHold}>
+          <CirclePause />{compactPayment ? <span className="sr-only">{t("pos.holdCart")}</span> : t("pos.holdCart")}
+        </button>
+  );
+  const clear = (
+    <button type="button" className="pos-action-secondary" title={clearLabel} disabled={!canClear} onClick={() => setDialog("clear")}>
+            <Trash2 /><span className={!compactPayment && (cart.heldLabel || claimEnded) ? undefined : "sr-only"}>{clearLabel}</span>
+          </button>
+  );
   const otherMethods = (
     <button type="button" className="pos-action-secondary" disabled={methodsDisabled}
       onClick={() => { setPaymentStart(undefined); setDialog("payment"); }}><Wallet />
@@ -206,9 +216,7 @@ export function CartPanel({ compactMethods, storeReady, cart, productsById, cash
         <h2 className="min-w-0 flex-1 font-bold [overflow-wrap:anywhere]">
           {cart.heldLabel || (locale === "ar" ? "الفاتورة" : "Ticket")} <span className="rounded-full bg-primary-soft px-2 text-sm text-primary">{count}</span>
         </h2>
-        <button type="button" className="pos-action-secondary" disabled={!canHold} onClick={onHold}>
-          <CirclePause />{t("pos.holdCart")}
-        </button>
+        {!compactPayment && hold}
         <Button variant="ghost" className="h-11 min-w-11 px-2" disabled={busy} onClick={onResume} aria-keyshortcuts="F4">
           <ArrowUpFromLine />{t("pos.resumeHeld")} <bdi>{heldCount ?? "—"}</bdi>
         </Button>
@@ -224,9 +232,7 @@ export function CartPanel({ compactMethods, storeReady, cart, productsById, cash
             onClick={() => { setDraft(cart.note); setDialog("note"); }}>
             <StickyNote className={cart.note ? "text-primary" : ""} />
           </Button>
-          <button type="button" className="pos-action-secondary" title={clearLabel} disabled={!canClear} onClick={() => setDialog("clear")}>
-            <Trash2 /><span className={cart.heldLabel || claimEnded ? undefined : "sr-only"}>{clearLabel}</span>
-          </button>
+          {!compactPayment && clear}
         </div>
       </header>
 
@@ -276,7 +282,7 @@ export function CartPanel({ compactMethods, storeReady, cart, productsById, cash
             </div>}
           </>}
         </div>
-        {compactMethods ? createPortal(otherMethods, compactMethods) : <div className="till-methods till-actions">
+        {!compactPayment && <div className="till-methods till-actions">
           {hasCash && <button type="button" className="till-cash-method" disabled={!takeCash} onClick={() => document.getElementById("cash-received")?.focus()}>
             <Banknote />{t("receipt.method.cash")}
           </button>}
@@ -324,7 +330,8 @@ export function CartPanel({ compactMethods, storeReady, cart, productsById, cash
           </div>}
         </>}
         {storeReady && !cart.enabled.length && <p className="text-sm text-destructive">{t("pos.noEnabled")}</p>}
-        <div className="till-actions">
+        <div className={compactPayment ? "till-actions compact-actions" : "till-actions"}>
+          {compactPayment && <>{hold}{otherMethods}{clear}</>}
           <button type="button" className="pos-action-primary" aria-keyshortcuts="F8" onClick={onComplete} disabled={busy || !cart.canComplete}>
             <CheckCircle2 />{t("pos.complete")} <kbd aria-hidden="true" className="hidden rounded border border-current/30 px-1.5 text-xs lg:inline-block">F8</kbd>
           </button>

@@ -51,7 +51,8 @@
 .till-search { grid-area: search; min-width: 0; }
 .till-search :is(label, input) { background: hsl(var(--arabi-paper)); border: none; }
 .till-categories { grid-area: categories; min-width: 0; display: flex; gap: 8px; }
-.till-category-strip { scrollbar-width: thin; }
+.till-category-strip { scrollbar-width: thin; padding: 1px; }
+.till-category-strip button { min-width: 44px; }
 .till-results { grid-area: results; container: products / inline-size; }
 .till-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 100%), 1fr));
@@ -151,8 +152,8 @@
 .till-amounts > div {
   flex: 1 1 8rem;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column; align-items: start;
+
   justify-content: space-between;
   column-gap: 6px;
   min-width: 0;
@@ -216,7 +217,7 @@
   .till-head, .till-payment { padding: 8px; }
   .till-line { margin-inline: 8px; }
   .till-line-actions button { padding-inline: 4px; }
-  .till-methods button svg, .till-tools button:not([aria-label]) svg:not(.lucide-trash-2) { display: none; }
+  .till-methods button svg, .till-tools button:not([aria-label], .pos-action-secondary) svg { display: none; }
 }
 @container ticket (width < 19rem) {
   .till-line { grid-template-columns: minmax(0, 1fr); }
@@ -230,8 +231,20 @@
   .till-workspace { grid-template-columns: minmax(0, 1fr) clamp(352px, 36vw, 384px); gap: 10px; padding-inline-start: 10px; }
 }
 @container till (height < 620px) {
-  .till-payment, .till-head { padding-block: 4px; gap: 4px; }
-  .till-actions .pos-action-primary { min-height: 54px; }
+  .till-payment, .till-head { padding-block: 1px; gap: 2px; }
+  .till-actions .pos-action-primary { min-height: 48px; }
+  .till-addition { font-size: .875rem; line-height: 1.25; padding-inline: 4px; gap: 4px; }
+  .till-products { gap: 5px; }
+  .till-grid > div > button:first-child { min-height: 90px; padding: 5px 7px; gap: 1px; }
+  .till-grid > div > button:first-child > .order-first { min-height: 30px; }
+  .till-payment .till-amounts > div > bdi { font-size: 1.375rem; }
+  .till-cash { padding-block: 0; }
+  .till-cash #cash-received { height: 44px; }
+  .till-methods { padding: 0; }
+  .till-methods button, .cash-chip { padding-block: 1px; line-height: 1.15; }
+  .till-head button { padding-block: 0; }
+  .till-workspace { padding-block-start: 6px; }
+  .till-ticket { margin-block-start: -6px; }
 }
 .pos-canvas[data-single=true] {
   .till-switch { display: flex; gap: 6px; padding: 6px 10px; background: hsl(var(--arabi-paper)); }
@@ -246,30 +259,44 @@
 }
 /* Keep category names and filters readable as the cashier increases text. */
 @container catalog (width < 26rem) {
-  .till-search { grid-row: 1; display: grid; grid-template-columns: 1fr 1fr 44px; grid-template-rows: auto minmax(44px,auto); gap: 8px 4px; justify-content: end; }
+  .till-search { grid-row: 1; display: grid; grid-template-columns: 1fr 1fr 44px 44px; grid-template-rows: auto minmax(44px,auto); gap: 8px 4px; justify-content: end; }
   .till-search > div:first-child { grid-column: 1 / -1; width: 100cqi; justify-self: end; }
   .till-filters { display: contents; }
   .till-filters button { background: hsl(var(--arabi-paper)); min-width: 44px; width: 100%; min-height: 44px; height: auto; }
-  .till-filters > button:nth-child(n+3)[aria-pressed=true] { display: none; }
+  .till-filters button:has(span) { padding-inline: 2px; }
   .till-filters > button[aria-pressed=true] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
   .till-filters button span { display: inline; font-size: clamp(14px, .875rem, 4.8cqi); }
   .till-filters button:has(span) svg, .till-category-strip button svg { display: none; }
-  .till-category-strip button { padding-inline: 6px; gap: 4px; font-size: min(1rem, 6cqi); }
-  .till-category-label { max-width: 42cqi; white-space: normal; overflow-wrap: anywhere; }
+  .till-categories > button { width: 48px; height: 48px; }
+  .till-category-strip button { padding-inline: 6px; gap: 4px; font-size: min(1rem, 5.5cqi); }
+  .till-category-label { max-width: min(37cqi, 106px); white-space: normal; overflow-wrap: anywhere; }
   .till-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .till-search label { padding-inline: 46px; height: 48px; }
+  .till-search label { padding-inline: 50px; height: 48px; }
+  .till-search button.absolute { inset-block-start: 2px; }
+  .till-search button.absolute:last-child { inset-inline-end: 2px; }
   .till-search button.absolute { width: 44px; height: 44px; }
 }
-@container till (height < 472px) {
-  .till-switch .till-pay { display: inline-flex; }
+@container till (height < 540px) {
   .pos-canvas[data-single=true] .till-switch { padding: 2px 4px; gap: 4px; }
-  .till-switch[data-pane=pay] .till-pay { flex: none; }
-  .till-switch[data-pane=pay] .pos-action-secondary { width: 100%; }
-  .till-switch[data-pane=pay] .pos-action-secondary { background: hsl(var(--arabi-well)); }
-  .till-switch[data-pane=pay] .pos-action-secondary svg { display: none; }
-  .pos-canvas[data-single=true] .till-switch[data-pane=pay] button { font-size: 1rem; padding-inline: 4px; }
-  .till-switch[data-pane=pay] > div { flex: 1.3; min-width: 44px; }
-  .till-switch[data-pane=products] [data-testid=show-ticket] { min-height: 44px; }
+  .till-workspace[data-pane=products] { padding-block-start: 3px; }
+  .till-workspace .till-products { gap: 4px; }
+  .till-search { row-gap: 4px; }
+  .till-amounts { line-height: 1.15; }
+  .till-payment, .till-head { padding-inline: 5px; }
+  .till-payment .till-amounts > div > bdi { font-size: 1.25rem; }
+  .till-head { line-height: 1.15; }
+  .till-amounts > div { flex-direction: column; align-items: start; flex-wrap: nowrap; }
+  .till-amounts > div > span { font-size: .9375rem; line-height: 1.35; }
+  .till-amounts > div > bdi { line-height: 1.15; }
+}
+@container till (height < 440px) or ((width < 34rem) and (height < max(472px, 26rem))) {
+  .till-switch .till-pay { display: inline-flex; }
+  .pos-canvas[data-single=true] .till-switch[data-pane] { order: 0; display: grid; grid-template-columns: 1fr 1.5fr 1fr; }
+  .pos-canvas[data-single=true] .till-switch[data-pane=products] > button:first-child { display: inline-flex; }
+  .pos-canvas[data-single=true] .till-switch [data-testid=show-ticket] { font-size: 1rem; min-height: 44px; padding: 1px; justify-content: center; }
+  .till-switch [data-testid=show-ticket] bdi { display: none; }
+  .till-switch button { line-height: 1.08; padding-block: 0; }
+  .till-workspace[data-loading=true] .till-payment,
   .till-workspace[data-separate=true][data-pane=ticket] .till-payment { display: none; }
   .till-workspace[data-pane=pay] .till-ticket { grid-template-rows: auto auto; align-content: safe center; }
   .till-workspace[data-pane=pay] :is(.till-head, .till-lines) { display: none; }
@@ -286,8 +313,9 @@
   .till-payment { padding: 2px 6px; gap: 4px; }
   .till-methods { padding: 0; }
   .till-payment .till-amounts > div > bdi { font-size: 1.25rem; }
-  .till-amounts > div > span { font-size: .9375rem; }
+  .till-amounts > div > span { font-size: .9375rem; line-height: 1.35; }
   .till-cash { padding-block: 0; }
+  .till-cash #cash-received { height: 44px; }
   .till-methods button { padding-block: 0; }
   @container ticket (width >= 28rem) {
     .till-payment:has(.till-amounts + .till-cash) {
@@ -298,4 +326,18 @@
     .till-payment:has(.till-amounts + .till-cash) .till-cash { grid-column: 2; grid-row: 1; }
     .till-cash label svg { display: none; }
   }
+}
+
+.compact-actions { display: grid; grid-template-columns: 44px 1fr 44px 1.22fr; gap: 3px; }
+.till-actions.compact-actions button { padding: 2px; font-size: min(1rem, 18px); line-height: 1.25; }
+.compact-actions .pos-action-secondary { background: hsl(var(--arabi-well)); }
+.compact-actions button:nth-child(2) svg, .compact-actions .pos-action-primary svg { display: none; }
+@container till (height < 405px) {
+  .till-workspace .till-grid > div > button:first-child { padding-block: 3px; }
+  .till-payment { gap: 2px; padding-block: 1px; }
+  .till-payment:has(.till-cash-correction) { padding-block-start: 6px; }
+  .till-payment .till-amounts > div > bdi { font-size: 1.25rem; }
+  .till-cash #cash-received { height: 44px; }
+  .till-actions.compact-actions button { font-size: min(1rem, 17px); }
+  .till-notes .cash-chip { padding-inline: 1px; line-height: 1.1; }
 }

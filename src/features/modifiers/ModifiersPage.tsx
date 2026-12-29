@@ -32,8 +32,7 @@ export default function ModifiersPage() {
       <Button size="lg" disabled={!query.data} onClick={() => setEdit("add")}><Plus />{t("modifiers.add")}</Button>
     } />
     {(query.isPending || query.isError) && <QueryState query={query} />}
-    {query.data?.length === 0 && <EmptyState icon={<SlidersHorizontal className="size-8" />} title={t("modifiers.first")}
-      action={<Button size="lg" onClick={() => setEdit("add")}><Plus />{t("modifiers.add")}</Button>} />}
+    {query.data?.length === 0 && <EmptyState icon={<SlidersHorizontal className="size-8" />} title={t("modifiers.first")} />}
     <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,23rem),1fr))] items-start gap-4">
       {query.data?.map(group => {
         const name = catalogName(group, locale);

@@ -182,13 +182,13 @@ test("a fresh till follows the shop language until the operator chooses one", as
   await expect(field(page, "Store name")).toHaveValue("Ramallah");
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   expect(await page.evaluate(() => localStorage.getItem("pos.locale"))).toBeNull();
-  await button(page, "العربية").click();
+  await page.getByRole("banner").getByRole("button", { name: "العربية", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await expect(page.getByRole("main")).toContainText("رام الله");
   await page.reload();
   await expect(field(page, "اسم المتجر")).toHaveValue("Ramallah");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  await button(page, "English").click();
+  await page.getByRole("banner").getByRole("button", { name: "English", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   await expect(field(page, "Store name")).toHaveValue("Ramallah");
 });

@@ -31,7 +31,7 @@ async function checkKeys(dialog: Locator) {
 }
 
 async function checkActions(page: Page) {
-  const actions = page.locator(".till-actions > button");
+  const actions = page.locator(".pos-action-primary, .pos-action-secondary");
   await expect(actions).toHaveCount(4);
   for (const button of await actions.all()) await expect(button).toBeInViewport({ ratio: 1 });
   const issues = await actions.evaluateAll(buttons => buttons.flatMap(button => {
