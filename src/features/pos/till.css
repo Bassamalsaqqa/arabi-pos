@@ -16,7 +16,7 @@
 }
 /* The ring can equal the store's primary fill. Its text color already
    contrasts with that fill. Leave a gap and stay inside scrolling panes. */
-:is(.pos-canvas, .till-correction) button:is(.bg-primary, .pos-action-primary):focus-visible {
+:is(.pos-canvas, .till-correction) button:is(.bg-primary, .pos-action-primary, [aria-pressed=true], [data-testid=show-ticket]):focus-visible {
   outline: 3px solid currentColor;
   outline-offset: -4px;
 }
@@ -293,8 +293,15 @@
   .till-switch .till-pay { display: inline-flex; }
   .pos-canvas[data-single=true] .till-switch[data-pane] { order: 0; display: grid; grid-template-columns: 1fr 1.5fr 1fr; }
   .pos-canvas[data-single=true] .till-switch[data-pane=products] > button:first-child { display: inline-flex; }
-  .pos-canvas[data-single=true] .till-switch [data-testid=show-ticket] { font-size: 1rem; min-height: 44px; padding: 1px; justify-content: center; }
-  .till-switch [data-testid=show-ticket] bdi { display: none; }
+  /* Reserve both lines even on Pay so a restored ticket cannot shift the touch target. */
+  .pos-canvas[data-single=true] .till-switch [data-testid=show-ticket] {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding: 0 1px;
+    font-size: 1rem;
+    min-height: max(44px, 2lh);
+  }
   .till-switch button { line-height: 1.08; padding-block: 0; }
   .till-workspace[data-loading=true] .till-payment,
   .till-workspace[data-separate=true][data-pane=ticket] .till-payment { display: none; }

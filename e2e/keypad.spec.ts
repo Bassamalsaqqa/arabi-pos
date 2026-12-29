@@ -205,7 +205,15 @@ test.describe("touch tender", () => {
         await page.getByRole("main").evaluate(el => { el.scrollTop = 0; });
         await tap(page, resume);
         await expect(resume).toHaveCount(0);
-        await expect(page.getByTestId("show-ticket")).toContainText("4.00");
+        const ticket = page.getByTestId("show-ticket");
+        const total = ticket.locator("bdi");
+        await expect(ticket).toHaveAttribute("aria-pressed", "false");
+        await expect(total).toContainText("4.00");
+        await expect(total).toBeInViewport({ ratio: 1 });
+        await tap(page, ticket);
+        await expect(ticket).toHaveAttribute("aria-pressed", "true");
+        await expect(total).toContainText("4.00");
+        await expect(total).toBeInViewport({ ratio: 1 });
         await tap(page, page.getByTestId("show-pay"));
         await expect(page.locator("#cash-received")).toBeEnabled();
         const current = await request.get(base + "/cash-sessions/" + next.id + "/stats", { headers });

@@ -166,6 +166,11 @@ for (const locale of ["ar", "en"] as const) {
     await page.keyboard.press("Enter");
     await expect(list).toBeFocused();
     await expect(list).toHaveAttribute("aria-pressed", "true");
+    await expect(list).toHaveCSS("outline-style", "solid");
+    await expect.poll(() => list.evaluate(el => {
+      const style = getComputedStyle(el);
+      return style.outlineColor === style.color && style.outlineColor !== style.backgroundColor;
+    })).toBe(true);
     await page.setViewportSize({ width: 1920, height: 1080 });
     await expect(picker).toBeInViewport({ ratio: 1 });
   });
