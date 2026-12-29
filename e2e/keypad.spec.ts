@@ -439,9 +439,27 @@ for (const [profile, chromium, webkit] of [
       await page.setViewportSize(portrait);
       await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
       const show = profile === "phone" ? "show-pay" : "show-ticket";
-      await tap(page, page.getByTestId(show));
       const cash = page.locator("#cash-received");
-      await tap(page, cash);
+      await expect(cash).toBeHidden();
+      // Tap where the field first appears. A fresh measurement after the pane
+      // opens can miss a layout shift between the first paint and touch-down.
+      const firstTarget = await cash.evaluateHandle(field => ({
+        point: new Promise<{ x: number; y: number }>(resolve => {
+          const observer = new ResizeObserver(() => {
+            const box = field.getBoundingClientRect();
+            if (!box.width || !box.height) return;
+            observer.disconnect();
+            resolve({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+          });
+          observer.observe(field);
+        }),
+      }));
+      await tap(page, page.getByTestId(show));
+      await expect(cash).toBeEnabled();
+      await expect(cash).toBeInViewport({ ratio: 1 });
+      const point = await firstTarget.evaluate(target => target.point);
+      await firstTarget.dispose();
+      await page.touchscreen.tap(point.x, point.y);
       await expect(cash).toBeFocused();
       const open = page.getByRole("button", { name: ar ? "فتح لوحة الأرقام" : "Open numeric keypad", exact: true });
       await tap(page, open);

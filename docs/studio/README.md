@@ -67,6 +67,12 @@ Read each image from left to right. The first panel shows main, the second shows
 | Rejected sale, ₪10.00 to return | [Cash action](recovery/last-unit-phone-ar.png) | [Cash action](recovery/last-unit-phone-en.png) |
 | Eight scans, before saving | [Scanner and count](recovery/count-ar.png) | [Scanner and count](recovery/count-en-320.png) |
 
+### Reduced motion and cash focus
+
+[All four jobs passed on d6d3bd9](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52531737302), but three of the 764 browser cases required retries to focus the cash field. With reduced motion enabled, a global transition duration caused a layout change after the field first appeared. Across 24 local desktop and tablet probes at 125% type, the field moved down 68 pixels in Chromium and 49.5 or 56 pixels in WebKit. That displaced its center outside the 60-pixel field.
+
+The rotation test now taps the center recorded at first appearance. It reproduced the miss on both engines before the fix. Disabling transitions under reduced motion kept the target usable. All 28 local rotation and restored-payment cases passed with retries disabled, including the original ticket, receipt and cash-balance checks. Independent review found no application dependency on transition completion.
+
 ## Timings and output sizes
 
 Chromium 151.0.7922.34 on one Linux worker, English, 1366 × 768, five-item market catalog, one operator, open drawer, local Laravel and SQLite. Each build received 12 fresh browser contexts, each followed by a warm navigation. Timings include Playwright dispatch and visibility checks. Readiness includes font loading. The modal measurement follows a warm-up. Scanner timing starts at Enter. The final three rows start at the same click. Nearest-rank p95 is the maximum in this small sample. Treat tail changes as observations, not predictions for a shop terminal.
