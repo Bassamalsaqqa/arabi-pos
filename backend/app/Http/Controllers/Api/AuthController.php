@@ -140,7 +140,7 @@ class AuthController extends Controller
                 'id' => $tenant->id, 'companyCode' => $tenant->company_code, 'name' => $tenant->name,
                 'nameAr' => $tenant->name_ar, 'ownerName' => $tenant->owner_name,
                 'ownerEmail' => $tenant->owner_email, 'city' => $tenant->city,
-                'plan' => $tenant->plan, 'status' => $tenant->status,
+                'plan' => $tenant->plan, 'status' => $tenant->status, 'isPractice' => $tenant->is_practice,
                 'createdAt' => $tenant->created_at?->toIso8601String(),
             ],
             'stores' => $stores->map(fn (Store $store) => $this->storeData($store))->values(),

@@ -1,0 +1,217 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\PlatformAdmin;
+use App\Models\PlatformAuditLog;
+use App\Models\Store;
+use App\Models\Tenant;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
+use Tests\TestCase;
+
+class PracticeProvisioningTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const URL = '/api/v1/admin/tenants';
+
+    private string $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->admin = PlatformAdmin::create(['name' => 'Ops', 'email' => 'ops@example.test', 'active' => true, 'password' => 'test-only'])
+            ->createToken('test', ['admin.tenants.manage', 'admin.billing.manage'])->plainTextToken;
+    }
+
+    private function company(string $code): array
+    {
+        return [
+            'name' => 'Shop '.$code, 'companyCode' => $code, 'branchName' => 'Main',
+            'ownerName' => 'Owner', 'ownerUsername' => 'owner', 'ownerEmail' => $code.'@example.test', 'ownerPassword' => 'test-'.$code,
+        ];
+    }
+
+    private function cleanStart(string $id): array
+    {
+        return $this->company('real') + [
+            'practiceSourceId' => $id, 'practiceReviewed' => true, 'preset' => 'blank', 'isPractice' => false,
+            'plan' => 'trial', 'planRevision' => 1, 'status' => 'trial', 'billingInterval' => 'monthly', 'rate' => 0,
+            'expectedTrialDurationDays' => 14,
+        ];
+    }
+
+    private function create(array $data, ?string $key = null): TestResponse
+    {
+        Auth::forgetGuards();
+
+        return $this->withToken($this->admin)->postJson(self::URL, $data, $key ? ['Idempotency-Key' => $key] : []);
+    }
+
+    private function login(string $code, bool $practice): string
+    {
+        Auth::forgetGuards();
+
+        return $this->flushHeaders()->postJson('/api/v1/auth/login', ['companyCode' => $code, 'username' => 'owner', 'password' => 'test-'.$code])
+            ->assertOk()->assertJsonPath('data.tenant.isPractice', $practice)
+            ->assertJsonMissingPath('data.tenant.realTenantId')->assertJsonMissingPath('data.tenant.practiceSourceId')->json('data.token');
+    }
+
+    public function test_only_deliberately_marked_shops_are_practice_and_the_marker_is_immutable(): void
+    {
+        $legacy = $this->create($this->company('legacy') + ['preset' => 'market'])->assertCreated()
+            ->assertJsonPath('data.tenant.isPractice', false)->assertJsonPath('data.tenant.productsCount', 5)->json('data.tenant.id');
+        $demo = $this->company('demo') + ['isPractice' => true];
+        $this->create($demo + ['preset' => 'market'])->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        foreach ([$demo, $demo + ['preset' => 'blank'], ['isPractice' => 'true', 'preset' => 'market'] + $demo] as $invalid) {
+            $this->create($invalid, 'seed')->assertUnprocessable();
+        }
+        $source = $this->create($demo + ['preset' => 'market'], 'seed')->assertCreated()
+            ->assertJsonPath('data.tenant.isPractice', true)->assertJsonPath('data.tenant.realTenantId', null)->json('data.tenant.id');
+        $this->create($demo + ['preset' => 'market'], 'seed')->assertCreated()->assertJsonPath('data.tenant.id', $source);
+        $this->assertDatabaseCount('stock_movements', 10);
+        foreach ([[$legacy, ['isPractice' => true]], [$source, ['isPractice' => false]], [$legacy, ['practiceSourceId' => $source]]] as [$id, $patch]) {
+            $this->patchJson(self::URL.'/'.$id, $patch)->assertUnprocessable();
+        }
+        $this->create($this->cleanStart($legacy), 'convert')->assertUnprocessable()->assertJsonValidationErrors('practiceSourceId', 'error.fields');
+        $this->assertDatabaseCount('platform_audit_logs', 2);
+        $this->getJson('/api/v1/admin/plans/plan_trial/retirement-impact')->assertOk()
+            ->assertJsonFragment(['id' => $source, 'menuStops' => false])->assertJsonFragment(['id' => $legacy, 'menuStops' => true]);
+        $this->travel(15)->days();
+        $this->getJson('/api/v1/admin/overview')->assertOk()
+            ->assertJsonFragment(['tenantId' => $source, 'isPractice' => true, 'reasons' => ['trial_expired']])
+            ->assertJsonFragment(['tenantId' => $legacy, 'isPractice' => false, 'reasons' => ['trial_expired']]);
+    }
+
+    public function test_migration_retry_keeps_practice_private_and_downgrade_refuses_to_erase_the_marker(): void
+    {
+        $this->create($this->company('paid') + ['isPractice' => true, 'preset' => 'cafe', 'plan' => 'pro', 'status' => 'active',
+            'billingInterval' => 'monthly', 'rate' => 99], 'paid')->assertCreated()->assertJsonPath('data.tenant.isPractice', true);
+        $migration = require database_path('migrations/2026_12_29_080000_mark_practice_tenants.php');
+        $migration->up();
+        $this->assertTrue(Tenant::sole()->is_practice);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Preserve practice restrictions');
+        $migration->down();
+    }
+
+    public function test_clean_start_requires_fresh_credentials_review_and_current_terms_before_any_write_survives(): void
+    {
+        $source = $this->create($this->company('demo') + ['isPractice' => true, 'preset' => 'market'], 'seed')->assertCreated()->json('data.tenant.id');
+        $body = $this->cleanStart($source);
+        $this->create($body)->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        foreach (['plan', 'status', 'rate', 'billingInterval', 'planRevision', 'expectedTrialDurationDays', 'practiceReviewed'] as $field) {
+            $this->create(array_diff_key($body, [$field => true]), 'convert')->assertUnprocessable()->assertJsonValidationErrors($field, 'error.fields');
+        }
+        foreach ([
+            'practiceSourceId' => 'invalid', 'practiceReviewed' => 'true', 'isPractice' => true, 'preset' => 'market',
+            'companyCode' => ' DEMO ', 'ownerEmail' => 'DEMO@example.test', 'ownerPassword' => 'test-demo',
+            'planRevision' => 2, 'rate' => 1, 'expectedTrialDurationDays' => 15,
+        ] as $field => $value) {
+            $this->create([$field => $value] + $body, 'convert')->assertUnprocessable()->assertJsonValidationErrors($field, 'error.fields');
+        }
+
+        // Fail at the last write, after the subscription, owner and branch have been inserted.
+        $interrupt = true;
+        PlatformAuditLog::creating(function () use (&$interrupt): void {
+            if ($interrupt) {
+                throw ValidationException::withMessages(['interrupted' => ['Simulated audit failure']]);
+            }
+        });
+        $this->create($body, 'convert')->assertUnprocessable()->assertJsonValidationErrors('interrupted', 'error.fields');
+        foreach (['tenants', 'platform_subscriptions', 'users', 'stores', 'store_user', 'platform_audit_logs'] as $table) {
+            $this->assertDatabaseCount($table, 1);
+        }
+        $this->assertDatabaseCount('stock_movements', 5);
+        $this->login('demo', true);
+        $interrupt = false;
+        $this->create($body, 'convert')->assertCreated();
+        $this->assertDatabaseCount('platform_audit_logs', 2);
+    }
+
+    public function test_clean_start_replays_without_moving_books_or_affecting_either_demo(): void
+    {
+        $a = $this->create($this->company('market') + ['isPractice' => true, 'preset' => 'market'], 'market')->assertCreated()->json('data');
+        $b = $this->create($this->company('cafe') + ['isPractice' => true, 'preset' => 'cafe'], 'cafe')->assertCreated()->json('data');
+        $store = Store::findOrFail($a['store']['id']);
+        $merchant = $this->login('market', true);
+        $session = $this->withToken($merchant)->postJson('/api/v1/cash-sessions', ['openingFloat' => 0], ['Idempotency-Key' => 'open'])
+            ->assertCreated()->json('data.id');
+        $items = [['productId' => $store->products()->where('sku', 'MKT-100')->sole()->id, 'quantity' => 2]];
+        $this->postJson('/api/v1/held-orders', ['items' => $items, 'paymentMethod' => 'cash'], ['Idempotency-Key' => 'hold'])->assertCreated();
+        $sale = $this->postJson('/api/v1/orders', ['cashSessionId' => $session, 'items' => $items,
+            'payments' => [['method' => 'cash', 'amount' => 8, 'tenderedAmount' => 8, 'changeAmount' => 0]],
+        ], ['Idempotency-Key' => 'sale'])->assertCreated()->json('data');
+        $refund = $this->quotedRefund(['cashSessionId' => $session, 'originalOrderId' => $sale['id'],
+            'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'restock']],
+            'refundMethod' => 'cash', 'reasonCode' => 'changed_mind', 'mode' => 'refund']);
+        $this->postJson('/api/v1/orders/refunds', $refund, ['Idempotency-Key' => 'refund'])->assertCreated();
+        $customer = $store->customers()->create(['name' => 'Practice customer']);
+        $this->postJson('/api/v1/customers/'.$customer->id.'/opening-balance', ['amount' => 32, 'effectiveDate' => now()->toDateString(),
+            'note' => 'Opening'], ['Idempotency-Key' => 'opening'])->assertCreated();
+        $supplier = $store->suppliers()->create(['name' => 'Practice supplier']);
+        $supplier->bills()->create(['store_id' => $store->id, 'supplier_name' => $supplier->name, 'total_amount' => 15, 'remaining_amount' => 15]);
+        $before = $this->counts($store->id);
+        $other = $this->counts($b['store']['id']);
+        $this->assertSame([
+            'products' => 5, 'stock_movements' => 7, 'orders' => 2, 'payments' => 2,
+            'held_orders' => 1, 'cash_sessions' => 1, 'customer_debt_movements' => 1, 'supplier_bills' => 1,
+        ], array_slice($before, 0, 8));
+        $this->assertSame(4, $other['products']);
+        $this->assertSame(0, $other['stock_movements']);
+
+        $body = ['plan' => 'pro', 'status' => 'active', 'rate' => 99] + $this->cleanStart($a['tenant']['id']);
+        unset($body['expectedTrialDurationDays']);
+        $this->postJson(self::URL, $body, ['Idempotency-Key' => 'convert'])->assertForbidden();
+        $result = $this->create($body, 'convert')->assertCreated()->assertJsonPath('data.tenant.isPractice', false)->json('data');
+        $this->create($body, 'convert')->assertCreated()->assertJsonPath('data', $result);
+        $this->create(['name' => 'Changed'] + $body, 'convert')->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $this->create($this->company('second') + $body, 'second')->assertUnprocessable()->assertJsonValidationErrors('practiceSourceId', 'error.fields');
+        $real = Tenant::findOrFail($result['tenant']['id']);
+        $this->getJson(self::URL.'/'.$a['tenant']['id'])->assertOk()->assertJsonPath('data.tenant.realTenantId', $real->id);
+        $this->getJson(self::URL)->assertOk()->assertJsonFragment(['realTenantId' => $real->id, 'isPractice' => true]);
+        $this->assertSame($a['tenant']['id'], $real->practice_source_id);
+        $this->assertTrue(Hash::check($body['ownerPassword'], $real->users()->sole()->password));
+        $this->assertSame(0, $real->users()->sole()->tokens()->count());
+        $this->assertSame('ok', $real->subscription->billing_status);
+        $this->assertSame($before, $this->counts($store->id));
+        $this->assertSame($other, $this->counts($b['store']['id']));
+        $this->assertSame(array_fill_keys(array_keys($before), 0), $this->counts($real->stores()->sole()->id));
+        foreach (['tenants', 'platform_subscriptions', 'stores', 'users', 'store_user', 'platform_audit_logs'] as $table) {
+            $this->assertDatabaseCount($table, 3);
+        }
+        foreach (['platform_invoices', 'platform_invoice_events', 'platform_invoice_sequences'] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
+        $audit = PlatformAuditLog::where('tenant_id', $real->id)->sole()->after_json;
+        $this->assertSame($a['tenant']['id'], $audit['practiceSourceId']);
+        $this->assertTrue($audit['practiceReviewed']);
+        $this->assertArrayNotHasKey('ownerPassword', $audit);
+        $this->assertArrayNotHasKey('ownerEmail', $audit);
+        Auth::forgetGuards();
+        $this->withToken($merchant)->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('data.tenant.isPractice', true)
+            ->assertJsonMissingPath('data.tenant.realTenantId');
+        $this->login('real', false);
+    }
+
+    private function counts(string $store): array
+    {
+        $counts = [];
+        foreach (['products', 'stock_movements', 'orders', 'payments', 'held_orders', 'cash_sessions', 'customer_debt_movements',
+            'supplier_bills', 'customers', 'suppliers', 'categories', 'registers', 'business_audit_logs', 'store_receipt_sequences',
+            'store_online_menus', 'customer_payment_sequences', 'expenses', 'customer_store_credit_movements'] as $table) {
+            $query = DB::table($table);
+            if ($table === 'payments') {
+                $query->join('orders', 'orders.id', 'payments.order_id');
+            }
+            $counts[$table] = $query->where('store_id', $store)->count();
+        }
+
+        return $counts;
+    }
+}

@@ -29,9 +29,10 @@ final class PlatformOverviewController extends Controller
         $today = $now->setTimezone(StoreTime::DEFAULT_TIMEZONE)->startOfDay();
         $month = $today->startOfMonth();
         $date = $today->toDateString();
-        $tenants = Tenant::with('subscription')->get(['id', 'company_code', 'name', 'name_ar', 'plan', 'status', 'billing_managed']);
+        $tenants = Tenant::with('subscription')->get(['id', 'company_code', 'name', 'name_ar', 'plan', 'status', 'billing_managed', 'is_practice']);
+        $practice = Tenant::withTrashed()->where('is_practice', true)->select('id');
         $plans = PlatformPlan::get(['id', 'code', 'active', 'currency'])->keyBy('id');
-        $invoices = PlatformInvoice::where('currency', 'ILS');
+        $invoices = PlatformInvoice::whereNotIn('tenant_id', $practice)->where('currency', 'ILS');
         $overdue = (clone $invoices)->whereIn('status', InvoiceLedger::RECEIVABLES)->where('due_on', '<', $date)
             ->selectRaw('tenant_id, SUM(ROUND(amount * 100)) as cents, MIN(due_on) as oldest, COUNT(*) as bills')
             ->groupBy('tenant_id')->get()->keyBy('tenant_id');
@@ -39,8 +40,8 @@ final class PlatformOverviewController extends Controller
             ->where('issued_at', '>=', $month->utc())->where('issued_at', '<', $today->addDay()->utc())
             ->selectRaw('SUM(ROUND(amount * 100)) as cents, COUNT(*) as bills')->first();
         $collections = PlatformCollections::totals(PlatformCollections::entries($month->toDateString(), $date));
-        $conflicts = InvoiceLedger::conflicts()->pluck('tenant_id');
-        $unknown = PlatformInvoice::where('status', '!=', 'void')->where(fn ($q) => $q->where('currency', '!=', 'ILS')->orWhereNull('due_on')
+        $conflicts = InvoiceLedger::conflicts()->whereNotIn('tenant_id', $practice)->pluck('tenant_id');
+        $unknown = PlatformInvoice::whereNotIn('tenant_id', $practice)->where('status', '!=', 'void')->where(fn ($q) => $q->where('currency', '!=', 'ILS')->orWhereNull('due_on')
             ->orWhereNull('service_from')->orWhereNull('service_until')->orWhereColumn('service_from', '>=', 'service_until')
             ->orWhere(fn ($query) => $query->where('status', 'paid')->whereDoesntHave('events', fn ($events) => $events->where('kind', 'payment'))))
             ->pluck('tenant_id');
@@ -54,9 +55,9 @@ final class PlatformOverviewController extends Controller
             $access = SubscriptionAccess::for($tenant, $now);
             $incomplete = ! $sub || ! $plan || $plan->code !== $tenant->plan || $sub->currency !== 'ILS'
                 || $sub->rate === null || ! in_array($sub->billing_interval, ['monthly', 'yearly'], true);
-            if ($incomplete) {
+            if ($incomplete && ! $tenant->is_practice) {
                 $uncertain++;
-            } elseif ($sub->status === 'active' && in_array($access['mode'], ['full', 'warning'], true)) {
+            } elseif (! $tenant->is_practice && $sub->status === 'active' && in_array($access['mode'], ['full', 'warning'], true)) {
                 $active++;
                 if ($sub->billing_interval === 'yearly') {
                     $yearly += Money::cents($sub->rate);
@@ -72,7 +73,7 @@ final class PlatformOverviewController extends Controller
             if ($reasons) {
                 $attention[] = [
                     'tenantId' => $tenant->id, 'name' => $tenant->name, 'nameAr' => $tenant->name_ar,
-                    'companyCode' => $tenant->company_code, 'reasons' => $reasons, 'access' => $access['mode'],
+                    'companyCode' => $tenant->company_code, 'isPractice' => $tenant->is_practice, 'reasons' => $reasons, 'access' => $access['mode'],
                     'deadline' => $access['mode'] === 'grace' ? $access['graceEndsAt'] : $access['endsAt'],
                     'oldestDue' => $debt?->oldest, 'overdue' => Money::decimal((int) $debt?->cents),
                 ];

@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Tenant;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -12,7 +13,9 @@ final class PlatformCollections
 
     public static function entries(string $from, string $to): Builder
     {
-        return DB::table('platform_invoice_events as entry')->where('entry.currency', 'ILS')
+        return DB::table('platform_invoice_events as entry')->join('platform_invoices as bill', 'bill.id', 'entry.invoice_id')
+            ->whereNotIn('bill.tenant_id', Tenant::withTrashed()->where('is_practice', true)->select('id'))
+            ->where('entry.currency', 'ILS')
             ->where('entry.effective_date', '>=', $from)
             ->where('entry.effective_date', '<', BillingCalendar::day($to)->addDay()->toDateString())
             ->whereIn('entry.kind', ['payment', 'payment_reversed', 'refund']);

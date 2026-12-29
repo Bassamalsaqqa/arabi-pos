@@ -43,12 +43,12 @@ final class PlatformCollectionsController extends Controller
 
     private function statement(string $from, string $to, string $today, array $filters): array
     {
-        $entries = PlatformCollections::entries($from, $to)->join('platform_invoices as bill', 'bill.id', 'entry.invoice_id');
+        $entries = PlatformCollections::entries($from, $to);
         $company = null;
         if (isset($filters['tenantId'])) {
-            $shop = Tenant::findOrFail($filters['tenantId'], ['id', 'name', 'name_ar', 'company_code']);
+            $shop = Tenant::findOrFail($filters['tenantId'], ['id', 'name', 'name_ar', 'company_code', 'is_practice']);
             $entries->where('bill.tenant_id', $shop->id);
-            $company = ['id' => $shop->id, 'name' => $shop->name, 'nameAr' => $shop->name_ar, 'companyCode' => $shop->company_code];
+            $company = ['id' => $shop->id, 'name' => $shop->name, 'nameAr' => $shop->name_ar, 'companyCode' => $shop->company_code, 'isPractice' => $shop->is_practice];
         }
         $totals = PlatformCollections::totals($entries);
         $scope = $from.':'.$to.':'.($company['id'] ?? 'all').':';
