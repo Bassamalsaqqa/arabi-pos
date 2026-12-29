@@ -468,6 +468,7 @@ test("cashier requests one-use approval to hold a discounted sale, then add cash
 });
 for (const at of ["refund", "renewal", "void", "interrupted", "exchange"] as const) {
   test("manager approval checks the receipt again before offering the terminal · " + at, async ({ page, request }) => {
+    if (at === "renewal") await page.clock.install();
     const { post, sale, drawer, headers } = await reviewDay(request, page, "/orders");
     const { writes } = watchReversals(page);
     const reversing = at === "void" || at === "exchange";
@@ -484,16 +485,18 @@ for (const at of ["refund", "renewal", "void", "interrupted", "exchange"] as con
       await expect(auth).toHaveCount(0);
     };
     if (at === "renewal") {
-      await page.route("**/staff/approvals", async route => {
-        const response = await route.fetch();
-        const body = await response.json();
-        body.data.expiresAt = new Date(Date.now() + 1400).toISOString();
-        await route.fulfill({ response, json: body });
-      }, { times: 1 });
+      const approval = page.waitForResponse("**/staff/approvals");
       await approve();
       await expect(proof).toBeVisible();
+      // Let the real receipt and reservation checks finish before expiring the grant.
+      const response = await approval;
+      expect(response.status()).toBe(201);
+      const { expiresAt } = (await response.json()).data;
+      const now = await page.evaluate(() => Date.now());
+      await page.clock.fastForward(Date.parse(expiresAt) - now + 1);
       await expect(dialog.getByRole("alert")).toContainText("Approval expired");
       await expect(proof).toHaveCount(0, { timeout: 1500 });
+      await page.clock.setSystemTime(Date.now()); // The next grant uses the server's clock.
       await dialog.getByRole("button", { name: "Request approval" }).click();
     }
     await expect(auth).toBeVisible();
