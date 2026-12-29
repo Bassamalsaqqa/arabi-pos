@@ -1,6 +1,6 @@
 # Arabi POS Studio review
 
-This draft compares main at `42956428d3755e9ed371feae69a663b83aad5ada` with the Studio redesign. The 30-line tickets, enlarged amounts, search and touch examples use `329bb420062f`. The six checkout comparisons in each language and busy catalogs use `1bcc9eb47753`. Other comparison panels use `28d684445d36`. All shops, staff, menus, payments and stock movements shown here are disposable local fixtures. No migration or deployment is included.
+This gallery compares the baseline at `42956428d3755e9ed371feae69a663b83aad5ada` with the Studio redesign. The 200% touch checkout uses `7f805b77`. The 30-line tickets, enlarged amounts and search examples use `329bb420062f`. The six checkout comparisons in each language and busy catalogs use `1bcc9eb47753`. Other comparison panels use `28d684445d36`. All shops, staff, menus, payments and stock movements shown here are disposable local fixtures. No migration or deployment is included.
 
 [Touch checkout and navigation](#touch-checkout-and-navigation) · [Busy supermarket and restaurant](#busy-tills-and-payment-recovery) · [Enlarged monetary amounts](#enlarged-amounts) · [Cash recovery](#browser-checks-after-the-first-hosted-run) · [Remaining acceptance work](#review-and-remaining-work)
 
@@ -77,14 +77,20 @@ On `329bb420` the focused local run passed 44 of 46 cases. The English 640 × 36
 
 ### Payment at 200% text
 
+In the [previous English landscape view](https://github.com/Bassamalsaqqa/arabi-pos/blob/1940261a/docs/studio/busy/finish-chromium-en-640.webp), reaching Complete sale took the amount due and change out of view. On a short screen the tabs now scroll away. At completion, check the ₪90 due, ₪100 received and ₪10 change together. The short English cash shortcut reads “Exact” and keeps “Exact amount” as its accessible name.
+
+At 568 × 320 the test starts in the catalog and taps a ₪50 item twice. On the other screens it uses one ₪100 item. The test simulates a software keyboard by reducing the visual viewport by 150 pixels in landscape at 568 × 320 and 230 pixels in portrait at 320 × 568. It checks cash focus and visibility, restores the viewport, and checks the figures again at completion. Physical keyboards, viewport panning and safe areas still need the [device trials](../UI_BILINGUAL_ACCEPTANCE.md).
+
 The first three captures per row use Chromium. The final capture uses WebKit at two device pixels per CSS pixel. The viewport sizes are in CSS pixels.
 
 | Language and viewport | Before entry | Change | Finish in Chromium | Finish in WebKit |
 | --- | --- | --- | --- | --- |
 | Arabic · 320 × 568 | [Due](busy/untouched-ar-320.webp) | [Change](busy/sale-chromium-ar-320.webp) | [Tap](busy/finish-chromium-ar-320.webp) | [Tap](busy/finish-webkit-ar-320.webp) |
+| Arabic · 568 × 320 | [Due](busy/untouched-ar-568.webp) | [Change](busy/sale-chromium-ar-568.webp) | [Tap](busy/finish-chromium-ar-568.webp) | [Tap](busy/finish-webkit-ar-568.webp) |
 | Arabic · 600 × 360 | [Due](busy/untouched-ar-600.webp) | [Change](busy/sale-chromium-ar-600.webp) | [Tap](busy/finish-chromium-ar-600.webp) | [Tap](busy/finish-webkit-ar-600.webp) |
 | Arabic · 640 × 360 | [Due](busy/untouched-ar-640.webp) | [Change](busy/sale-chromium-ar-640.webp) | [Tap](busy/finish-chromium-ar-640.webp) | [Tap](busy/finish-webkit-ar-640.webp) |
 | English · 320 × 568 | [Due](busy/untouched-en-320.webp) | [Change](busy/sale-chromium-en-320.webp) | [Tap](busy/finish-chromium-en-320.webp) | [Tap](busy/finish-webkit-en-320.webp) |
+| English · 568 × 320 | [Due](busy/untouched-en-568.webp) | [Change](busy/sale-chromium-en-568.webp) | [Tap](busy/finish-chromium-en-568.webp) | [Tap](busy/finish-webkit-en-568.webp) |
 | English · 600 × 360 | [Due](busy/untouched-en-600.webp) | [Change](busy/sale-chromium-en-600.webp) | [Tap](busy/finish-chromium-en-600.webp) | [Tap](busy/finish-webkit-en-600.webp) |
 | English · 640 × 360 | [Due](busy/untouched-en-640.webp) | [Change](busy/sale-chromium-en-640.webp) | [Tap](busy/finish-chromium-en-640.webp) | [Tap](busy/finish-webkit-en-640.webp) |
 
@@ -120,7 +126,7 @@ A separate audit covered merchant, sign-in, platform and public menu screens. Th
 
 Two independent reviewers examined the integrated changes through `a2fbc37e` and the available browser evidence. The follow-up restores access to the signed-in operator after rotation, preserves the rejection message during a rapid restock, corrects a 13–15 px cash-input overflow at 640 × 360 and uses the sticky category bar’s measured height for both navigation and highlighting. The tests reproduce these cases with the normal production builds and a local API. A broken thumbnail now leaves a compact quantity badge beside the product information.
 
-An earlier hosted run at [16a8b379](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52538863716) passed all 764 browser cases without retries after the reduced-motion correction. See the draft PR for the latest CI result.
+An earlier hosted run at [16a8b379](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52538863716) passed all 764 browser cases without retries after the reduced-motion correction. See the PR for the latest CI result.
 
 ## Earlier workflow evidence
 
@@ -185,7 +191,7 @@ Copy [the capture spec](studio.spec.ts.txt) into an isolated checkout as `e2e/st
 E2E_BUILD=1 npm run test:e2e -- studio.spec --workers=1 --retries=0
 ```
 
-To capture the larger catalogs, amount matrix and recovery states, use the same environment on the draft revision and run the following.
+To capture the larger catalogs, amount matrix and recovery states, use the same environment on the revision under test and run the following.
 
 ```sh
 E2E_BUILD=1 E2E_WEBKIT=1 npm run test:e2e -- counter.spec keypad.spec busy-till.spec till-readability.spec checkout-stock.spec stock-counts.spec --workers=1 --retries=0

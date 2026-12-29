@@ -2,15 +2,15 @@
 
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
-## Arabi Studio draft · 2026-12-29
+## Arabi Studio · 2026-12-29
 
-[Draft PR #4](https://github.com/Bassamalsaqqa/arabi-pos/pull/4) targets main at `4295642`. Review the [matched screens, test scope, timings and remaining acceptance work](studio/README.md). The change preserves stored themes and uses Arabi defaults for fresh settings. No migration, merge, deployment or Hostinger access was performed. The release below remains the production reference.
+[PR #4](https://github.com/Bassamalsaqqa/arabi-pos/pull/4) updates the till and merchant screens. Existing shop settings stay authoritative. The [comparison gallery](studio/README.md) records the scope, revisions and timings. The release below remains the production reference.
 
-The [touch checkout follow-up](studio/README.md#touch-checkout-and-navigation) checks separate discount and due amounts, stable cash controls and settlement at 200% text in Arabic and English. Search and navigation checks include the intermediate 112% and 125% text settings.
+- At 200% text, let the tabs scroll away on short screens. Keep the [cash summary and completion action](studio/README.md#payment-at-200-text) together. An untouched cash field shows the amount due once. The amount due, cash received and change must all remain visible at completion.
+- Keep [Pay stable during loading and font changes](studio/README.md#restored-payments-and-long-tickets), including a 30-line ticket and long totals. Preserve the single removal action at quantity one and complete Arabic and English labels.
+- Keep the [cash recovery instructions](studio/README.md#busy-tills-and-payment-recovery) visible. Review a ticket before retrying a confirmed rejection. Reconcile an uncertain outcome before attempting another payment.
 
-The [restore and rotation checks](studio/README.md#restored-payments-and-long-tickets) cover the Pay target through loading and a font change, plus scrolling a 30-line ticket without moving the payment panel. Keep the compact Products label and the second row for large totals when revisiting the till.
-
-The earlier draft pass adds a [busy-catalog checkout and cash recovery gallery](studio/README.md#busy-tills-and-payment-recovery) and [30 enlarged-text views](studio/README.md#enlarged-amounts). The cashier now has a single delete action at quantity one. A rejected stock check keeps one recovery instruction on screen. If stock is restored before refresh, review the ticket before submitting again. Uncertain payment outcomes still require reconciliation. Keep this PR in draft pending the [physical-device and operator trials](UI_BILINGUAL_ACCEPTANCE.md).
+The [operator and physical device trials](UI_BILINGUAL_ACCEPTANCE.md) are required before deployment. This software milestone includes no release, deployment or migration.
 
 ## Private practice shops
 
