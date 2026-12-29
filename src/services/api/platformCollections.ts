@@ -59,7 +59,9 @@ export async function collections(filters: CollectionFilters): Promise<Collectio
   const rows = entries.slice(start, start + limit);
   return ok<CollectionPage>({
     asOf, from, to, timezone: defaultTimeZone, currency: "ILS", count: entries.length, collected: cents / 100, rows,
-    company: company && { id: company.id, name: company.name, nameAr: company.nameAr, companyCode: company.companyCode },
+    company: company && {
+      id: company.id, name: company.name, nameAr: company.nameAr, companyCode: company.companyCode, isPractice: company.isPractice ?? false,
+    },
     nextCursor: start + limit < entries.length ? scope + rows[rows.length - 1].id : null,
   });
 }

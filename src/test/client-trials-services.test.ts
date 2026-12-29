@@ -113,7 +113,9 @@ it("keeps practice invoices and payments visible per company but out of paying a
     amount: 99, paymentMethod: "cash", paymentReference: "practice" });
   expect(await api.platform.listInvoices(tenant.id)).toMatchObject([{ id: bill.id, status: "paid" }]);
   expect((await api.platform.invoice(bill.id)).events).toContainEqual(expect.objectContaining({ kind: "payment", amount: 99 }));
-  expect(await api.platform.collections({ tenantId: tenant.id })).toMatchObject({ count: 0, collected: 0, rows: [] });
+  expect(await api.platform.collections({ tenantId: tenant.id })).toMatchObject({
+    company: { id: tenant.id, isPractice: true }, count: 0, collected: 0, rows: [],
+  });
   expect(await api.platform.collections({})).toEqual(statement);
   expect(await api.admin.overview()).toMatchObject({
     activeSubscriptions: before.activeSubscriptions, monthlyEstimate: before.monthlyEstimate,
