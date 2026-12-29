@@ -299,7 +299,7 @@ export function CartPanel({ compactPayment, storeReady, cart, productsById, cash
         </Button>}
         {storeReady && disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
         {showCash && <>
-          <div className="till-cash" data-wide={cashEntry.length > 7 || undefined}>
+          <div className="till-cash" data-wide={cart.total >= 10000 || cashEntry.length > 7 || undefined}>
             <label htmlFor="cash-received" className="inline-flex items-center gap-1.5 font-semibold">
               <Banknote className="size-5" />{t("pos.cashTender")}
             </label>

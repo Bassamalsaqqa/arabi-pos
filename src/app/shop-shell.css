@@ -70,9 +70,9 @@
 }
 @media (min-width: 520px) and (max-width: 863px) and (max-height: 544px) {
   .shop-shell { flex-direction: row; }
-  .shop-rail { width: 80px; }
+  .shop-rail { width: clamp(80px, 4rem, 26vw); }
   .shop-rail nav { flex-direction: column; }
-  .rail-task { flex: 1; font-size: .875rem; }
+  .rail-task { flex: 1 0 auto; font-size: .875rem; }
   .rail-task svg { display: block; }
 }
 @media (max-height: 520px) {

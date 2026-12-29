@@ -52,7 +52,7 @@ function MobileNavigation({ operator }: { operator?: string }) {
       <SheetContent side="bottom" aria-describedby={undefined} className="platform-sheet">
         <SheetHeader>
           <SheetTitle>{text("console")}</SheetTitle>
-          {operator && <bdi className="text-sm text-muted-foreground [overflow-wrap:anywhere] sm:hidden">{operator}</bdi>}
+          {operator && <bdi className="text-sm text-muted-foreground [overflow-wrap:anywhere] min-[544px]:hidden">{operator}</bdi>}
         </SheetHeader>
         <Navigation onSelect={() => setOpen(false)} />
       </SheetContent>
@@ -88,7 +88,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </Link>
           <div className="ms-auto flex flex-wrap items-center gap-0.5 sm:gap-2">
             <LangSwitch className="max-sm:[&_svg]:hidden" /><SunMoonSwitch />
-            {operator && <bdi className="hidden min-w-0 border-s ps-4 text-sm font-semibold [overflow-wrap:anywhere] sm:block">{operator}</bdi>}
+            {operator && <bdi className="hidden min-w-0 border-s ps-4 text-sm font-semibold [overflow-wrap:anywhere] min-[544px]:block">{operator}</bdi>}
             <Button variant="ghost" size="sm" aria-label={t("nav.logout")} data-testid="platform-logout" onClick={logout}
               disabled={busy} className="min-w-11 px-2 sm:px-3"><LogOut className="rtl:rotate-180" /><span className="hidden sm:inline">{t("nav.logout")}</span></Button>
           </div>

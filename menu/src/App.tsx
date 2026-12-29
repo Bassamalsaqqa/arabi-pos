@@ -262,18 +262,21 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     if (!last) return;
 
     let index = 0;
+    let edge = 0;
     const syncCategory = () => {
       if (!bar) return;
-      const edge = bar.offsetHeight + 16;
       if (window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1) {
         index = sections.length - 1;
       } else {
-        while (index > 0 && sections[index].getBoundingClientRect().top > edge) index--;
-        while (index + 1 < sections.length && sections[index + 1].getBoundingClientRect().top <= edge) index++;
+        while (index > 0 && sections[index].getBoundingClientRect().top > edge + 1) index--;
+        while (index + 1 < sections.length && sections[index + 1].getBoundingClientRect().top <= edge + 1) index++;
       }
       setActiveCategory(filtered[index].key);
     };
     const measure = () => {
+      // Anchor navigation and scroll tracking share the sticky bar's actual height.
+      edge = (bar?.offsetHeight ?? 0) + 8;
+      document.documentElement.style.setProperty("--category-offset", edge + "px");
       // Compare against the whole bar so the picker never causes its own overflow.
       setHasOverflow(!!strip && !!bar && strip.scrollWidth > bar.clientWidth);
       setShowTop(last.getBoundingClientRect().bottom - root.getBoundingClientRect().top > window.innerHeight);
@@ -282,11 +285,13 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(root);
+    if (bar) observer.observe(bar);
     if (strip) observer.observe(strip.firstElementChild!);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", syncCategory);
     return () => {
       observer.disconnect();
+      document.documentElement.style.removeProperty("--category-offset");
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", syncCategory);
     };

@@ -2,6 +2,7 @@ import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
+import { ColorModeProvider } from "@/app/ColorModeProvider";
 import { AuthProvider, useAuth } from "@/app/AuthProvider";
 import { ProtectedRoute } from "@/app/ProtectedRoute";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
@@ -15,7 +16,7 @@ vi.mock("@/config/env", () => ({ runtimeConfig: { apiMode: "remote" } }));
 vi.mock("@/services/api", () => ({ api: { auth: calls, orders: calls } }));
 vi.mock("@/app/StoreProvider", () => ({ useStore: () => ({}) }));
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ retry: async () => {} }) }));
-vi.mock("@/i18n/I18nProvider", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+vi.mock("@/i18n/I18nProvider", () => ({ useI18n: () => ({ locale: "en", t: (key: string) => key }) }));
 
 const draft: TicketDraft = {
   commandId: "sale", cashSessionId: "drawer", cashText: "10", cashReceived: 10, changeDue: 0,
@@ -56,7 +57,7 @@ it("remounts only after a verified session and permits a stable refresh while ch
   calls.current.mockResolvedValueOnce(session("A")).mockResolvedValueOnce(session("B"))
     .mockImplementation(async () => session("A"));
   vi.spyOn(authTokens, "get").mockImplementationOnce(() => { throw new Error("Storage unavailable"); });
-  render(<MemoryRouter><AuthProvider><ProtectedRoute ability="pos.sell"><Till /></ProtectedRoute></AuthProvider></MemoryRouter>);
+  render(<MemoryRouter><ColorModeProvider><AuthProvider><ProtectedRoute ability="pos.sell"><Till /></ProtectedRoute></AuthProvider></ColorModeProvider></MemoryRouter>);
   const retry = await screen.findByText("common.retry");
   expect(screen.queryByText("Sell as A")).toBeNull();
   authTokens.set("merchant", "login-B");
@@ -107,7 +108,7 @@ it.each(["unreadable", "replaced"])("withdraws the completed basket when the log
     }
     return result;
   } } });
-  render(<MemoryRouter><AuthProvider><ProtectedRoute ability="pos.sell"><Till /></ProtectedRoute></AuthProvider></MemoryRouter>);
+  render(<MemoryRouter><ColorModeProvider><AuthProvider><ProtectedRoute ability="pos.sell"><Till /></ProtectedRoute></AuthProvider></ColorModeProvider></MemoryRouter>);
   expect(await screen.findByText("Coffee")).toBeVisible();
   fireEvent.click(screen.getByText("Sell as A"));
   await waitFor(() => expect(localStorage.getItem(acceptedKey(scope))).toBeNull());

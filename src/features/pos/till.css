@@ -71,7 +71,9 @@
   background: hsl(var(--primary));
   color: hsl(var(--primary-foreground));
 }
-.till-grid button:has(img) .till-quantity { position: absolute; inset-block-start: 8px; inset-inline-start: 8px; max-width: calc(100% - 56px); }
+/* On a failed image request the badge must stay compact and clear of the pin. */
+.till-grid button > .till-quantity { align-self: start; order: -1; max-width: calc(100% - 56px); }
+.till-grid button:has(img) .till-quantity { position: absolute; inset-block-start: 8px; inset-inline-start: 8px; }
 
 @container products (width < 42rem) {
   .till-grid { grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr)); }
@@ -324,12 +326,12 @@
   .till-cash #cash-received { height: 44px; }
   .till-methods button { padding-block: 0; }
   @container ticket (width >= 28rem) {
-    .till-payment:has(.till-amounts + .till-cash) {
+    .till-payment:has(.till-amounts + .till-cash:not([data-wide])) {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       align-items: center;
     }
     .till-payment > :not(.till-amounts, .till-cash) { grid-column: 1 / -1; }
-    .till-payment:has(.till-amounts + .till-cash) .till-cash { grid-column: 2; grid-row: 1; }
+    .till-payment:has(.till-amounts + .till-cash:not([data-wide])) .till-cash { grid-column: 2; grid-row: 1; }
     .till-cash label svg { display: none; }
   }
 }
@@ -379,8 +381,8 @@
 .till-switch [data-testid=show-ticket] { flex-wrap: wrap; }
 .till-switch bdi { font-size: min(1em, 7.5cqi); }
 @container till (height < 440px) or ((width < 34rem) and (height < max(472px, 26rem))) {
-  .pos-canvas[data-single=true] .till-switch[data-wide] { grid-template-columns: 1fr 1fr; }
-  .pos-canvas[data-single=true] .till-switch[data-wide] [data-testid=show-ticket] {
+  .pos-canvas[data-single=true] .till-switch[data-wide]:not([data-pane=pay]) { grid-template-columns: 1fr 1fr; }
+  .pos-canvas[data-single=true] .till-switch[data-wide]:not([data-pane=pay]) [data-testid=show-ticket] {
     grid-area: 1 / 1 / 2 / -1;
     flex-direction: row;
     gap: 4px;

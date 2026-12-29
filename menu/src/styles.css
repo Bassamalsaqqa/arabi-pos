@@ -9,7 +9,7 @@ html {
   font-family: "Manrope", "IBM Plex Sans Arabic", system-ui, sans-serif;
   text-size-adjust: 100%;
   font-variant-numeric: tabular-nums;
-  scroll-padding-block: 76px 112px;
+  scroll-padding-block: var(--category-offset, 76px) 112px;
   background: hsl(var(--arabi-canvas));
   color: hsl(var(--arabi-text));
 }
@@ -564,7 +564,6 @@ nav .cat-pill[aria-current="location"] {
 .category {
   display: grid;
   gap: 0.75rem;
-  scroll-margin-top: 4.5rem;
 }
 
 .category-head {

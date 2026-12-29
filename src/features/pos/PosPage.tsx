@@ -155,7 +155,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     }
     if (clear) cart.clearCart();
     setPane("products");
-  }, cart.clearCart, approval.required);
+  }, cart.clearCart, approval.required, cart.commandId);
 
   const claims = useHeldOrders(scope, cart, catalog.byId, () => {
     // Another register may have changed the product links or the rules during the hold.
@@ -492,6 +492,12 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       </p>}
       {((productQuery.isRefetching && cart.lines.length > 0) || (waitingForOptions && modifiers.isFetching)) &&
         <p role="status" className="p-2 text-center text-sm">{t("common.loading")}</p>}
+      {/* A rival till can replenish stock before our refresh. Keep the rejected
+          attempt visible until this ticket changes, without forcing a cash return. */}
+      {checkout.stockRejected && !busy && !reviewRequired && showCorrections &&
+        <p role="alert" className="border-b bg-muted px-3 py-2 text-sm font-semibold">
+          {locale === "ar" ? "تغيّر المخزون ولم يُسجّل البيع. راجع الفاتورة قبل المحاولة مجددًا." : "Stock changed. The sale was not recorded. Check the ticket before trying again."}
+        </p>}
       {showCorrections && catalogVerified && (changes.length > 0 || checkout.reviewPrice) &&
         <TicketChanges cart={cart} changes={changes} onChoose={!canEditOptions ? undefined : change => {
           setEditing(change);

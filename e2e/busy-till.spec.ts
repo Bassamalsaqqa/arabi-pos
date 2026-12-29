@@ -104,7 +104,12 @@ for (const food of [false, true]) {
     const expected = bulk.reduce((sum, item) => sum + Number(item.price), 0) + 85 + 50 + (food ? 0.75 : 0);
     await expect(page.locator(".till-amounts")).toContainText(expected.toFixed(2));
     await expect(lines.filter({ hasText: "PS-311" }).locator(".till-line-actions button .num")).toHaveText("11");
-    await page.locator(".till-lines").evaluate(node => node.scrollTop = node.scrollHeight);
+    const missing = cards.filter({ hasText: "PS-316" });
+    await expect(missing.locator("img")).toHaveCount(0);
+    const badge = missing.locator(".till-quantity");
+    await expect(badge).toContainText("1");
+    expect(await badge.evaluate(el => el.clientWidth < el.parentElement!.clientWidth / 2)).toBe(true);
+    await lines.filter({ hasText: "PS-310" }).evaluate(el => el.scrollIntoView({ block: "start" }));
     await capture(page, kind + "-desktop");
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(page.locator("html")).toHaveClass(/dark/);

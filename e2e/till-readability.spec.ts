@@ -39,7 +39,7 @@ for (const locale of ["ar", "en"] as const) {
     await expect(page.getByTestId("change-due")).toContainText("3,444,555,555.64");
     await expect(page.locator(".till-amounts")).toContainText("5,555,444,444.36");
     await expect(page.locator(".till-amounts small")).toContainText("123,456,789.89");
-    for (const [width, height] of [[1366, 768], [768, 1024], [390, 844], [320, 568]]) {
+    for (const [width, height] of [[1366, 768], [768, 1024], [640, 360], [390, 844], [320, 568]]) {
       await page.setViewportSize({ width, height });
       for (const scale of [125, 150, 200]) {
         await page.evaluate(async value => {
@@ -49,7 +49,14 @@ for (const locale of ["ar", "en"] as const) {
         }, scale);
         const key = `${locale}-${width}-${scale}`;
         const ticket = page.getByTestId("show-ticket");
-        if (await ticket.isVisible()) await ticket.click();
+        if (await ticket.isVisible()) {
+          if (await page.locator(".till-switch").getAttribute("data-pane") !== "products") {
+            await page.locator(".till-switch button").first().click();
+          }
+          await expect(page.locator(".till-grid .till-price")).toBeVisible();
+          expect.soft(await readableAmounts(page, ".till-grid .till-price, .till-switch bdi"), key).toEqual([]);
+          await ticket.click();
+        }
         const lines = ".till-line .num, .till-line-name [dir=ltr], .till-switch bdi, .till-grid .till-price";
         await expect(page.locator(".till-line")).toBeVisible();
         expect.soft(await readableAmounts(page, lines), key).toEqual([]);
@@ -58,12 +65,23 @@ for (const locale of ["ar", "en"] as const) {
         const money = ".till-amounts bdi";
         const issues = await readableAmounts(page, money);
         const overflow = await cash.evaluate(input => input.scrollWidth - input.clientWidth);
+        const amounts = page.locator(".till-amounts");
+        await amounts.evaluate(el => {
+          const panel = el.closest(".till-ticket")!;
+          panel.scrollTop += el.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+        });
+        await expect(amounts).toBeInViewport({ ratio: 1 });
         if (process.env.POS_EVIDENCE_DIR) {
-          await cash.scrollIntoViewIfNeeded();
-          await page.screenshot({path: process.env.POS_EVIDENCE_DIR + "/money-" + key + ".png", animations: "disabled"});
+          await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/money-" + key + ".png", animations: "disabled" });
         }
-        await cash.scrollIntoViewIfNeeded();
+        await cash.evaluate(el => {
+          const panel = el.closest(".till-ticket")!;
+          panel.scrollTop += el.getBoundingClientRect().top - panel.getBoundingClientRect().top - 10;
+        });
         await expect(cash).toBeInViewport({ ratio: 1 });
+        if (process.env.POS_EVIDENCE_DIR && width === 640) {
+          await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/entry-" + key + ".png", animations: "disabled" });
+        }
         await expect(page.locator(".pos-action-primary")).toBeEnabled();
         expect.soft(issues, key).toEqual([]);
         expect.soft(overflow, key).toBeLessThanOrEqual(1);
