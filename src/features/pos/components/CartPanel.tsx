@@ -62,7 +62,7 @@ const TicketLine = memo(function TicketLine({ line, onAction }: { line: CartLine
   const code = line.product.sku || line.product.barcode;
   const remove = () => onAction(line, "remove");
   return (
-    <article className="till-line">
+    <article className="till-line" data-wide={lineTotal(line) >= 10000 || undefined}>
       <button type="button" className="till-line-name"
         onClick={event => onAction(line, "quantity", event.currentTarget)}>
         <span className="sr-only">{locale === "ar" ? "تعديل " : "Edit "}</span>
@@ -299,7 +299,7 @@ export function CartPanel({ compactPayment, storeReady, cart, productsById, cash
         </Button>}
         {storeReady && disabledMethod && <p role="alert" className="text-sm font-semibold text-destructive">{t("pos.disabledTender")} · {t(`receipt.method.${disabledMethod}`)}</p>}
         {showCash && <>
-          <div className="till-cash">
+          <div className="till-cash" data-wide={cashEntry.length > 7 || undefined}>
             <label htmlFor="cash-received" className="inline-flex items-center gap-1.5 font-semibold">
               <Banknote className="size-5" />{t("pos.cashTender")}
             </label>

@@ -110,10 +110,10 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
   const stockStatus = out ? t("pos.stock.out") : low ? t("pos.stock.low") + " · " + formatQuantity(stock.qty!, product.unit, locale) : list && stock.qty != null ? t("products.available") + " · " + formatQuantity(stock.qty, product.unit, locale) : "";
   const Cue = product.modifierGroupIds.length || product.unit === "kg" || product.unit === "liter" ? SlidersHorizontal : Plus;
   return (
-    <div className="relative min-w-0">
+    <div className="relative min-w-0" data-wide={product.price >= 10000 || undefined}>
       <button type="button" disabled={unavailable || out} onClick={() => onChoose(product)}
         className={cn("flex h-full w-full bg-card text-start [overflow-wrap:anywhere] enabled:hover:bg-primary/[0.05]",
-          list ? "min-h-16 items-center gap-2 px-3 py-2 pe-14" : "min-h-28 flex-col items-stretch gap-1 rounded-2xl p-3")}
+          list ? "min-h-16 flex-wrap items-center gap-2 px-3 py-2 pe-14" : "min-h-28 flex-col items-stretch gap-1 rounded-2xl p-3")}
       >
         {image && <ProductThumbnail src={image} key={image}
           className={cn("rounded-lg object-contain", list ? "size-11 shrink-0" : "h-24 w-full px-4")} />}
@@ -128,8 +128,8 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
           <QuantityBadge product={product} />
           <bdi>{product.sku || product.barcode}</bdi>
         </div>}
-        <div className={cn("flex flex-wrap items-center justify-between gap-1", list && "max-w-[42%]")}>
-          <bdi dir="ltr" className="num text-lg font-bold text-[hsl(var(--arabi-green))]">{money(product.price)}
+        <div className={cn("flex flex-wrap items-center justify-between gap-1", list && product.price < 10000 && "max-w-[42%]")}>
+          <bdi dir="ltr" className="num text-lg font-bold text-[hsl(var(--arabi-green))]"><span className={list ? "whitespace-nowrap text-[min(1em,7cqi)]" : "till-price"}>{money(product.price)}</span>
           {(product.unit === "kg" || product.unit === "liter") && <small> / {t(product.unit === "kg" ? "products.unit.kg" : "products.unit.liter")}</small>}
           </bdi>
           {!list && <Cue aria-hidden className="size-7 rounded-lg bg-muted p-1" />}

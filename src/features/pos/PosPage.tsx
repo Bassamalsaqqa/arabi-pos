@@ -437,7 +437,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     <div ref={canvas} className="pos-canvas" data-scan-ready={!!scanSession}>
       <PosTopBarActions open={!!session} />
       <RecoveryDialog checkout={checkout} />
-      <div className="till-switch" data-pane={activePane} role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
+      <div className="till-switch" data-wide={cart.total >= 10000 || undefined} data-pane={activePane} role="group" aria-label={locale === "ar" ? "شاشة البيع" : "Sale view"}>
         <button type="button" aria-pressed={activePane === "products"} onClick={focusSearch} aria-label={t("nav.products")}>
           {activePane === "pay" ? <X aria-hidden /> : t("nav.products")}
         </button>
