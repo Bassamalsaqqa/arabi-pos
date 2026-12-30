@@ -46,6 +46,8 @@ Log each locale privately with build, role, browser/OS, device, viewport, periph
 
 ## Automated evidence only
 
+[Studio verification](PRODUCTION_CHECKLIST.md#studio-private-practice--2026-12-30) covers the [bilingual checkout at 200%](studio/README.md#payment-at-200-text), enlarged amounts, long tickets and recovery. The [reviewed browser suite](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52627649085/job/162857914343) passed 794 cases without retries. These tests used simulated touch and keyboard conditions. Leave the device matrix pending until an observer records actual trials.
+
 [Hosted verification on `a95a696`](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52411340140/job/162123860054) passed 749/749 browser cases with no retries or skips reported. On the same application code at `a36ee05`, both production builds, lint, typecheck, 85 focused Vitest cases and 61 Node tests passed. Local Chromium passed 62 cases without retries, including all four [Arabic and English receipt copies](../e2e/receipt-legibility.spec.ts) at 58 and 80 mm while Hebron and UTC were on different dates.
 
 The 62 included 22 supplemental bilingual probes with isolated Laravel data. Delayed branch settings had previously shown the wrong date on the expense list and reversal dialog. Both now waited for the correct timezone. The probes also covered report entries, supplier payments, receipt timestamps, midnight and month rollover, and opening debt dates on resume. After a count was saved, we dropped its reply, crossed midnight and simulated a 403 or 429 on retry. Closing the dialog, reloading and reopening preserved the original name and key. Each replay left one count in the database.

@@ -522,6 +522,8 @@ test("ambiguous legacy identifiers require a choice before the next scan, with n
   expect(response.request().postDataJSON().items[0].chosenCodes).toEqual(["0007"]);
   await expect(page.locator(".pos-action-primary")).toBeDisabled();
   await expect(page.locator("#cash-received")).toHaveValue("20.00");
+  // The rejection refreshes products. Let its route finish reading before teardown.
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test.describe("Short screen CSV import", () => {
