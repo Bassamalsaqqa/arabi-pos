@@ -2,6 +2,18 @@
 
 A software release and permission to handle client money are separate decisions.
 
+## Studio private practice · 2026-12-30
+
+[PR #4](https://github.com/Bassamalsaqqa/arabi-pos/pull/4) merged as [`7fa97be7`](https://github.com/Bassamalsaqqa/arabi-pos/commit/7fa97be7360b72a8ff604dae2a01abeea39920cf) with the same file tree as the [reviewed revision](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52627649085). [Main verification](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52633657539) passed. The frontend checked types, lint, 1,294 Vitest cases, 63 Node tests and both builds. SQLite passed 571 with 74 MySQL-only skips. MySQL passed 571 standard and 74 concurrency tests. The PR passed all 794 browser cases without retries. On main, 793 passed immediately. One [barcode ambiguity test](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52633657539/job/162877963844) passed on retry after Playwright disposed of an intercepted product refresh during teardown. The test now waits for active handlers to finish. Three focused Chromium runs passed with automatic retries disabled.
+
+- The [published package](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.30) contains 414 files. Its SHA-256 is `b39ad1dc4d67c034a9a0aaf1e8b86d9b151242d291ec07bd5b8ba8afee1648a3`. All files except the revision marker matched the independently checked candidate.
+- The packaged frontend passed 11 Chromium cases against local Laravel and disposable MySQL 8.4.13 without retries. The grocery and café drawers closed at ₪9 and ₪12 with zero difference. A shared tablet kept pending sales with the originating shop.
+- Both APIs returned 503 during maintenance. The backend and both sites switched together. No schema migration ran. All 58 migrations remained applied. All 59 frozen business table comparisons, drawer balances and access checks passed before and after reopening. Maintenance lasted 220 seconds.
+- The encrypted backups made before and after the switch each restored twice off-host. All four isolated restores contained 69 tables and matched the frozen comparison. The repeat migration check ran in isolation only.
+- Both web roots and the backend and recovery tools matched their manifests. All 31 public routing and file checks passed before and after reopening. The seven [health checks](PRODUCTION_MONITORING.md), menu revalidation, basket availability and crawler separation passed. Chromium verified the cashier redirect to login, admin login and the practice menu. All loaded scripts and styles matched the package.
+
+This release is for private practice. [Human and hardware acceptance](UI_BILINGUAL_ACCEPTANCE.md) and [client prerequisites](#before-client-data) remain open.
+
 ## Private practice release · 2026-12-29
 
 - [PR #2](https://github.com/Bassamalsaqqa/arabi-pos/pull/2) merged as `51db763` with the same tree as [the reviewed build](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52493199407). Frontend checks passed. SQLite passed 571 cases and skipped the 74 MySQL-only cases. MySQL passed 571 regular and 74 concurrency tests. All 764 browser tests passed.

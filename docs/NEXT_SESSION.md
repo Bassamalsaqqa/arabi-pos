@@ -2,22 +2,24 @@
 
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
-## Arabi Studio · 2026-12-29
+## Arabi Studio · 2026-12-30
 
-[PR #4](https://github.com/Bassamalsaqqa/arabi-pos/pull/4) updates the till and merchant screens. Existing shop settings stay authoritative. The [comparison gallery](studio/README.md) records the scope, revisions and timings. The release below remains the production reference.
+[PR #4](https://github.com/Bassamalsaqqa/arabi-pos/pull/4) updates the till and merchant screens. Existing shop settings stay authoritative. The [comparison gallery](studio/README.md) records the scope, revisions and timings.
 
 - At 200% text, let the tabs scroll away on short screens. Keep the [cash summary and completion action](studio/README.md#payment-at-200-text) together. An untouched cash field shows the amount due once. The amount due, cash received and change must all remain visible at completion.
 - Keep [Pay stable during loading and font changes](studio/README.md#restored-payments-and-long-tickets), including a 30-line ticket and long totals. Preserve the single removal action at quantity one and complete Arabic and English labels.
 - Keep the [cash recovery instructions](studio/README.md#busy-tills-and-payment-recovery) visible. Review a ticket before retrying a confirmed rejection. Reconcile an uncertain outcome before attempting another payment.
 - On short screens, preserve the focus outline inside the scrolling catalog. On [measured returns](studio/README.md#measured-returns-on-a-small-phone), keep the reason, refund method and settlement actions visible together after one deliberate swipe.
 
-The Studio candidate changes the POS, menu and Laravel’s default color palette. It requires no database migration. Use the [release gates](PRODUCTION_CHECKLIST.md) and [cutover and recovery procedure](HOSTINGER_DEPLOYMENT.md). The [operator and physical device trials](UI_BILINGUAL_ACCEPTANCE.md) remain pending. Browser results alone cannot certify a live till.
+Studio changes the POS, menu and Laravel’s default color palette. It requires no database migration. Use the [release gates](PRODUCTION_CHECKLIST.md) and [cutover and recovery procedure](HOSTINGER_DEPLOYMENT.md). The [operator and physical device trials](UI_BILINGUAL_ACCEPTANCE.md) remain pending. Browser results alone cannot certify a live till.
 
 ## Private practice shops
 
-Hostinger now runs [v2026.12.29](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.29) from `51db763` on both sites and Laravel. Migration 58 is applied. Reload open admin and till tabs before use. Use synthetic data and simulated payments for demonstrations. See [release evidence](PRODUCTION_CHECKLIST.md#private-practice-release--2026-12-29) and [remaining client gates](PRODUCTION_CHECKLIST.md#before-client-data).
+[v2026.12.30](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2026.12.30) runs on the [till](https://pos.palsync.net/), [practice menu](https://menu.palsync.net/test-store) and private Laravel backend at `7fa97be7`. Use synthetic records and simulated payments only. The [live trading requirements](PRODUCTION_CHECKLIST.md#before-client-data) remain open.
 
-The [Hostinger ZIP](https://github.com/Bassamalsaqqa/arabi-pos/releases/download/v2026.12.29/arabi-pos-hostinger-2026.12.29.zip) has [SHA-256](https://github.com/Bassamalsaqqa/arabi-pos/releases/download/v2026.12.29/SHA256SUMS) `7c9313215d3a642015be4b265ff4ef45022d7431a3ed4f3f87e9a23d916f3ce4`.
+Before reloading a till, [reconcile pending work](#protect-an-interrupted-shift) on the original device. Then reload admin, till and menu tabs. Verify the branch, drawer and last receipt before continuing. Keep the previous release’s assets available for older tabs.
+
+[Release and recovery evidence](PRODUCTION_CHECKLIST.md#studio-private-practice--2026-12-30) · [Hostinger ZIP](https://github.com/Bassamalsaqqa/arabi-pos/releases/download/v2026.12.30/arabi-pos-hostinger-2026.12.30.zip) · [SHA-256](https://github.com/Bassamalsaqqa/arabi-pos/releases/download/v2026.12.30/SHA256SUMS)
 
 ### Verification history
 
