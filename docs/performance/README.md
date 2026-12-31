@@ -53,3 +53,9 @@ Reproduce with Node 24, one Vitest worker and 21 alternating pairs after three w
 - [Chromium menu measurements](menu-browser.md) found that on a 960-item Arabic menu, five category crossings took 428 to 252 ms including frame waits. Remaining style and layout costs led to [simpler tile icons](menu-cues.md). Clearing a search back to all 960 products took 590 to 433 ms in a separate paired experiment. These experiments have different baselines. Their percentages cannot be added.
 
 One local Arabic plan reload case hit the 5 s test limit. All 52 setup tests passed unchanged in isolation. Chromium also crashed creating a page before an Arabic scanner test. A two-CPU run of all five startup tests passed with retries disabled.
+
+## Selecting a page of products
+
+Toggling a checkbox keeps the price, stock and action controls in place when their inputs are unchanged. A refreshed product still updates the row and editing uses the current record. The selection limit stays in effect.
+
+Compare `da0bd81c` with the ProductRow change in `66243175` using production React and Chromium at 1280×800. Load 1,010 active synthetic items, expand to 500 and alternate Select page and Clear. Measure from click through forced layout, excluding paint and network. After four warmups, the median of 14 samples per locale fell from 104.6 to 26.7 ms in Arabic and 107.1 to 22.4 ms in English. Reversing build order gave 111.6 to 22.1 ms and 126.3 to 23.8 ms respectively. These timings apply to bulk selection only.
