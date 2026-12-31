@@ -24,9 +24,13 @@ Reproduce in Laravel on in-memory SQLite using the fixture in ReportApiTest's `t
 
 On Node 24.22.1 use 1,010 rows numbered 0–1009 with names `Black Tea i` and `شَاي أسود i`, SKU `T-i` and barcode 4012000 + i. Exclude multiples of ten from tracking. Enter the seven successive prefixes of `شاي اسود` excluding the trailing-space edit, then toggle ten selections. Compare the old filter per render with building normalized keys once, filtering on text changes and reusing results on toggles. Include initial indexing. Each step matched 909 products. Measure only filtering and normalization with performance.now, alternating order for four warmup and 31 measured pairs. Median / p95 (ranks 16 and 30) were 20.13 / 35.93 ms and 1.66 / 3.15 ms per sequence. This excludes rendering and checkbox lookup. The dialog test covers Arabic, English, numerals, SKU and retained selection.
 
-## Local verification
+## Release follow-up
 
-The final runtime is `cd9c82f59b346700a49aee7116ef696fe2962f32`. A separate local branch holds this work. The hosted checks for PR #6 apply to the merged base only.
+The [merchant login](login.md) keeps all three credentials and separates password help from administration. During [direct navigation](navigation.md), the dashboard and reports fetch only matching page code while session recovery runs. Business data still waits for authorization. With simulated delays, the first report request started about 164–176 ms earlier. The [second modifier comparison](catalog-tuning.md) reduced the 101-match overhead on both fixtures. The initial controller numbers above precede this refinement.
+
+## Initial local verification
+
+The first reviewed runtime was `cd9c82f59b346700a49aee7116ef696fe2962f32`. A separate local branch holds this work. The hosted checks for PR #6 apply to the merged base only.
 
 - TypeScript, ESLint, Pint and both production builds passed. The frontend run passed 1,302 Vitest and 65 Node tests before menu integration. All 18 menu cases passed separately after integration. These counts overlap.
 - Final backend passed 585 SQLite, 585 MySQL and 74 additional MySQL concurrency cases on disposable databases. SQLite skipped the 74 MySQL-only cases.

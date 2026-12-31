@@ -45,8 +45,7 @@ Only the customer can send a message, and it remains a request until confirmed.
 ### Separate approval before activation
 
 The release record identifies the public test-store fixture as the intended
-display. Its immutable store ID has not been verified here. At a separately
-authorized cutover, confirm ownership and the exact branch ID against the
+display. At each authorized cutover, confirm ownership and the exact immutable branch ID against the
 published fixture, set only `MENU_SHOWCASE_STORE_ID=<verified store ULID>` in
 private Laravel configuration and rebuild its config cache. Switch API and menu
 together. Confirm both responses, QR, old tabs, ETag renewal, social preview
