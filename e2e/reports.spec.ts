@@ -85,6 +85,8 @@ for (const locale of ["ar", "en"] as const) {
     await page.unroute("**/reports/range?*");
     await main.getByRole("button", { name: ar ? "حاول مرة أخرى" : "Try again", exact: true }).click();
     await expect(net).toContainText("10.00");
+    await expect(main.getByText(/grossSales/)).toContainText("cashReceived");
+    await fit(page, "report-summary-" + locale);
     await main.getByRole("button", { name: ar ? "تحديد فترة" : "Custom", exact: true }).click();
     const from = main.getByLabel(ar ? "من" : "From", { exact: true });
     await from.fill("2024-01-10");

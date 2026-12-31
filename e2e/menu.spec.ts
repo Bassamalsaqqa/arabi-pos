@@ -423,10 +423,10 @@ test("showcase QR keeps a local preview across languages and reload without a ha
     await page.setViewportSize({ width, height });
     const bounds = await sheet.evaluate(dialog => ({
       overflow: Array.from(dialog.querySelectorAll(".sheet-layout, .sheet-content, footer"))
-        .some(node => node.scrollWidth > node.clientWidth + 1),
+        .filter(node => node.scrollWidth > node.clientWidth + 1).map(node => [node.tagName, node.className, node.scrollWidth, node.clientWidth]),
       targets: Array.from(dialog.querySelectorAll("button")).every(button => button.offsetWidth >= 44 && button.offsetHeight >= 44),
     }));
-    expect(bounds, String(width)).toEqual({ overflow: false, targets: true });
+    expect(bounds, String(width)).toEqual({ overflow: [], targets: true });
   }
   await sheet.getByRole("button", { name: "Start over" }).press("Enter");
   await expect(sheet).toHaveCount(0);
