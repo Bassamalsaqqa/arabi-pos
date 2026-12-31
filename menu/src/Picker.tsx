@@ -80,8 +80,8 @@ function Options({ group, selected, onChange, language }: {
   </fieldset>;
 }
 
-export function Picker({ product, language, add, close, subtotal }: {
-  product: Product; language: Language; add: (line: Line) => void; close: () => void; subtotal: number;
+export function Picker({ practiceNotice, product, language, add, close, subtotal }: {
+  practiceNotice?: string; product: Product; language: Language; add: (line: Line) => void; close: () => void; subtotal: number;
 }) {
   const { ar, locale, money } = language;
   const [id] = useState(createMenuLineId);
@@ -94,14 +94,17 @@ export function Picker({ product, language, add, close, subtotal }: {
   const imageUrl = safeHttpsUrl(product.imageUrl);
   const unit = unitLabel(product, locale);
   return <Sheet ar={ar} title={localizedName(product, locale)} close={close} footer={
-    <div className="add-line">
-      <Stepper ar={ar} count={count} onChange={setCount} />
-      <button type="button" className="pay-btn primary" disabled={!validLine(line) || !validPrice} onClick={() => add(line)}>
-        <Check aria-hidden />
-        <span>{ar ? "أضف للطلب" : "Add to request"}</span>
-        {validPrice && <bdi dir="ltr" className="money">{money(value)}</bdi>}
-      </button>
-    </div>
+    <>
+      {practiceNotice && <p className="footer-status">{practiceNotice}</p>}
+      <div className="add-line">
+        <Stepper ar={ar} count={count} onChange={setCount} />
+        <button type="button" className="pay-btn primary" disabled={!validLine(line) || !validPrice} onClick={() => add(line)}>
+          <Check aria-hidden />
+          <span>{ar ? "أضف للطلب" : "Add to request"}</span>
+          {validPrice && <bdi dir="ltr" className="money">{money(value)}</bdi>}
+        </button>
+      </div>
+    </>
   }>
     {imageUrl && <div className="picker-media">
       <ProductThumbnail key={imageUrl} src={imageUrl} thumbnailUrl={safeHttpsUrl(product.thumbnailUrl)} size={120} />

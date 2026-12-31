@@ -27,3 +27,4 @@ jobs:
           POS_BASE_URL: https://pos.palsync.net
           MENU_BASE_URL: https://menu.palsync.net
           MENU_SMOKE_SLUG: test-store
+          MENU_SMOKE_SIMULATION: "true"

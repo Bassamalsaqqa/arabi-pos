@@ -19,7 +19,7 @@ const sampleMenu: Menu = {
   defaultLocale: "ar",
   availability: { isOpen: true },
   serviceModes: ["pickup", "delivery"],
-  whatsappNumber: "970599123456",
+  simulation: false, whatsappNumber: "970599123456",
   store: {
     name: "Studio Cafe",
     nameAr: "مقهى الستوديو",

@@ -16,7 +16,7 @@ const menuUrl = "https://menu.example/api/v1/public/menu/demo-store";
 const legacyUrl = menuUrl + "?contract=2026-08";
 const published = { slug: "demo-store", store: { name: "Demo" }, categories: [{ key: "food", name: "Food", products: [{ key: "apple", price: 1 }] }] };
 const current = {
-  ...published,
+  ...published, simulation: false,
   store: { ...published.store, currency: "ILS", theme: { primary: "#166534" } },
   serviceModes: ["pickup"],
   whatsappNumber: "12025550123",
@@ -164,4 +164,15 @@ test("a healthy browser response cannot hide a broken legacy URL", async () => {
 
 test("an unpublished menu fails the browser check even if the legacy URL still responds", async () => {
   await assertMenuFailure(menuUrl, { error: { code: "not_found" } }, /Browser menu API contract failed twice: .*HTTP 404/, 404);
+});
+
+test("the showcase monitor requires both warnings and no handoff", () => {
+  const check = productionChecks(productionHealthConfig({ ...env, MENU_SMOKE_SIMULATION: "true" })).at(-1);
+  const preview = { ...current, simulation: true, whatsappNumber: null,
+    menuNote: "Practice menu · No request will be sent", menuNoteAr: "قائمة تجريبية · لن يُرسل طلب" };
+  const validate = data => check.validate(JSON.stringify({ data }));
+  validate(preview);
+  assert.throws(() => validate(current), /simulation/);
+  assert.throws(() => validate({ ...preview, whatsappNumber: current.whatsappNumber }), /contact/);
+  assert.throws(() => validate({ ...preview, menuNoteAr: "" }), /warning/);
 });

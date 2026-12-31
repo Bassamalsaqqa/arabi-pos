@@ -11,7 +11,7 @@ function snapshot(product = tea): BasketCheck {
     slug: "cafe", store: { name: "Cafe", nameAr: "مقهى", currency: "ILS",
       theme: { primary: "#123456", background: "#eeeeee", text: "#333333", accent: "#444444", surface: "#eeeeee" } },
     categories: [{ key: "1", name: "Drinks", products: [product] }], unavailable: [], defaultLocale: "ar",
-    serviceModes: ["pickup", "dine_in"], availability: { isOpen: true }, whatsappNumber: "970599123456",
+    serviceModes: ["pickup", "dine_in"], availability: { isOpen: true }, simulation: false, whatsappNumber: "970599123456",
   };
 }
 describe("public request integrity", () => {
@@ -20,6 +20,7 @@ describe("public request integrity", () => {
       ...cup, id: String(i), product: { ...tea, nameAr: "شاي بالنعناع " + "طازج ".repeat(20) + i },
     }));
     const text = compose(source, snapshot(), "ar", "dine_in", "12")!;
+    expect(compose(source, { ...snapshot(), simulation: true, whatsappNumber: null }, "ar", "dine_in", "12")).toBeNull();
     expect(text).toContain("طاولة 12");
     expect(text).toContain("30. 2 × شاي");
     expect(text.match(/بدون حليب/g)).toHaveLength(30);

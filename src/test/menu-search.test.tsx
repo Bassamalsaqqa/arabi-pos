@@ -8,7 +8,7 @@ vi.mock("../../menu/src/menuRequest", () => ({
   slug: "cafe",
   subscribeMenu: (receive: (menu: Menu) => void) => receive({
     slug: "cafe", defaultLocale: "ar", availability: { isOpen: true }, serviceModes: ["pickup"],
-    categories: [], whatsappNumber: "970599123456",
+    categories: [], simulation: false, whatsappNumber: "970599123456",
     store: { name: "Cafe", currency: "ILS", theme: {
       primary: "#123456", background: "#eeeeee", text: "#333333", accent: "#444444", surface: "#eeeeee",
     } },

@@ -15,7 +15,7 @@ import { menuTheme } from "../../src/utils/menuTheme";
 const table = safeTableCode(new URLSearchParams(location.search).get("table"));
 const serviceKey = "service." + slug + "." + (table ?? "");
 // Keep the original key for visits without a table. Never copy it into a table request.
-const requestKey = "request." + slug + (table ? "." + table : "");
+const basketKey = "request." + slug + (table ? "." + table : "");
 const preference = (key: string) => {
   try { return localStorage.getItem(key); } catch { return null; }
 };
@@ -34,7 +34,7 @@ function initialService(menu: Menu) {
   return table && menu.serviceModes.includes("dine_in") ? "dine_in" : menu.serviceModes[0];
 }
 
-function savedRequest(): Line[] {
+function savedRequest(requestKey: string): Line[] {
   try {
     const rows: Line[] = JSON.parse(sessionStorage.getItem(requestKey) || "[]");
     if (Array.isArray(rows) && rows.length <= lineLimit && rows.every(row => row?.product?.key && row.product.name
@@ -216,7 +216,8 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
   const language = words(locale, menu.store.currency);
   const { ar, money } = language;
   const [mode, chooseMode] = useState<Service>(() => initialService(menu));
-  const [lines, update] = useState(savedRequest);
+  const requestKey = menu.simulation ? "preview." + basketKey : basketKey;
+  const [lines, update] = useState(() => savedRequest(requestKey));
   const [picker, select] = useState<Product>();
   const [review, show] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
@@ -234,7 +235,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
   const title = localizedName(menu.store, locale);
   const note = ar ? menu.menuNoteAr || menu.menuNote : menu.menuNote || menu.menuNoteAr;
   const orderNote = ar ? menu.orderingNoteAr || menu.orderingNote : menu.orderingNote || menu.orderingNoteAr;
-  const isOpen = menu.availability.isOpen;
+  const isOpen = menu.simulation || menu.availability.isOpen;
   const amount = total(lines);
   const count = lines.reduce((sum, line) => sum + line.quantity, 0);
 
@@ -318,7 +319,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
         sessionStorage.removeItem(serviceKey);
       }
     } catch { /* Retain the live in-memory request. */ }
-  }, [lines, mode]);
+  }, [lines, mode, requestKey]);
 
   const refresh = (fresh: Menu, selected: Service) => {
     setCheckFailure(undefined);
@@ -347,15 +348,15 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     select(item);
   };
 
-  const statusTone = checkFailure ? "is-unconfirmed" : isOpen ? "is-open" : "is-closed";
+  const statusTone = menu.simulation ? "is-closed" : checkFailure ? "is-unconfirmed" : isOpen ? "is-open" : "is-closed";
 
   return <div className="storefront" style={menuTheme(menu.store.theme, dark)} ref={top}>
     <header className="mast">
       <div className="wrap">
         <div className="tools">
           <span className={`open status-badge ${statusTone}`}>
-            {checkFailure ? <WifiOff aria-hidden /> : isOpen ? <CheckCircle2 aria-hidden /> : <Clock aria-hidden />}
-            <span>{checkFailure ? ar ? "التوفر غير مؤكّد" : "Availability unconfirmed"
+            {menu.simulation ? <Store aria-hidden /> : checkFailure ? <WifiOff aria-hidden /> : isOpen ? <CheckCircle2 aria-hidden /> : <Clock aria-hidden />}
+            <span>{menu.simulation ? ar ? "للتجربة فقط" : "Preview only" : checkFailure ? ar ? "التوفر غير مؤكّد" : "Availability unconfirmed"
               : isOpen ? ar ? "نستقبل الطلبات" : "Open for requests" : ar ? "مغلق الآن" : "Closed now"}</span>
           </span>
           {actions}
@@ -492,7 +493,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
 
     {categoriesOpen && <CategoryPickerSheet ar={ar} locale={locale} categories={filtered}
       activeKey={activeCategory} onSelect={jumpToCategory} close={() => setCategoriesOpen(false)} />}
-    {picker && <Picker product={picker} subtotal={amount} language={language} close={() => select(undefined)}
+    {picker && <Picker practiceNotice={menu.simulation ? note : undefined} product={picker} subtotal={amount} language={language} close={() => select(undefined)}
       add={line => { update(previous => [...previous, line]); select(undefined); }} />}
     {review && <RequestSheet language={language} menu={menu} mode={mode} table={table} lines={lines} update={update}
       checkFailure={checkFailure} onCheckFailure={setCheckFailure} refresh={refresh} close={() => show(false)} />}

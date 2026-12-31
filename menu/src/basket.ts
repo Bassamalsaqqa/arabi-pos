@@ -35,7 +35,8 @@ export type Menu = {
   slug: string;
   store: { name: string; nameAr?: string; phone?: string; address?: string; logoUrl?: string; currency: string; theme: OnlineMenuAppearance };
   serviceModes: Service[];
-  whatsappNumber: string;
+  simulation: boolean;
+  whatsappNumber: string | null;
   defaultLocale: MenuLocale;
   menuNote?: string;
   menuNoteAr?: string;
@@ -117,6 +118,7 @@ export const disclaimer = (locale: MenuLocale) => locale === "ar"
 export function compose(lines: Line[], menu: Menu, locale: MenuLocale, mode: Service, table?: string) {
   if (!lines.length || lines.length > lineLimit || !menu.availability.isOpen || !menu.serviceModes.includes(mode)
     || lines.some(line => line.issue || !validLine(line)) || total(lines) > moneyLimit) return null;
+  if (menu.simulation) return null;
   const price = (value: number) => formatMenuNumber(value / 100, locale, menu.store.currency);
   const name = (item: Named) => localizedName(item, locale).replace(/\s+/g, " ").trim();
   const rows = lines.map((line, index) => {
