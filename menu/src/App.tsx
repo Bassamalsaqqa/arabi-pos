@@ -468,12 +468,11 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     });
   };
 
-  const linesLengthRef = useRef(lines.length);
-  linesLengthRef.current = lines.length;
+  const basketFull = lines.length >= lineLimit;
   const handleSelectProduct = useCallback((item: Product) => {
-    if (linesLengthRef.current >= lineLimit) { show(true); return; }
+    if (basketFull) { show(true); return; }
     select(item);
-  }, []);
+  }, [basketFull]);
 
   const statusTone = menu.simulation ? "is-closed" : checkFailure ? "is-unconfirmed" : isOpen ? "is-open" : "is-closed";
 

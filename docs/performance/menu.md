@@ -35,7 +35,7 @@ no browser emulation, single Vitest worker `--maxWorkers=1` in jsdom).
   `"Hot"` + item `"Tea"`). Because `refresh()` replaces `menu.categories` with fresh
   objects, `WeakMap` lookups never serve stale data and old catalogs are GC'd.
 - **Memoized rendering boundaries**: memoized `language` (`words`), stabilized
-  `handleSelectProduct` with a ref for `lines.length`, wrapped `CategorySection` and
+  `handleSelectProduct` using the basket limit flag, wrapped `CategorySection` and
   `ProductTile` in `React.memo`, and grouped basket quantities into
   `qtyByCategory` with a shared `EMPTY_QTY` fallback for unaffected categories.
 - **Scroll & initial highlight**: initialized `activeCategory` to
