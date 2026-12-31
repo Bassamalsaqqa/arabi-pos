@@ -6,6 +6,10 @@ See the [audit evidence](studio/audit/README.md), [field sheet](studio/field-tri
 
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
+The [320 px report captures](studio/audit/README.md#menu-and-reporting) show the
+`f8e60bd0` adjustment after the [first hosted browser run](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/53021426305)
+reproduced clipping in English at 125% text. The original assertions remain in place.
+
 ## Annual report timing · 2026-12-31
 
 Local comparison against `fb661e6f` on PHP 8.4.29 and in-memory SQLite. The hourly breakdown now converts UTC buckets with native immutable dates and reuses the UTC zone. SQL and financial calculations are unchanged.
