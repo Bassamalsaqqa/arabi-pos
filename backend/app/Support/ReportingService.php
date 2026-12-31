@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Store;
 use Carbon\CarbonImmutable;
+use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
@@ -196,9 +197,11 @@ final class ReportingService
         $buckets = $ledger->orders()->selectRaw("SUBSTR(o.created_at, 1, $width) AS bucket,
             SUM(o.total) AS sales, SUM(CASE WHEN o.entry_sign=1 AND o.refund_of_order_id IS NULL THEN 1 ELSE 0 END) AS orders")
             ->groupBy('bucket')->get();
+        $utc = new DateTimeZone('UTC');
+        $suffix = $fractional ? ':00' : ':00:00';
         $hours = [];
         foreach ($buckets as $bucket) {
-            $key = CarbonImmutable::parse($bucket->bucket.($fractional ? ':00' : ':00:00'), 'UTC')->setTimezone($zone)->format('H:00');
+            $key = (new DateTimeImmutable($bucket->bucket.$suffix, $utc))->setTimezone($zone)->format('H:00');
             $hours[$key] ??= ['hour' => $key, 'sales' => 0, 'orders' => 0];
             $hours[$key]['sales'] += Money::cents($bucket->sales);
             $hours[$key]['orders'] += (int) $bucket->orders;
