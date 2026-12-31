@@ -158,7 +158,7 @@ export default function ReportsPage() {
                 <RefreshCw aria-hidden />
                 {t("figures.refresh")}
               </Button>
-              <CsvExport choices={choices} disabled={!report || query.isFetching} />
+              <CsvExport choices={choices} summaryNote={t("figures.exportNote")} disabled={!report || query.isFetching} />
             </>
           }
         />
@@ -182,10 +182,6 @@ export default function ReportsPage() {
                 </Button>
               </div>
             )}
-
-            <p className="text-sm text-muted-foreground">
-              {t("figures.exportSales", { field: "grossSales" })} {t("figures.exportCash", { field: "cashReceived" })}
-            </p>
 
             <div className="space-y-3">
               <ReportSummaryGrid

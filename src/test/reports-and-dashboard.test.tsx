@@ -346,10 +346,14 @@ describe("ReportsPage", () => {
     Object.assign(report.summary, { grossSales: 90, netSales: 90, cashReceived: 90, discountAmount: 10, refundAmount: 0, refundCount: 0 });
     vi.mocked(api.reports.range).mockResolvedValue(report);
     mount(<ReportsPage />, `/reports?from=${DAY}&to=${DAY}`, locale);
-    const note = await screen.findByText(/grossSales/);
-    expect(note).toHaveTextContent(locale === "en" ? "after discounts" : "بعد الخصم");
-    expect(note).toHaveTextContent(locale === "en" ? "after giving change" : "بعد ردّ الباقي");
-    expect(note).toHaveTextContent("cashReceived");
+    await screen.findAllByText(/90\.00/);
+    expect(screen.queryByText(/grossSales|cashReceived|after discounts|بعد الخصم/)).toBeNull();
+    const trigger = screen.getByRole("button", { name: locale === "en" ? "Export" : "تصدير" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    const summary = await screen.findByRole("menuitem", { name: locale === "en" ? "Sales summary" : "ملخص المبيعات" });
+    expect(summary).toHaveAccessibleDescription(locale === "en"
+      ? /after discounts.*before returns.*excludes change/ : /بعد الخصم.*قبل المرتجعات.*بعد ردّ الباقي/);
+    expect(screen.getByRole("menu")).not.toHaveTextContent(/grossSales|cashReceived/);
     expect(screen.getAllByText(/90\.00/).length).toBeGreaterThanOrEqual(2);
   });
 

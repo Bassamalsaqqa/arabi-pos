@@ -1,5 +1,5 @@
 import { Download } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { useCsvFilename } from "@/hooks/useCsvFilename";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -8,10 +8,12 @@ import { ApiError } from "@/services/http";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
-export function CsvExport({ choices, disabled }: {
+export function CsvExport({ choices, disabled, summaryNote }: {
   choices: { label: string; download: () => Promise<ReportCsvExport> }[];
   disabled?: boolean;
+  summaryNote?: string;
 }) {
+  const noteId = useId();
   const [busy, setBusy] = useState(false);
   const csvFilename = useCsvFilename();
   const { t } = useI18n();
@@ -34,12 +36,14 @@ export function CsvExport({ choices, disabled }: {
     }
   };
   const label = <><Download />{t(busy ? "file.exporting" : "file.export")}</>;
-  if (choices.length === 1) return <Button variant="outline" disabled={busy || disabled} onClick={() => void save(choices[0])}>{label}</Button>;
+  if (choices.length === 1 && !summaryNote) return <Button variant="outline" disabled={busy || disabled} onClick={() => void save(choices[0])}>{label}</Button>;
   return <DropdownMenu>
     <DropdownMenuTrigger asChild><Button variant="outline" disabled={busy || disabled}>{label}</Button></DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="min-w-48">
-      {choices.map(choice => <DropdownMenuItem key={choice.label} onSelect={() => void save(choice)}
+    <DropdownMenuContent align="end" className={summaryNote ? "w-80" : "min-w-48"}>
+      {choices.map((choice, index) => <DropdownMenuItem key={choice.label}
+        aria-describedby={summaryNote && index === 0 ? noteId : undefined} onSelect={() => void save(choice)}
         className="min-h-11 text-base">{choice.label}</DropdownMenuItem>)}
+      {summaryNote && <p id={noteId} className="border-t p-2 text-sm text-muted-foreground">{summaryNote}</p>}
     </DropdownMenuContent>
   </DropdownMenu>;
 }
