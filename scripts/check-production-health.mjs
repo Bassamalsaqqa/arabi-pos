@@ -54,12 +54,21 @@ function hasText(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function publishedMenu(body, slug) {
+function assertShowcase(data) {
+  assert(data.simulation === true, "Unexpected menu simulation mode.");
+  assert(data.whatsappNumber === null && data.store && !data.store.phone && !data.store.address && !data.store.logoUrl
+    && !data.orderingNote && !data.orderingNoteAr, "Practice menu exposes a contact.");
+  assert(data.menuNote === "Practice menu · No request will be sent"
+    && data.menuNoteAr === "قائمة تجريبية · لن يُرسل طلب", "Practice warning missing.");
+}
+
+function publishedMenu(body, { menuSlug: slug, menuMode }) {
   const data = parseJson(body, "Published menu API")?.data;
   assert(data?.slug === slug, "Published menu returned the wrong slug.");
   assert(hasText(data.store?.name), "Published menu store identity is missing.");
   assert(Array.isArray(data.categories), "Published menu categories are missing.");
   assert(data.categories.length > 0, "Published acceptance menu has no visible categories.");
+  if (menuMode === "showcase") assertShowcase(data);
   return data;
 }
 
@@ -116,7 +125,7 @@ export function productionChecks(config) {
       url: `${menuUrl}?contract=2026-08`,
       status: 200,
       contentType: "application/json",
-      validate: (body) => publishedMenu(body, menuSlug),
+      validate: (body) => publishedMenu(body, config),
     },
     {
       name: "Browser menu API contract",
@@ -125,25 +134,26 @@ export function productionChecks(config) {
       contentType: "application/json",
       validate(body) {
         // Keep in sync with menu/src/menuApi.ts and the fields App.tsx reads on render.
-        const data = publishedMenu(body, menuSlug);
+        const data = publishedMenu(body, config);
         assert(hasText(data.store.currency), "Menu currency is missing.");
         assert(hasText(data.store.theme?.primary), "Menu theme is missing.");
         assert(Array.isArray(data.serviceModes) && data.serviceModes.length > 0
           && data.serviceModes.every(hasText), "Menu service modes are missing or invalid.");
-        const simulation = config.menuMode === "showcase";
-        assert(data.simulation === (config.menuMode === "legacy" ? undefined : simulation), "Unexpected menu simulation mode.");
-        if (simulation) {
-          assert(data.whatsappNumber === null && !data.store.phone && !data.store.address && !data.store.logoUrl
-            && !data.orderingNote && !data.orderingNoteAr, "Practice menu exposes a contact.");
-          assert(data.menuNote === "Practice menu · No request will be sent"
-            && data.menuNoteAr === "قائمة تجريبية · لن يُرسل طلب", "Practice warning missing.");
-        } else {
+        if (config.menuMode !== "showcase") {
+          assert(data.simulation === (config.menuMode === "legacy" ? undefined : false), "Unexpected menu simulation mode.");
           assert(hasText(data.whatsappNumber), "Menu WhatsApp number is missing.");
         }
         assert(typeof data.availability?.isOpen === "boolean", "Menu availability is invalid.");
         assert(data.categories.every((category) => Array.isArray(category?.products)), "Menu products array is missing.");
-        assert(data.categories.some(category => category.products.some(item => hasText(item?.key) && Number.isFinite(item.price))),
-          "Published acceptance menu has no visible priced product.");
+        const product = data.categories.flatMap(category => category.products)
+          .find(item => hasText(item?.key) && Number.isFinite(item.price));
+        assert(product, "Published acceptance menu has no visible priced product.");
+        if (config.menuMode === "showcase") return product.key;
+      },
+      revalidate(body) {
+        const data = parseJson(body, "Basket check")?.data;
+        assert(data?.slug === menuSlug && Array.isArray(data.unavailable), "Invalid basket check response.");
+        assertShowcase(data);
       },
     },
   ];
@@ -157,6 +167,27 @@ export async function runProductionHealthChecks({
 } = {}) {
   const checks = productionChecks(productionHealthConfig(env));
 
+  async function request(url, check, signal, bodyJson) {
+    const response = await fetchImpl(url, {
+      ...(bodyJson && { method: "POST", body: bodyJson }),
+      cache: "no-store",
+      headers: {
+        ...(bodyJson && { "Content-Type": "application/json" }),
+        Accept: `${check.contentType}, */*;q=0.1`,
+        "User-Agent": "Arabi-POS-Production-Monitor/1.0",
+      },
+      redirect: bodyJson ? "error" : "follow",
+      signal,
+    });
+    const body = await response.text();
+    const contentType = response.headers.get("content-type") || "";
+
+    assert(response.status === check.status, `${check.name} returned HTTP ${response.status}; expected ${check.status}.`);
+    assert(contentType.toLowerCase().includes(check.contentType), `${check.name} returned unexpected content type.`);
+    assertSecurityHeaders(response.headers, check.name);
+    return body;
+  }
+
   return Promise.all(checks.map(async (check) => {
     let firstError;
 
@@ -164,26 +195,16 @@ export async function runProductionHealthChecks({
       const startedAt = performance.now();
 
       try {
-        const response = await fetchImpl(check.url, {
-          cache: "no-store",
-          headers: {
-            Accept: `${check.contentType}, */*;q=0.1`,
-            "User-Agent": "Arabi-POS-Production-Monitor/1.0",
-          },
-          redirect: "follow",
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        const body = await response.text();
-        const contentType = response.headers.get("content-type") || "";
-
-        assert(response.status === check.status, `${check.name} returned HTTP ${response.status}; expected ${check.status}.`);
-        assert(contentType.toLowerCase().includes(check.contentType), `${check.name} returned unexpected content type ${contentType || "(missing)"}.`);
-        assertSecurityHeaders(response.headers, check.name);
-        check.validate(body);
+        const signal = AbortSignal.timeout(timeoutMs);
+        const productKey = check.validate(await request(check.url, check, signal));
+        if (check.revalidate && productKey) {
+          const basket = JSON.stringify({ lines: [{ key: productKey, quantity: 1 }] });
+          check.revalidate(await request(check.url + "/check", check, signal, basket));
+        }
 
         return {
           name: check.name,
-          status: response.status,
+          status: check.status,
           durationMs: Math.round(performance.now() - startedAt),
           attempts: attempt,
         };
