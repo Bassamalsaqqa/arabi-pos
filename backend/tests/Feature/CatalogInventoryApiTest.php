@@ -238,8 +238,10 @@ class CatalogInventoryApiTest extends TestCase
         $this->assertEqualsCanonicalizing([$first->id, $second->id], $all[0]['modifierGroupIds']);
 
         $lookups = [];
-        DB::listen(function ($event) use (&$lookups) {
+        $outerLevel = DB::transactionLevel();
+        DB::listen(function ($event) use (&$lookups, $outerLevel) {
             if (str_contains($event->sql, 'product_modifier_group')) {
+                $this->assertGreaterThan($outerLevel, $event->connection->transactionLevel());
                 $lookups[] = $event->bindings;
             }
         });
@@ -251,6 +253,10 @@ class CatalogInventoryApiTest extends TestCase
 
         $this->getJson('/api/v1/products?search=missing')->assertOk()->assertExactJson(['data' => []]);
         $this->assertCount(1, $lookups);
+
+        $this->getJson('/api/v1/products?till=1&active=active')->assertOk()->assertJsonPath('data', $all);
+        $this->assertCount(2, $lookups);
+        $this->assertNotContains($coffee->id, $lookups[1]);
     }
 
     public function test_cashier_can_read_catalog_but_cannot_mutate_it_or_adjust_stock(): void
