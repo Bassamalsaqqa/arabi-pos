@@ -43,21 +43,34 @@ export function currentScanItems(scan: BarcodeScan, catalog: BarcodeScan["source
   return unchanged ? current : undefined;
 }
 
+// Stock is checked in thousandths, rounding each line before summing.
+export function ticketUnits(lines: CartLine[]) {
+  const totals = new Map<string, number>();
+  for (const { product, quantity } of lines) {
+    totals.set(product.id, (totals.get(product.id) ?? 0) + Math.round(quantity * 1000));
+  }
+  return totals;
+}
+
+function remainingQuantity(product: Product, units: number) {
+  return (Math.round((product.stockQty ?? 0) * 1000) - units) / 1000;
+}
+
 export function availableQuantity(product: Product, lines: CartLine[], replacingKey?: string) {
   if (!product.trackStock) return undefined;
   const units = lines.reduce((sum, line) => line.key !== replacingKey && line.product.id === product.id
     ? sum + Math.round(line.quantity * 1000) : sum, 0);
-  return (Math.round((product.stockQty ?? 0) * 1000) - units) / 1000;
+  return remainingQuantity(product, units);
 }
 
-export function lineAvailable(product: Product | undefined, lines: CartLine[], adding = 0) {
+export function lineAvailable(product: Product | undefined, ticket: ReadonlyMap<string, number>, adding = 0) {
   if (!product?.active || product.soldOut) return false;
-  const available = availableQuantity(product, lines);
-  return available == null || (product.stockQty != null && available >= Math.round(adding * 1000) / 1000);
+  if (!product.trackStock) return true;
+  return product.stockQty != null && remainingQuantity(product, ticket.get(product.id) ?? 0) >= Math.round(adding * 1000) / 1000;
 }
 
-export function reviewLine(line: CartLine, product: Product | undefined, lines: CartLine[]) {
-  if (!product || !fitsUnit(line.quantity, product.unit) || !lineAvailable(product, lines)) return "unavailable";
+export function reviewLine(line: CartLine, product: Product | undefined, units: ReadonlyMap<string, number>) {
+  if (!product || !fitsUnit(line.quantity, product.unit) || !lineAvailable(product, units)) return "unavailable";
   if (cents(line.product.price) !== cents(product.price)) return "price";
   return null;
 }

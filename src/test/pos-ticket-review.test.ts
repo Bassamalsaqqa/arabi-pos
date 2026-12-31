@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CartLine } from "@/features/pos/types";
 import { canCompleteCart, cartTotal, invalidDiscount, updateLineQuantity } from "@/features/pos/utils/cart";
-import { reviewModifiers } from "@/features/pos/utils/catalog";
+import { lineAvailable, reviewLine, reviewModifiers, ticketUnits } from "@/features/pos/utils/catalog";
 import type { ModifierGroup, Product } from "@/types";
 
 const product: Product = {
@@ -17,6 +17,19 @@ const group: ModifierGroup = {
   options: [mint, lime].map(({ optionId, ...option }) => ({ ...option, id: optionId })),
 };
 const current = { ...product, modifierGroupIds: [group.id] };
+
+it("combines measured split rows at the stock boundary and rechecks refreshed stock", () => {
+  const tracked = { ...product, unit: "kg" as const, trackStock: true, stockQty: 0.3 };
+  const first = { ...line, product: tracked, quantity: 0.1 };
+  const second = { ...first, key: "split", quantity: 0.2, discount: fixed };
+  const units = ticketUnits([first, second, box]);
+  expect(units.get(tracked.id)).toBe(300);
+  expect(reviewLine(first, tracked, units)).toBeNull();
+  expect(lineAvailable(tracked, units, 0.001)).toBe(false);
+  expect(lineAvailable({ ...tracked, stockQty: 0.301 }, units, 0.001)).toBe(true);
+  expect(reviewLine(second, { ...tracked, stockQty: 0.299 }, units)).toBe("unavailable");
+  expect(reviewLine(first, { ...tracked, stockQty: undefined }, units)).toBe("unavailable");
+});
 
 describe("discount review before taking payment", () => {
   it("checks the saved amount even when the preview caps it and the ticket stays positive", () => {

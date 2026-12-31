@@ -2409,6 +2409,49 @@ it("checks only one page plus the next match during broad searches and keeps all
   expect(grid).toHaveTextContent("صنف 191");
 });
 
+it.each(["en", "ar"] as const)("narrows complete %s searches and resets candidates on edits and catalog refresh", async locale => {
+  const build = vi.spyOn(review, "buildCatalog");
+  const { container, client } = openTill(locale);
+  const grid = container.querySelector<HTMLElement>(".till-grid")!;
+  const search = screen.getByLabelText(dictionaries[locale]["pos.searchPlaceholder"]);
+  await waitFor(() => expect(grid.querySelector("button")).toBeEnabled(), { container: grid });
+  const reads = vi.spyOn(build.mock.results[build.mock.results.length - 1].value.search, "get");
+  search.focus();
+  const type = (value: string) => fireEvent.change(search, { target: { value } });
+  type(locale === "ar" ? "صنف ١٩" : "Item 19");
+  expect(grid.childElementCount).toBe(3);
+  reads.mockClear();
+  const query = locale === "ar" ? "صنف ١٩١" : "Item 191";
+  type(query);
+  expect(grid.childElementCount).toBe(1);
+  expect(grid).toHaveTextContent("191");
+  expect.soft(reads.mock.calls.length).toBe(3);
+  type(query + "0");
+  expect(grid.childElementCount).toBe(0);
+  type(query);
+  expect(grid.childElementCount).toBe(1);
+  client.setQueryData(["products", "pos", "shop"], [...products, { ...products[191], id: "new", barcode: "9900" }]);
+  await waitFor(() => expect(grid.childElementCount).toBe(2), { container: grid });
+  expect(search).toHaveFocus();
+});
+
+it("reviews stock once across a large ticket on consecutive scans", async () => {
+  const lines = products.map(product => pricing.addProductLine([], product)[0]);
+  saveDraft(scope, { commandId: "basket", cashSessionId: "shift", paymentMethod: "cash",
+    payments: [], cashText: "", cashReceived: 0, changeDue: 0, lines });
+  const { container } = openTill("en");
+  const search = container.querySelector<HTMLInputElement>("[data-barcode]")!;
+  await waitFor(() => expect(search).toBeEnabled(), { container: search });
+  await waitFor(() => expect(container.querySelector(".till-grid button")).toBeEnabled(), { container: search });
+  search.focus();
+  const totals = vi.spyOn(review, "ticketUnits");
+  for (const code of ["1000", "1000"]) act(() => { window.dispatchEvent(new CustomEvent(scanEvent, { detail: code })); });
+  expect(totals).toHaveBeenCalledTimes(2);
+  expect(loadDraft(scope)?.lines[0].quantity).toBe(3);
+  expect(container.querySelector(".till-grid .till-quantity")).toHaveTextContent(/^On ticket 3$/);
+  expect(search).toHaveFocus();
+});
+
 it("keeps unchanged ticket rows idle through incremental search, a scan and cash entry", async () => {
   const labels = dictionaries.ar;
   const lines = products.slice(0, 30).map(product => pricing.addProductLine([], product)[0]);
