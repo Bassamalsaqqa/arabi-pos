@@ -12,7 +12,7 @@ Local comparison against `fb661e6f` on PHP 8.4.29 and in-memory SQLite. The hour
 
 - Time `ReportingService::report` for 366 days ending 2025-12-31, including the previous 366 days. Use the ReportApiTest fixture and copy its first discounted cash sale (one line of two pieces, one payment) at 03, 07, 11 and 15 UTC daily across both periods, 2,928 sales total.
 - One warmup each, then 11 pairs alternating execution order on the same fixture. Nearest-rank p50/p95 went from 48.26/50.48 ms to 41.81/46.76 ms (p95 is the maximum). Both ran 22 queries. Serialized results matched except for the excluded generation timestamp.
-- This measures the service locally. The larger MySQL HTTP benchmark remains unverified.
+- This measures the service locally. See the [MySQL and browser measurements](STUDIO_SCALE.md) for the larger comparison.
 
 ## Arabi Studio · 2026-12-30
 

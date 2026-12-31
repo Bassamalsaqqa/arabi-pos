@@ -50,6 +50,8 @@ retains existing keys. No evidence here establishes a posted loss.
 
 ## Further verification
 
+See [scale measurements and reproduction](../../STUDIO_SCALE.md) for both builds.
+
 - `PracticeProvisioningTest`, `PlatformCollectionsTest`, `PlatformInvoiceTest`
   and `client-trials-first-use.spec.ts` exercise private samples, exclusion,
   invitation and clean-start separation. Use a fresh company for real records.

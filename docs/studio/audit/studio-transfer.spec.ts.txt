@@ -1,0 +1,65 @@
+import { expect, test } from "@playwright/test";
+import { base, shop } from "./shop";
+import { openFixture } from "./fixture";
+
+test("cold and warm till with 1010 independent photo URLs", async ({ browser, request, baseURL }) => {
+  test.setTimeout(300000);
+  const { headers, session, tenant } = await shop(request, "blank");
+  const post = async (path: string, data: object) => {
+    const response = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).data;
+  };
+  await post("/cash-sessions", { openingFloat: 0 });
+  await post("/categories", { name: "Pantry", nameAr: "مؤونة" });
+  for (const size of [1000, 10]) {
+    const rows = Array.from({ length: size }, (_, n) => ({ name: "Coffee " + size + "-" + n, nameAr: "قهوة " + size + "-" + n,
+      price: "4", sku: "B-" + size + "-" + n, category: "Pantry" }));
+    const { previewId } = await post("/products/import/preview", { rows });
+    expect((await post("/products/import/apply", { rows, previewId })).products).toHaveLength(size);
+  }
+  const db = openFixture(baseURL);
+  try {
+    const update = db.prepare("UPDATE products SET image_url='/showcase/arabic-coffee.jpg?item=' || id WHERE store_id IN (SELECT id FROM stores WHERE tenant_id=?)");
+    expect(update.run(tenant.id).changes).toBe(1010);
+  } finally { db.close(); }
+  for (let pair = 0; pair < 5; pair++) {
+    for (const locale of ["ar", "en"]) {
+      const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+      await context.addInitScript(({ token, locale }) => {
+        sessionStorage.setItem("pos.remote.merchant-token", token);
+        localStorage.setItem("pos.locale", locale);
+        Object.assign(window, { commits: 0, __REACT_DEVTOOLS_GLOBAL_HOOK__: {
+          supportsFiber: true, inject: () => 1, onCommitFiberRoot: () => { Reflect.set(window, "commits", Reflect.get(window, "commits") + 1); },
+          onCommitFiberUnmount() {}, onPostCommitFiberRoot() {},
+        } });
+      }, { token: session.token, locale });
+      const page = await context.newPage();
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Performance.enable");
+      await cdp.send("Network.enable");
+      await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 80, downloadThroughput: 625000, uploadThroughput: 125000 });
+      let bytes = 0;
+      cdp.on("Network.loadingFinished", event => { bytes += event.encodedDataLength; });
+      const script = async () => (await cdp.send("Performance.getMetrics")).metrics.find(x => x.name === "ScriptDuration")!.value;
+      for (const load of ["cold", "warm"]) {
+        bytes = 0;
+        const start = performance.now();
+        await page.goto("/pos");
+        await expect(page.locator(".till-category-strip button").first()).toContainText("1010", { timeout: 20000 });
+        const sample = await page.evaluate(async () => {
+          await document.fonts.ready;
+          const images = Array.from(document.querySelectorAll<HTMLImageElement>(".till-grid img")).filter(x => x.getBoundingClientRect().top < innerHeight);
+          await Promise.all(images.map(img => img.decode()));
+          const fonts = performance.getEntriesByType("resource").filter(x => x.name.includes(".woff2")) as PerformanceResourceTiming[];
+          return { images: images.length, commits: Reflect.get(window, "commits"), fonts: fonts.map(f => f.name.split("/").pop()),
+            fontBytes: fonts.reduce((sum, f) => sum + f.transferSize, 0) };
+        });
+        expect(sample.images).toBeGreaterThan(0);
+        console.log("MEASURE " + JSON.stringify({ pair, locale, load, ms: Math.round(performance.now() - start), bytes,
+          js: Math.round((await script()) * 1000), ...sample }));
+      }
+      await context.close();
+    }
+  }
+});
