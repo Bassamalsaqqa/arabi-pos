@@ -148,7 +148,7 @@ export default function ReportsPage() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="min-h-11 rounded-xl font-semibold"
+                className="min-h-11 rounded-xl font-semibold max-sm:gap-1 max-sm:px-1.5"
                 disabled={!valid || query.isFetching}
                 onClick={() => {
                   void query.refetch();
