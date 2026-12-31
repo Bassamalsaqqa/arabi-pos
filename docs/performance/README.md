@@ -33,3 +33,11 @@ The final runtime is `cd9c82f59b346700a49aee7116ef696fe2962f32`. A separate loca
 - Chromium with automatic retries disabled passed 71 of 72 targeted cases in the combined run. One Arabic resume case timed out during initial navigation with unfinished asset requests. All six ticket preflight cases passed on a separate run, including that test in 4.4 seconds. The initial timeout remains unexplained.
 - Earlier runs also surfaced a two-scan shortfall during multi-second input pauses, a simulated 70 ms keypad interval that reached 81.6 ms, and a 404 during an overlapping local build. All three passed unchanged in the combined run. Reserve the build directory exclusively for the browser runner. Repeat rapid physical scans under load before commercial use.
 - Independent reviews covered the dashboard, catalog, menu, stock count and till changes. The second review verified the snapshot correction. The final comparison above includes transaction costs and supersedes the first controller profile.
+
+## Counting stock by barcode
+
+The worksheet now indexes normalized SKU and barcode ownership with the existing search data and saved progress. Duplicate codes across rows remain ambiguous. The same code in both fields on one row counts once. A refreshed worksheet rebuilds the index. Moving an item to the top copies only the visible page.
+
+A synthetic 1,010-row worksheet with 50 scans took 50.35 / 62.80 ms before and 3.26 / 5.15 ms after for lookup, summary and first-page preparation, including initial indexing. These are local CPU timings for the entire sequence. They exclude draft persistence, React rendering, hardware and network waits.
+
+Reproduce with Node 24, one Vitest worker and 21 alternating pairs after three warmups. Use pending pieces numbered 0–1009, names Tea and شاي with row numbers, SKU T-i and barcodes 9000000+i. Scan rows 1009−17i for i from 0 through 49. Compare the first 40 IDs, missing and changed counts and blocked state on every scan against 5528202b. Sort times and use ranks 11 and 20.

@@ -17,7 +17,7 @@ import { api } from "@/services/api";
 import type { StockCount } from "@/types";
 import { stockLabel } from "@/utils/catalog";
 import { formatQuantity, measuredUnit } from "@/utils/numbers";
-import { blocked, code, countError, itemName, needsCount } from "./counts";
+import { code, countError, countPage, indexCount, itemName, needsCount } from "./counts";
 import { CountRow, CountStatus } from "./CountRow";
 import { useCountDrafts } from "./useCountDrafts";
 
@@ -69,16 +69,11 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     void refresh().then(() => { save.reset(); action.reset(); })
       .catch(() => toast.error(t("common.loadError"))).finally(() => setRefreshing(false));
   };
-  const index = useMemo(() => count.items.map(item => ({
-    item, terms: searchKey([item.productName, item.productNameAr, item.barcode, item.sku].join(" ")),
-  })), [count.items]);
+  const { rows: index, codes, errors, missing, changedCount } = useMemo(() => indexCount(count.items), [count.items]);
   const needle = searchKey(search);
-  const filtered = index.filter(({ item, terms }) => (!needle || terms.includes(needle)) &&
+  const filtered = !needle && filter === "all" ? index : index.filter(({ item, terms }) => (!needle || terms.includes(needle)) &&
     (filter === "all" || (filter === "pending" ? needsCount(item) : filter === "dirty" ? drafts[item.id] : item.variance)));
-  const rows = first ? [...filtered.filter(i => i.item.id === first), ...filtered.filter(i => i.item.id !== first)] : filtered;
-  const missing = count.items.filter(needsCount).length;
-  const errors = count.items.some(blocked);
-  const changedCount = count.items.filter(row => row.variance).length;
+  const rows = countPage(filtered, first, limit);
   const doneCount = count.items.length - missing;
   const draftCount = Object.keys(drafts).length;
   const progressPct = count.totalLines > 0 ? Math.min(100, Math.round((doneCount / count.totalLines) * 100)) : 0;
@@ -112,14 +107,13 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
   const scan = (raw: string) => {
     const key = code(raw);
     if (!key || busy || !editing) return;
-    const matches = count.items.filter(row => [code(row.sku), code(row.barcode)].includes(key));
-    if (matches.length !== 1) {
-      toast.warning(t(matches.length ? "count.several" : "count.unknown"));
+    const row = codes.get(key);
+    if (!row) {
+      toast.warning(t(row === null ? "count.several" : "count.unknown"));
       setSearch(key);
       scanner.current?.select();
       return;
     }
-    const row = matches[0];
     setFilter("all");
     setSearch("");
     setFirst(row.id);
@@ -187,11 +181,11 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
       </NativeSelect>
     </div>}
     <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
-      {rows.slice(0, limit).map(({ item }) => <CountRow key={item.id} row={item} draft={editing ? drafts[item.id] : undefined}
+      {rows.map(({ item }) => <CountRow key={item.id} row={item} draft={editing ? drafts[item.id] : undefined}
         busy={busy} status={count.status} onChange={edits.update} onRecount={recount} />)}
       {!rows.length && <li className="p-6 text-center text-muted-foreground">{t("catalog.none")}</li>}
     </ul>
-    {rows.length > limit && <Button className="mt-3 w-full" variant="outline" onClick={() => setLimit(n => n + 40)}>{t("figures.showMore")}</Button>}
+    {filtered.length > limit && <Button className="mt-3 w-full" variant="outline" onClick={() => setLimit(n => n + 40)}>{t("figures.showMore")}</Button>}
     {(editing || (reviewing && canAdjust)) && <div className="sticky bottom-0 z-10 max-h-[42dvh] overflow-y-auto mt-4 grid gap-2 border-t bg-background py-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))]">
       {editing && edits.newer.length > 0 && <div role="alert" className="max-h-20 overflow-y-auto text-sm text-warning [overflow-wrap:anywhere]">
         {count.items.map(item => edits.newer.includes(item.id) && item.countedQuantity != null &&
