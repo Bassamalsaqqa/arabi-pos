@@ -147,21 +147,28 @@ final class ReportingService
         $key = $categories ? 'i.category_id_snapshot' : 'i.product_id';
         $name = $categories ? 'i.category_name_snapshot' : 'i.name';
         $query = $this->lines($ledger);
-        $arabic = 'MAX(i.name_ar)';
+        // Select one scoped receipt ULID so both names (including nulls) come from the same line.
+        $translation = '';
         if ($categories) {
             // Only the base name was recorded. Use a current translation only when
             // every snapshot matches it exactly, even on case-insensitive MySQL.
             $query->leftJoin('categories as c', fn ($join) => $join->on('c.id', '=', 'i.category_id_snapshot')
                 ->on('c.store_id', '=', 'o.store_id')->whereNull('c.deleted_at')
                 ->whereRaw('HEX(c.name) = HEX(i.category_name_snapshot)'));
-            $arabic = 'CASE WHEN COUNT(c.id) = COUNT(*) THEN MAX(c.name_ar) END';
+            $translation = ', CASE WHEN COUNT(c.id) = COUNT(*) THEN MAX(c.name_ar) END AS arabic_name';
         }
         // MIN and MAX alone would silently skip missing legacy units.
-        $query->selectRaw("$key AS entity_id, MAX($name) AS display_name, $arabic AS arabic_name,
+        $query->selectRaw("$key AS entity_id, MAX(i.id) AS snapshot_id$translation,
                 CASE WHEN COUNT(i.unit) = COUNT(*) AND MIN(HEX(i.unit)) = MAX(HEX(i.unit)) THEN MAX(i.unit) END AS unit,
                 SUM(o.entry_sign * ROUND(i.quantity * 1000)) AS units, ".self::ITEM_TOTALS)
-            ->groupBy($key)->groupByRaw("CASE WHEN $key IS NULL THEN $name END")
-            ->orderByDesc('sales_cents')->orderBy('display_name')->orderBy('entity_id');
+            ->groupBy($key)->groupByRaw("CASE WHEN $key IS NULL THEN $name END");
+        $query = DB::query()->fromSub($query, 'totals')
+            ->join('order_items as snapshot', 'snapshot.id', '=', 'totals.snapshot_id')
+            ->select('totals.*', $categories ? 'snapshot.category_name_snapshot as display_name' : 'snapshot.name as display_name');
+        if (! $categories) {
+            $query->addSelect('snapshot.name_ar as arabic_name');
+        }
+        $query->orderByDesc('sales_cents')->orderBy('display_name')->orderBy('entity_id');
         if ($limit !== null) {
             $query->limit($limit);
         }
@@ -202,10 +209,15 @@ final class ReportingService
 
     private function cashiers(PeriodLedger $ledger): Collection
     {
-        return $ledger->orders()->selectRaw('o.cashier_id, MAX(o.cashier_name) AS name, SUM(o.total) AS sales,
+        $totals = $ledger->orders()->selectRaw('o.cashier_id, MAX(o.id) AS snapshot_id, SUM(o.total) AS sales,
             SUM(CASE WHEN o.entry_sign=1 AND o.refund_of_order_id IS NULL THEN 1 ELSE 0 END) AS sales_count, COUNT(o.refund_of_order_id) AS refunds,
             SUM(CASE WHEN o.refund_of_order_id IS NULL THEN o.discount ELSE 0 END) AS discount_amount')
-            ->groupBy('o.cashier_id')->orderByDesc('sales')->orderBy('o.cashier_id')->get()->map(fn ($row) => [
+            ->groupBy('o.cashier_id');
+
+        return DB::query()->fromSub($totals, 'totals')
+            ->join('orders as snapshot', 'snapshot.id', '=', 'totals.snapshot_id')
+            ->select('totals.*', 'snapshot.cashier_name as name')
+            ->orderByDesc('sales')->orderBy('totals.cashier_id')->get()->map(fn ($row) => [
                 'cashierId' => $row->cashier_id, 'name' => $row->name, 'sales' => round((float) $row->sales, 2),
                 'orders' => (int) $row->sales_count, 'refunds' => (int) $row->refunds,
                 'discountAmount' => round((float) $row->discount_amount, 2),

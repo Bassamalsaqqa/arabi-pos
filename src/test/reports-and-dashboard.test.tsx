@@ -341,6 +341,18 @@ describe("TenderMixCard", () => {
 });
 
 describe("ReportsPage", () => {
+  it.each(["en", "ar"] as const)("explains the exported sale and applied cash in %s", async locale => {
+    const report = makeReport();
+    Object.assign(report.summary, { grossSales: 90, netSales: 90, cashReceived: 90, discountAmount: 10, refundAmount: 0, refundCount: 0 });
+    vi.mocked(api.reports.range).mockResolvedValue(report);
+    mount(<ReportsPage />, `/reports?from=${DAY}&to=${DAY}`, locale);
+    const note = await screen.findByText(/grossSales/);
+    expect(note).toHaveTextContent(locale === "en" ? "after discounts" : "بعد الخصم");
+    expect(note).toHaveTextContent(locale === "en" ? "after giving change" : "بعد ردّ الباقي");
+    expect(note).toHaveTextContent("cashReceived");
+    expect(screen.getAllByText(/90\.00/).length).toBeGreaterThanOrEqual(2);
+  });
+
   it("falls back to the tender breakdown when hourly series is empty and avoids <details>", async () => {
     const report = makeReport({ hours: [] });
     vi.mocked(api.reports.range).mockResolvedValue(report);
