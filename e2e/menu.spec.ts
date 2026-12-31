@@ -439,7 +439,7 @@ test("showcase QR keeps a local preview across languages and reload without a ha
 });
 
 test("Arabic identity and destination changes stop both handoffs and a stale tab can only preview", async ({ page, request }) => {
-  const { address } = await menuFixture(request);
+  const { address, slug } = await menuFixture(request);
   const { urls } = await intercept(page);
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: {
     writeText: async () => { sessionStorage.setItem("copied", "yes"); },
@@ -469,6 +469,9 @@ test("Arabic identity and destination changes stop both handoffs and a stale tab
   }
   await expect(sheet.getByRole("button", { name: "ابدأ من جديد" })).toBeVisible();
   await expect(sheet.getByRole("button", { name: /واتساب|نسخ/ })).toHaveCount(0);
+  await expect(sheet.getByRole("alert")).toContainText("لن يُرسل طلب");
   expect(await page.evaluate(() => sessionStorage.getItem("copied"))).toBeNull();
+  await sheet.getByRole("button", { name: "ابدأ من جديد" }).click();
+  await expect.poll(() => page.evaluate(key => Object.keys(sessionStorage).filter(k => k.includes(key)), slug)).toEqual([]);
   expect(urls).toEqual([]);
 });

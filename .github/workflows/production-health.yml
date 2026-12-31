@@ -4,6 +4,12 @@ on:
   # Scheduled runners are paused while GitHub Actions billing is unavailable.
   # Use the local health command and an external uptime monitor in production.
   workflow_dispatch:
+    inputs:
+      menu_mode:
+        description: Expected public fixture (legacy only before showcase activation)
+        type: choice
+        options: [showcase, legacy]
+        required: true
 
 permissions:
   contents: read
@@ -27,4 +33,4 @@ jobs:
           POS_BASE_URL: https://pos.palsync.net
           MENU_BASE_URL: https://menu.palsync.net
           MENU_SMOKE_SLUG: test-store
-          MENU_SMOKE_SIMULATION: "true"
+          MENU_SMOKE_MODE: ${{ inputs.menu_mode }}

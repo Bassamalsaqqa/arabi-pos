@@ -136,7 +136,7 @@ export function RequestSheet({ menu, mode, table, lines, update, refresh, checkF
       <bdi dir="ltr" className="money due-amount">{money(total(lines))}</bdi>
     </div>
     {menu.simulation ? <>
-      <p className="callout info">{ar ? menu.menuNoteAr : menu.menuNote}</p>
+      <p role="alert" className="callout info">{ar ? menu.menuNoteAr : menu.menuNote}</p>
       <button type="button" className="brand-btn primary" onClick={() => { update([]); close(); }}>
         {ar ? "ابدأ من جديد" : "Start over"}
       </button>

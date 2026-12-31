@@ -42,7 +42,10 @@ Anonymous probes cannot verify browser rendering, checkout, hardware,
 backup recovery or reconciliation.
 
 For the [designated showcase](ONLINE_MENU_SPEC.md#public-training-display) also
-set `MENU_SMOKE_SIMULATION=true` as in the manual workflow. Require both warnings,
+set `MENU_SMOKE_MODE=showcase` as in the manual workflow. Before activation only,
+select `legacy` for the previous release which lacks the flag and requires a number.
+The monitor remains GET-only. Test POST revalidation separately on disposable
+fixtures at cutover. Require both warnings,
 a null destination and no phone. All other targets default to merchant mode and
 require a WhatsApp number. A mismatch fails the check. Activate only with the
 coordinated API and menu update. Keep the independent schedule, delivery tests

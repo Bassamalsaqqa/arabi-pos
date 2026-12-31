@@ -13,7 +13,7 @@ import { searchKey } from "../../src/utils/searchKey";
 import { menuTheme } from "../../src/utils/menuTheme";
 
 const table = safeTableCode(new URLSearchParams(location.search).get("table"));
-const serviceKey = "service." + slug + "." + (table ?? "");
+const merchantServiceKey = "service." + slug + "." + (table ?? "");
 // Keep the original key for visits without a table. Never copy it into a table request.
 const basketKey = "request." + slug + (table ? "." + table : "");
 const preference = (key: string) => {
@@ -25,7 +25,7 @@ const remember = (key: string, value: string) => {
 
 type ViewMode = "grid" | "list";
 
-function initialService(menu: Menu) {
+function initialService(menu: Menu, serviceKey: string) {
   try {
     const saved = sessionStorage.getItem(serviceKey);
     const choice = menu.serviceModes.find(mode => mode === saved);
@@ -215,7 +215,8 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
 }) {
   const language = words(locale, menu.store.currency);
   const { ar, money } = language;
-  const [mode, chooseMode] = useState<Service>(() => initialService(menu));
+  const serviceKey = menu.simulation ? "preview." + merchantServiceKey : merchantServiceKey;
+  const [mode, chooseMode] = useState<Service>(() => initialService(menu, serviceKey));
   const requestKey = menu.simulation ? "preview." + basketKey : basketKey;
   const [lines, update] = useState(() => savedRequest(requestKey));
   const [picker, select] = useState<Product>();
@@ -311,6 +312,11 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
 
   useEffect(() => {
     try {
+      if (menu.simulation) {
+        // Retire the previous orderable basket for this table, including on a stale-tab recheck.
+        sessionStorage.removeItem(basketKey);
+        sessionStorage.removeItem(merchantServiceKey);
+      }
       if (lines.length) {
         sessionStorage.setItem(requestKey, JSON.stringify(lines));
         sessionStorage.setItem(serviceKey, mode);
@@ -319,7 +325,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
         sessionStorage.removeItem(serviceKey);
       }
     } catch { /* Retain the live in-memory request. */ }
-  }, [lines, mode, requestKey]);
+  }, [lines, mode, requestKey, serviceKey, menu.simulation]);
 
   const refresh = (fresh: Menu, selected: Service) => {
     setCheckFailure(undefined);

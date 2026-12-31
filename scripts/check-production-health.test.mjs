@@ -167,12 +167,16 @@ test("an unpublished menu fails the browser check even if the legacy URL still r
 });
 
 test("the showcase monitor requires both warnings and no handoff", () => {
-  const check = productionChecks(productionHealthConfig({ ...env, MENU_SMOKE_SIMULATION: "true" })).at(-1);
+  const check = productionChecks(productionHealthConfig({ ...env, MENU_SMOKE_MODE: "showcase" })).at(-1);
   const preview = { ...current, simulation: true, whatsappNumber: null,
     menuNote: "Practice menu · No request will be sent", menuNoteAr: "قائمة تجريبية · لن يُرسل طلب" };
   const validate = data => check.validate(JSON.stringify({ data }));
   validate(preview);
   assert.throws(() => validate(current), /simulation/);
+  assert.throws(() => validate({ ...preview, orderingNote: "Call us" }), /contact/);
+  const legacy = productionChecks(productionHealthConfig({ ...env, MENU_SMOKE_MODE: "legacy" })).at(-1);
+  legacy.validate(JSON.stringify({ data: { ...current, simulation: undefined } }));
+  assert.throws(() => legacy.validate(JSON.stringify({ data: preview })), /simulation/);
   assert.throws(() => validate({ ...preview, whatsappNumber: current.whatsappNumber }), /contact/);
   assert.throws(() => validate({ ...preview, menuNoteAr: "" }), /warning/);
 });
