@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Request } from "@playwright/test";
 import { base, shop, visit } from "./shop";
 import { capture } from "./platform";
 
@@ -358,27 +358,44 @@ for (const locale of ["ar", "en"] as const) for (const kind of ["restock", "dama
   });
 }
 
+async function checkReceipt(page: Page, sale: string, refund: string, amount: string) {
+  const receipt = page.locator("[data-receipt]");
+  await expect(receipt).toContainText(sale);
+  await expect(receipt).toContainText(refund);
+  for (const label of [/^نقداً$|^Cash$/, /^إجمالي المرتجع$|^Refund total$/]) {
+    const value = receipt.locator("dl > div").filter({ has: page.locator("dt", { hasText: label }) }).locator("dd");
+    await expect(value).toContainText(/[-−]/);
+    await expect(value).toContainText(amount);
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: new RegExp(sale) })).toBeFocused();
+}
+
 for (const locale of ["en", "ar"] as const) {
-  test(`phone refund at 200% keeps Enter safe and restores focus after cancellation · ${locale}`, async ({ page, request }) => {
-    const { product, sell, session, stats } = await fixture(request);
+  test(`phone refund at 200% keeps Enter safe, cancels, then completes once · ${locale}`, async ({ page, request }) => {
+    const { product, sell, session, stats, get } = await fixture(request);
     const ar = locale === "ar";
     const item = await product(90, ar ? "عبوة عائلية كبيرة من الحليب الطازج كامل الدسم" : "Family pack of fresh whole milk with a long product name");
     const sale = await sell(item.id, 90);
     await page.setViewportSize({ width: 320, height: 568 });
     await visit(page, session.token, "/orders", locale);
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-    const writes: string[] = [];
+    const writes: Request[] = [];
     page.on("request", r => {
-      if (r.method() === "POST" && r.url().endsWith("/orders/refunds")) writes.push(r.method());
+      if (r.method() === "POST" && r.url().endsWith("/orders/refunds")) writes.push(r);
     });
     const form = await returnForm(page, sale.receiptNumber);
     const all = form.getByRole("button", { name: /كلّ المتبقي|All remaining/ });
-    await all.click();
     const disposition = form.getByRole("combobox", { name: /حالة الصنف|Item disposition/ });
-    await disposition.click();
     const damaged = ar ? "تالف" : "Damaged";
-    await page.getByRole("option", { name: damaged, exact: true }).click();
-    await expect(disposition).toContainText(damaged);
+    const selectDamaged = async () => {
+      await all.click();
+      await disposition.click();
+      await page.getByRole("option", { name: damaged, exact: true }).click();
+      await expect(disposition).toContainText(damaged);
+    };
+    await selectDamaged();
     const destination = form.locator("#return-method");
     await expect(destination).toContainText(ar ? "طرق الدفع الأصلية" : "Original payments");
     const note = form.locator("#refund-note");
@@ -405,5 +422,91 @@ for (const locale of ["en", "ar"] as const) {
     await expect(page.getByRole("button", { name: /^(إرجاع|Return)$/ })).toBeFocused();
     expect(writes).toEqual([]);
     expect(await stats()).toMatchObject({ orders: 1, refunds: 0, expectedCash: 190 });
+
+    await page.keyboard.press("Enter");
+    await selectDamaged();
+    await expect(destination).toContainText(ar ? "طرق الدفع الأصلية" : "Original payments");
+    await expect(payout.locator("dd")).toContainText("90.00");
+    const posted = page.waitForResponse(r => r.url().endsWith("/orders/refunds") && r.request().method() === "POST");
+    await submit.dblclick();
+    const refund = (await (await posted).json()).data;
+    await checkReceipt(page, sale.receiptNumber, refund.receiptNumber, "90.00");
+    const original = page.locator("main li").filter({ hasText: sale.receiptNumber });
+    await expect(original).toContainText(ar ? "مرتجع كامل" : "Refunded");
+    await expect(original.getByRole("button", { name: /^(إرجاع|Return)$/ })).toHaveCount(0);
+    // A rapid second click can race the disabled state. Only one refund may be created.
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes.length).toBeLessThanOrEqual(2);
+    const key = writes[0].headers()["idempotency-key"];
+    expect(key).toBeTruthy();
+    const statuses = [];
+    for (const write of writes) {
+      expect(write.headers()["idempotency-key"]).toBe(key);
+      expect(write.postDataJSON()).toMatchObject({ refundMethod: "original" });
+      const response = await write.response();
+      expect((await response!.json()).data.id).toBe(refund.id);
+      statuses.push(response!.status());
+    }
+    expect(statuses.sort()).toEqual(writes.length === 1 ? [201] : [200, 201]);
+    expect(await get("/orders/" + refund.id)).toMatchObject({
+      refundOfOrderId: sale.id, total: -90, payments: [{ method: "cash", amount: -90 }],
+      items: [{ productId: item.id, quantity: -1, returnDisposition: "damaged" }],
+    });
+    expect(await get("/orders/" + sale.id)).toMatchObject({ status: "refunded", refundedAmount: 90 });
+    expect(await stats()).toMatchObject({ orders: 1, refunds: 1, totalSales: 0, expectedCash: 100 });
+    expect(await get("/products?active=all")).toContainEqual(expect.objectContaining({ id: item.id, stockQty: 399 }));
+  });
+
+  test(`phone refund at 200% recovers a discounted partial return after a lost response · ${locale}`, async ({ page, request }) => {
+    const { product, sell, session, stats, get } = await fixture(request);
+    const ar = locale === "ar";
+    const item = await product(10, ar ? "حليب" : "Milk");
+    const sale = await sell(item.id, 17, {
+      items: [{ productId: item.id, quantity: 2 }],
+      orderDiscount: { type: "fixed", value: 3, reasonCode: "promotion" },
+    });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await visit(page, session.token, "/orders", locale);
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    const form = await returnForm(page, sale.receiptNumber);
+    await form.getByRole("article").getByRole("textbox").fill(ar ? "١" : "1");
+    await expect(form.getByRole("combobox", { name: /حالة الصنف|Item disposition/ })).toContainText(ar ? "إعادة للمخزون" : "Return to stock");
+    await expect(form.locator("#return-method")).toContainText(ar ? "طرق الدفع الأصلية" : "Original payments");
+    await expect(form.locator("dl > div").filter({ hasText: ar ? "نقداً للزبون" : "Cash refund" }).locator("dd")).toContainText("8.50");
+
+    const writes: Request[] = [];
+    let committed: { id: string; receiptNumber: string };
+    await page.route("**/orders/refunds", async route => {
+      writes.push(route.request());
+      if (writes.length > 1) return route.continue();
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      committed = (await response.json()).data;
+      await route.abort("failed");
+    });
+    await form.getByRole("button", { name: /تأكيد المرتجع|Confirm refund/ }).click();
+    const recovery = page.getByRole("dialog");
+    await expect(recovery).toContainText(ar ? "لا تدفع أي مبلغ" : "Wait for confirmation before paying out");
+    await expect(recovery).toContainText(sale.receiptNumber);
+    await expect(recovery).toContainText("8.50");
+    expect(writes).toHaveLength(1);
+    expect(await stats()).toMatchObject({ refunds: 1, expectedCash: 108.5 });
+    await recovery.getByRole("button", { name: ar ? "حاول مرة أخرى" : "Try again" }).click();
+    await checkReceipt(page, sale.receiptNumber, committed!.receiptNumber, "8.50");
+    expect(writes).toHaveLength(2);
+    const key = writes[0].headers()["idempotency-key"];
+    expect(key).toBeTruthy();
+    expect(writes[1].headers()["idempotency-key"]).toBe(key);
+    expect(writes[1].postDataJSON()).toEqual(writes[0].postDataJSON());
+    expect(await get("/orders/" + committed!.id)).toMatchObject({
+      refundOfOrderId: sale.id, total: -8.5, payments: [{ method: "cash", amount: -8.5 }],
+      items: [{ productId: item.id, quantity: -1, returnDisposition: "restock" }],
+    });
+    expect(await get("/orders/" + sale.id)).toMatchObject({ status: "partially_refunded", refundedAmount: 8.5 });
+    expect(await stats()).toMatchObject({ orders: 1, refunds: 1, totalSales: 8.5, expectedCash: 108.5 });
+    expect(await get("/products?active=all")).toContainEqual(expect.objectContaining({ id: item.id, stockQty: 399 }));
+    const original = page.locator("main li").filter({ hasText: sale.receiptNumber });
+    await expect(original).toContainText(ar ? "مرتجع جزئي" : "Partially refunded");
+    await expect(original.getByRole("button", { name: /^(إرجاع|Return)$/ })).toBeEnabled();
   });
 }
