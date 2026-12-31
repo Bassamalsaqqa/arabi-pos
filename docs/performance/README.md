@@ -16,7 +16,7 @@ These are individual operations. The results do not establish an 80% improvement
 
 ## Dashboard
 
-The dashboard keeps the daily figures and exception inbox independent so a failed alerts request can be retried while sales remain visible. The new [API](../API_CONTRACT.md) must be available before installing the new dashboard. Full Reports, exports and accounting logic are unchanged.
+The dashboard keeps the daily figures and exception inbox independent so a failed alerts request can be retried while sales remain visible. The new [API](../API_CONTRACT.md) must be available before installing the new dashboard. The dashboard change leaves full reports, exports and accounting logic unchanged. The subsequent [range report optimization](../NEXT_SESSION.md#range-report-timing--2027-01-01) reduced the annual MySQL median by 13.8% on the synthetic fixture without cross-boundary voids.
 
 Reproduce in Laravel on in-memory SQLite using the fixture in ReportApiTest's `test_exception_inbox_is_store_scoped_and_uses_persisted_sources`. After creating the five issues, set the owner token and enable query logging. Alternate the order of two authenticated GETs for the same store day, `reports/range?from=DAY&to=DAY` and `reports/exceptions?date=DAY`. Clear the query log before each GET. Measure elapsed time with hrtime, logged query count and response body length, excluding assertions. Compare the full report’s exceptions with the second response. Discard three warmup pairs. For 21 pairs the median / p95 (ranks 11 and 20) were 13.99 / 21.21 ms and 4.48 / 6.96 ms respectively. This measures an in-process test client with reused authentication. Network and browser work are excluded.
 
