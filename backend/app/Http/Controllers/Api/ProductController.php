@@ -43,16 +43,22 @@ class ProductController extends Controller
     /** Avoid hydrating the complete editing model and its relationships for each button. */
     private function tillProducts(Store $store, HasMany $query, bool $withStockVersion): JsonResponse
     {
+        $rows = $query->orderBy('name')->orderBy('id')->toBase()->get([
+            'id', 'store_id', 'category_id', 'name', 'name_ar', 'sku', 'barcode', 'price', 'image_url',
+            'active', 'sold_out', 'track_stock', 'stock_qty', 'stock_version', 'low_stock_threshold', 'unit', 'product_type',
+        ]);
+        if ($rows->isEmpty()) {
+            return response()->json(['data' => []]);
+        }
+
         $groups = DB::table('product_modifier_group as pm')
             ->join('modifier_groups as mg', 'mg.id', '=', 'pm.modifier_group_id')
             ->join('products as p', 'p.id', '=', 'pm.product_id')
             ->where('p.store_id', $store->id)->where('mg.store_id', $store->id)
             ->whereNull('mg.deleted_at')->whereNull('p.deleted_at')
+            // Keep large catalogs on the original join without an unbounded parameter list.
+            ->when($rows->count() <= 500, fn ($links) => $links->whereIn('pm.product_id', $rows->pluck('id')))
             ->get(['pm.product_id', 'pm.modifier_group_id'])->groupBy('product_id');
-        $rows = $query->orderBy('name')->orderBy('id')->toBase()->get([
-            'id', 'store_id', 'category_id', 'name', 'name_ar', 'sku', 'barcode', 'price', 'image_url',
-            'active', 'sold_out', 'track_stock', 'stock_qty', 'stock_version', 'low_stock_threshold', 'unit', 'product_type',
-        ]);
 
         return response()->json(['data' => $rows->map(fn ($row) => [
             'id' => $row->id, 'storeId' => $row->store_id, 'categoryId' => $row->category_id,
