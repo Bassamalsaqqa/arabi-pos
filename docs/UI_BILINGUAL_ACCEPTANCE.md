@@ -40,7 +40,7 @@ On a fresh ticket, ask them to correct a mistaken ₪10 entry before taking paym
 - Check light/dark/system, every preset, seven colors by picker and hex, invalid hex, preview, contrast and sidebar. Save, reload, sign in again. Verify identity, logo, colors, timezone and local midnight reports. Try Arabic/Persian digits in every numeric field. Both `١٫٠٥` and `۱٫۰۵` must display 1.05 as money.
 - Configure the scanner to send `F9` before the code and `Enter` after it. Unprefixed scans can look like valid amounts or PINs. Run 20 rapid scans on Windows with Arabic keyboard and 2D wedge. Preserve order and leading zeros. Keep scans out of cash, PIN and notes. Print AR/EN on 58 mm and 80 mm paper. Inspect margins, shaping, cut, paper-out, cancel, retry, A4/PDF, drawer pulse and any supplied label printer.
 - Test actual terminal ILS, approval, decline, timeout, wrong currency, refund, reference and batch. Disconnect after submission, reload, reconnect and follow [cashier recovery](PILOT_RUNBOOK.md). Verify one receipt and one stock movement.
-- Scan menu QR on Android and iOS. Verify colors, languages, modifiers, totals, table and WhatsApp request awaiting merchant confirmation. No sale or stock change.
+- Scan menu QR on Android and iOS. Verify colors, languages, modifiers, totals and table. On the showcase check the bilingual warning and restart without sending. On a disposable merchant menu intercept WhatsApp and verify the request awaits merchant confirmation. No sale or stock change.
 
 Log each locale privately with build, role, browser/OS, device, viewport, peripheral models/drivers, steps, outcome, evidence, reviewer and date. Exclude personal data. Record minimum verified hardware and gaps.
 
@@ -63,3 +63,5 @@ Supplemental browser input checks in both languages preserved ₪10 received and
 All 475 real-API browser cases passed on `84b64f1` without retries. Coverage includes a rejected ₪3 sale after ₪10 received, reopening a cash return, splitting a ₪20 return between ₪8 cash and ₪12 debt, interrupted checkouts, admin deadlines and menu revalidation.
 
 Browser checks cannot certify print output, assistive technology or operator success.
+
+Use the [bilingual field sheet](studio/field-trial.md) for the next observed session. Browser automation cannot complete these rows.

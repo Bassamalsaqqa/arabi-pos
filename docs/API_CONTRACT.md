@@ -136,3 +136,13 @@ Audit historical printing first via `POST /orders/{id}/reprints` (reason code, 1
   - Product names and translations come from the same scoped receipt line (greatest line ULID per group). Missing translations stay missing. Category labels use the same selection rule, with a current translation only when every recorded label matches exactly. Cashier names come from the greatest receipt ULID per cashier. Practice filenames carry one `practice-only-` prefix in JSON and streamed report downloads.
 - Reimport `/reports/accountant.csv` by `entryKey`, including linked reversals. Reconcile with `controls=1` by local day, currency, type and method. Tender amounts already exclude change. Blind open sessions block overlapping accountant exports.
 - `POST /reports/questions` is read-only for owners with server availability, branch opt-in and relevant abilities. Send only JSON `{question,locale}` (up to 160 characters, optional `ar` or `en`), no query string. For total sales, `sales_summary` gives the breakdown with a net value. `sales_gross` returns the amount before returns. Respect clarification and unavailable results.
+
+## Public training menu
+
+`GET /public/menu/{slug}` and `POST /public/menu/{slug}/check` return the
+same boolean `simulation`. A real menu requires a nonempty `whatsappNumber`.
+A simulation requires a null number and localized warnings in `menuNote` and
+`menuNoteAr`. No store phone, address or ordering instructions are supplied.
+Reject a missing mode or contradictory destination before composing, copying
+or opening any external request. The [showcase policy](ONLINE_MENU_SPEC.md#public-training-display)
+does not grant publication rights to private practice tenants.

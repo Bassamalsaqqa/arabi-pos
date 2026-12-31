@@ -58,3 +58,13 @@ Verify branch identity, receipts, ILS, tenders, users, permissions, opening stoc
 | 1–7 | | | | | | |
 
 Restart after any severity-one financial, security or tenant-isolation fix. General onboarding requires seven consecutive reconciled days, seven signed rows, no open stop condition and final owner agreement on money, stock, receipts and audit history.
+
+## قائمة العرض العامة · Public training display
+
+قائمة العرض متاحة لأي شخص معه الرابط. تأكّد من ظهور «قائمة تجريبية · لن يُرسل طلب» بالعربي والإنجليزي ومن غياب زر واتساب والنسخ. لا تضع بيانات زبائن أو أرقام تواصل حقيقية في الأصناف أو الصور. إذا ظهر خيار إرسال، أوقف التجربة وبلّغ المسؤول.
+
+The [public showcase](ONLINE_MENU_SPEC.md#public-training-display) is distinct from
+a private practice company. Use synthetic products and images only. Run the
+[field sheet](studio/field-trial.md) before any pilot. Keep a working fallback
+till and reconcile one supervised online counter for seven consecutive trading
+days before expansion. Stop on an unexplained difference or unresolved payment.

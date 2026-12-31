@@ -61,3 +61,16 @@ This release is for private practice. [Human and hardware acceptance](UI_BILINGU
 | Merchant and local advisers sign off receipt format, tax, privacy, retention and accepted payment methods | Pending |
 
 Run [one supervised store](PILOT_RUNBOOK.md) only after these checks. Require seven consecutive reconciled operating days with a fallback till before wider onboarding.
+
+### Evidence still required before a pilot
+
+Keep signed evidence privately. Record the latest **scheduled** encrypted off-site
+copy, retention policy and oldest retained copy, a clean isolated restore from a
+scheduled copy, elapsed time, reconciliation and rollback rehearsal. Release-time
+restores alone do not prove a schedule. Independently schedule all seven probes
+and demonstrate failure and recovery alerts received by both operators. Record
+times and escalation outcomes. Neither service is attested by a manual CI run.
+
+Setup credential rotation requires owner confirmation separately from revocation
+of the previous Figma credential, which remains unverified. Record confirmation
+and date only. Never paste credentials or diagnostic dumps into the evidence.

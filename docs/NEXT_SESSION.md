@@ -1,5 +1,9 @@
 # Next session
 
+## Post-release candidate · review only
+
+See the [audit evidence](studio/audit/README.md), [field sheet](studio/field-trial.md) and [showcase activation conditions](ONLINE_MENU_SPEC.md#separate-approval-before-activation). No deployment or activation is authorized in this pass. The public showcase remains reachable on the earlier release. Keep real records and payments on hold.
+
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
 ## Arabi Studio · 2026-12-30
