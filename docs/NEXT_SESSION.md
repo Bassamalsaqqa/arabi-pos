@@ -6,9 +6,14 @@ See the [audit evidence](studio/audit/README.md), [field sheet](studio/field-tri
 
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
-The [320 px report captures](studio/audit/README.md#menu-and-reporting) show the
-`f8e60bd0` adjustment after the [first hosted browser run](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/53021426305)
-reproduced clipping in English at 125% text. The original assertions remain in place.
+The [320 px report captures](studio/audit/README.md#menu-and-reporting) now
+show `f72ab525`. Sales figures come first. Open Export to review the sales and
+cash definitions. The [original clipping failure](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/53021426305)
+remains covered by the four-width test. [Enlarged refunds](STUDIO_TILL_AUDIT.md)
+now include a successful posting and a lost response. Review the [catalog
+measurements](STUDIO_SCALE.md#follow-up--first-catalog-paint-and-search) and
+[server profile](STUDIO_SERVER_PROFILE.md) before further tuning. The isolated
+search stall has no confirmed cause.
 
 ## Annual report timing · 2026-12-31
 

@@ -83,3 +83,46 @@ a new socket-only server in a private temporary directory, prints aggregate
 JSON and stops and removes that instance on exit. It accepts section names
 `catalog tickets concurrency reports`. Never pass a running server or reuse
 a data directory. Discard the disposable source directories after collecting results.
+
+## Follow-up · first catalog paint and search
+
+The [server profile](STUDIO_SERVER_PROFILE.md) separates query costs and matched
+searches over 400 measured requests. One 5 s stall remains unexplained.
+Most report time was in SQL. We retained the financial aggregates, substring
+search and transaction locks.
+
+For the browser comparison repeat the recipe above with the updated spec,
+using the same Chromium build, catalog and network limits for each run.
+Compare the report-only revision `7c473a8b` with the 24-tile experiment
+incorporated in `f72ab525`. The final code fills the first batch to 48 before
+adding 48 more when scrolled. Neither measured viewport reached that step.
+Search measures filling a unique late-catalog name through one matching tile
+after the warm navigation. Times are milliseconds, five samples per cell,
+median / maximum (nearest-rank p95).
+
+| Operation | 48 initial | 24 initial | Median script time before → after |
+| --- | ---: | ---: | ---: |
+| Arabic cold | 3205 / 3500 | 2993 / 3046 | 287 → 199 |
+| Arabic warm | 2067 / 6590 | 1755 / 1877 | 116 → 94 |
+| Arabic search | 88 / 166 | 66 / 76 | — |
+| English cold | 2750 / 2944 | 2658 / 2725 | 245 → 191 |
+| English warm | 1929 / 2041 | 1709 / 1847 | 144 → 88 |
+| English search | 111 / 156 | 74 / 85 | — |
+
+The shared worker experienced intermittent memory pressure. A stalled first
+attempt produced no samples. These sequential runs include the 6590 ms outlier
+and cannot attribute timing differences solely to the code change. The repeatable
+saving is 24 fewer initial tiles with all 12 visible photos decoded. Broad
+search now needs only 25 matches to offer more. Larger screens may immediately
+fill the next batch. A manual Show more user may need one extra press.
+
+- Both builds made eight API reads at the measurement point (482,833 bytes),
+  and median React root commits remained 14 cold and 15 warm. Keep fresh
+  register, stock and drawer reads. The fixture uses an uncompressed test API.
+- Native lazy loading already limited median cold downloads to 12 photos.
+  Cold transfer was about 1.36 MB Arabic and 1.14 MB English on both builds.
+  The measured change reduces rendering work without a material byte saving.
+- Arabic and English cold font bytes remained 362,508 and 139,980. The shared
+  hosting rules cache hashed WOFF2 assets for one year. Both warm runs transferred
+  zero font bytes. Preloading every weight would charge English sessions for
+  unused fonts. We retained the approved Arabic weights and existing cache policy.

@@ -10,4 +10,7 @@ A separate local Chromium extension trial used `chrome.tabs.setZoom` at 200% in 
 
 Four existing normal-text tests also passed for partly collected debt in both languages. They selected cash or store credit at 390×844, reviewed the split at 320×568 and posted the refund.
 
-Physical keyboards, hardware touch and OS keyboard behavior remain unverified. The enlarged refund trial stops before posting.
+Physical keyboards, hardware touch and OS keyboard behavior remain unverified. The follow-up on `f72ab525` extends both 200% scenarios through posting with synthetic cash only.
+
+- After cancellation, reopen the full return, mark it damaged and double-click Confirm. Require a single POST and one linked cash refund of 90.00. The drawer returns to 100.00 and stock stays 399. Confirm full history, no further Return action and focus on the original receipt.
+- For two units at 10.00 less 3.00, restock one. Drop the successful reply after the server commits. Check the warning before any payout, retry the same body and key and verify a single 8.50 refund. Drawer 108.50, net sales 8.50 and stock 399. The partially refunded sale still allows a return. Both languages check receipt totals, payment destination and restored focus.

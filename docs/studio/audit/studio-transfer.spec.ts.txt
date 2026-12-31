@@ -45,20 +45,29 @@ test("cold and warm till with 1010 independent photo URLs", async ({ browser, re
       for (const load of ["cold", "warm"]) {
         bytes = 0;
         const start = performance.now();
-        await page.goto("/pos");
+        await page.goto("/pos", { timeout: 25000 });
         await expect(page.locator(".till-category-strip button").first()).toContainText("1010", { timeout: 20000 });
         const sample = await page.evaluate(async () => {
           await document.fonts.ready;
           const images = Array.from(document.querySelectorAll<HTMLImageElement>(".till-grid img")).filter(x => x.getBoundingClientRect().top < innerHeight);
-          await Promise.all(images.map(img => img.decode()));
+          await Promise.race([Promise.all(images.map(img => img.decode())), new Promise((_, reject) => setTimeout(() => reject(new Error("Image decode timeout")), 15000))]);
           const fonts = performance.getEntriesByType("resource").filter(x => x.name.includes(".woff2")) as PerformanceResourceTiming[];
-          return { images: images.length, commits: Reflect.get(window, "commits"), fonts: fonts.map(f => f.name.split("/").pop()),
+          const resources = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+          const photos = resources.filter(r => r.name.includes("?item="));
+          const api = resources.filter(r => r.name.includes("/api/v1/"));
+          return { api: api.length, apiBytes: api.reduce((sum, r) => sum + r.transferSize, 0), downloaded: photos.length,
+            photoBytes: photos.reduce((sum, r) => sum + r.transferSize, 0), rendered: document.querySelectorAll(".till-grid img").length, images: images.length, commits: Reflect.get(window, "commits"), fonts: fonts.map(f => f.name.split("/").pop()),
             fontBytes: fonts.reduce((sum, f) => sum + f.transferSize, 0) };
         });
         expect(sample.images).toBeGreaterThan(0);
         console.log("MEASURE " + JSON.stringify({ pair, locale, load, ms: Math.round(performance.now() - start), bytes,
           js: Math.round((await script()) * 1000), ...sample }));
       }
+      const input = page.locator("[data-barcode]");
+      const searchStart = performance.now();
+      await input.fill(locale === "ar" ? "قهوة 1000-999" : "Coffee 1000-999");
+      await expect(page.locator(".till-grid > div")).toHaveCount(1);
+      console.log("SEARCH " + JSON.stringify({ pair, locale, ms: Math.round(performance.now() - searchStart) }));
       await context.close();
     }
   }

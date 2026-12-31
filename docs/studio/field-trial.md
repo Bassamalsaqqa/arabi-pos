@@ -1,7 +1,7 @@
 # تجربة ميدانية · Studio field trial
 
 **بانتظار التجربة · All results pending**
-Reference `7fd46060` · Actual build ______  الجهاز / Device ______  التاريخ / Date ______  اللغة / Language ______
+Reference `f72ab525` · Actual build ______  الجهاز / Device ______  التاريخ / Date ______  اللغة / Language ______
 
 بيانات وهمية فقط. جرّب بالعربي ثم الإنجليزي بلا تلميح. سجّل المساعدة حتى لو نجحت المهمة.
 Use synthetic records, test terminals and anonymous role IDs only. Repeat in both languages without coaching. Copy the sheet per participant and device.
@@ -14,6 +14,8 @@ Use synthetic records, test terminals and anonymous role IDs only. Repeat in bot
 | كاشير ٢ · Cashier 2 — قسّم الدفع واقطع الاتصال · Split tender, interrupt sandbox terminal, recover once | | | |
 | كاشير ٣ · Cashier 3 (65+) — قطعتان × ٥٠، خصم ١٠، قبض ١٠٠ · Try 50 then 100. Due 90, change 10, one receipt | | | |
 | مرتجع · Return — راجع السبب والمبلغ ثم ألغِ · Focus reason at 200%, check destination and cancel. Retry, return 45 once | | | |
+| مرتجع جزئي · Partial — قطعتان × ١٠، خصم ٣ · Return one to stock after a 3 discount on 2 × 10. Recover a lost reply, pay 8.50 once and match the receipt, stock and drawer | | | |
+| التقرير · Report — راجع الصافي وافتح التصدير · Find net sales without scrolling at 320 px, open Export, explain discounts and change, then close with Escape | | | |
 | الطباعة والدرج · Arabic 58/80 mm, cutter, drawer, paper outage and marked reprint | | | |
 | الهاتف · Android and iOS keyboards, QR, preview, restart · جرّب القائمة بلا إرسال | | | |
 | الإتاحة · Physical keyboard, scanner focus, glare, screen reader and enlarged text · تكبير وقارئ شاشة | | | |

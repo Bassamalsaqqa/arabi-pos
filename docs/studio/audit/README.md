@@ -3,13 +3,13 @@
 Base `253b082e`. Synthetic data only. The live release remains `7fa97be7`.
 No migration, live configuration change, real order, payment or pilot is included.
 The [activation procedure](../../ONLINE_MENU_SPEC.md#separate-approval-before-activation)
-requires the confirmed showcase branch ID. Public reachability is independent of
+requires verifying the immutable showcase branch ID and coordinating the API configuration and menu build. Merging alone cannot activate simulation. Public reachability is independent of
 the private trading policy.
 
 ## Menu and reporting
 
 Local production builds used disposable fixtures. Menu captures are from
-`fb661e6f`. Checkout is from `21eb7255`. Reports are from `f8e60bd0`. The QR test supplies the showcase API projection in the browser.
+`fb661e6f`. Checkout is from `21eb7255`. Reports are from `f72ab525`. The QR test supplies the showcase API projection in the browser.
 `OnlineMenuApiTest` verifies the real server projection, unchanged merchant
 response after deselection, stale validator and private-company denial.
 WhatsApp navigation is intercepted. See the [till trials](../../STUDIO_TILL_AUDIT.md) for the zoom and refund protocol.
@@ -18,14 +18,18 @@ WhatsApp navigation is intercepted. See the [till trials](../../STUDIO_TILL_AUDI
 | --- | --- |
 | [200% payment](finish-chromium-ar-568.png) | [200% payment](finish-chromium-en-568.png) |
 | [QR catalog](menu-practice-ar.png) | [Local preview and restart](menu-practice-preview-en.png) |
-| [Report explanation](report-summary-ar.png) | [Report explanation](report-summary-en.png) |
+| [Sales figures](report-summary-ar.png) | [Sales figures](report-summary-en.png) |
+| [Export definitions](report-export-ar.png) | [Export definitions](report-export-en.png) |
 | [125% net sales](large-reports-ar-320.png) | [125% net sales](large-reports-en-320.png) |
 
-At 320×740 with 125% text, the English report previously wrapped Export
-to a second row and pushed part of the amount under the bottom navigation.
-The narrower Refresh padding keeps both actions together. The original
-`merchant-summary.spec.ts` checks the full amount at four widths in both
-languages, including the customer and supplier summaries.
+At 320×568 both languages show the full net sales amount before scrolling.
+Previously the [English](https://github.com/Bassamalsaqqa/arabi-pos/blob/d6cf3157/docs/studio/audit/report-summary-en.png)
+and [Arabic](https://github.com/Bassamalsaqqa/arabi-pos/blob/d6cf3157/docs/studio/audit/report-summary-ar.png)
+reports put field names above the figures. Open Export to read the explanation.
+The Sales summary item references it for screen readers. Escape restores focus.
+The [CSV contract](../../API_CONTRACT.md) retains the original field definitions.
+At 125% text, `merchant-summary.spec.ts` checks the full amount at 320, 768,
+1,024 and 1,366 px, including the customer and supplier summaries.
 
 Run `POS_EVIDENCE_DIR=/absolute/private/path E2E_BUILD=1 npm run test:e2e -- e2e/menu.spec.ts e2e/reports.spec.ts e2e/merchant-summary.spec.ts --retries=0`.
 The preview test uses Chromium forced colors and 200% root type at 320×568,
