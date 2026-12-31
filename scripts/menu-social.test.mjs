@@ -22,8 +22,7 @@ function runSocialWithFixture(fixture, slug = "cafe-one") {
     );
     const runner = join(dir, "social.php");
     writeFileSync(runner, injected);
-    const wrapper = `
-      <?php
+    const wrapper = `<?php
       $_GET['slug'] = ${JSON.stringify(slug)};
       ob_start();
       require ${JSON.stringify(runner)};
@@ -81,5 +80,17 @@ test("menu-social rejects unsafe logo URLs and falls back to default preview ima
     assert.ok(body.includes('name="twitter:card" content="summary_large_image"'));
     assert.ok(body.includes('property="og:image:width" content="1200"'));
     assert.ok(body.includes('property="og:locale" content="ar_PS"'));
+  }
+});
+
+test("showcase shares preview warnings in the default language", () => {
+  const preview = { simulation: true, store: { nameAr: "فرع المنارة", name: "Al-Manara Branch" },
+    menuNoteAr: "قائمة تجريبية · لن يُرسل طلب", menuNote: "Practice menu · No request will be sent" };
+  for (const defaultLocale of ["ar", "en"]) {
+    const { body } = runSocialWithFixture({ ...preview, defaultLocale });
+    const notice = defaultLocale === "ar" ? preview.menuNoteAr : preview.menuNote;
+    assert.ok(body.includes(`property="og:description" content="${notice}"`));
+    assert.ok(body.includes(`name="twitter:description" content="${notice}"`));
+    assert.doesNotMatch(body, /WhatsApp/);
   }
 });

@@ -120,12 +120,17 @@ class StudioReconciliationTest extends TestCase
         $this->assertDatabaseHas('order_items', ['order_id' => $id, 'return_disposition' => $disposition]);
     }
 
-    public function test_restock_and_cash_expense(): void
+    private function recordCashExpense(): void
     {
-        $this->refund('restock');
         $this->postJson('/api/v1/expenses', ['category' => 'Delivery', 'amount' => 5, 'paymentMethod' => 'cash', 'cashSessionId' => $this->session],
             ['Idempotency-Key' => 'expense'])->assertCreated();
         $this->assertDatabaseHas('expenses', ['amount' => 5, 'payment_method' => 'cash']);
+    }
+
+    public function test_restock_and_cash_expense(): void
+    {
+        $this->refund('restock');
+        $this->recordCashExpense();
         $this->reconcile(9, 40, 45, 25, 5, 20, [['sale', 'cash', '90.00'], ['return', 'cash', '-45.00'], ['expense', 'cash', '-5.00']]);
     }
 
@@ -133,7 +138,8 @@ class StudioReconciliationTest extends TestCase
     {
         $this->refund('damaged');
         $this->assertDatabaseMissing('stock_movements', ['reason' => 'return']);
-        $this->reconcile(8, 45, 45, 5, 0, 5, [['sale', 'cash', '90.00'], ['return', 'cash', '-45.00']]);
+        $this->recordCashExpense();
+        $this->reconcile(8, 40, 45, 5, 5, 0, [['sale', 'cash', '90.00'], ['return', 'cash', '-45.00'], ['expense', 'cash', '-5.00']]);
     }
 
     public function test_split_payment_collection_and_replayed_reversal(): void
@@ -155,10 +161,10 @@ class StudioReconciliationTest extends TestCase
         $input += ['claimId' => $claim, 'fundsReturned' => true];
         $this->postJson("$path/$paid/reverse", $input, $key)->assertCreated()->assertJsonPath('data.balanceAfter', 20);
         $this->postJson("$path/$paid/reverse", $input, $key)->assertOk();
-        $this->assertDatabaseCount('customer_debt_movements',3);
-        $this->assertDatabaseHas('customer_debt_movements',['reversal_of_id' => $paid, 'amount' => 15]);
-        $this->assertEquals(20,$buyer->fresh()->total_debt);
+        $this->assertDatabaseCount('customer_debt_movements', 3);
+        $this->assertDatabaseHas('customer_debt_movements', ['reversal_of_id' => $paid, 'amount' => 15]);
+        $this->assertEquals(20, $buyer->fresh()->total_debt);
         $entries[] = ['collection_reversal', 'cash', '-15.00'];
-        $this->reconcile(8,30,90,50,0,50,$entries,20);
+        $this->reconcile(8, 30, 90, 50, 0, 50, $entries, 20);
     }
 }

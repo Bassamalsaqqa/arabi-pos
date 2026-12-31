@@ -216,6 +216,11 @@ test("a changed price, last unit, pause and network failure never send an outdat
   await page.getByRole("button", { name: /Review request/ }).click();
   await expect(dialog).not.toContainText("Table");
   const handoff = dialog.getByRole("button", { name: /WhatsApp/ });
+  await save({ serviceModes: ["delivery"] });
+  await handoff.click();
+  await expect(dialog.getByRole("alert")).toContainText("service changed");
+  await expect(dialog).toContainText("Delivery");
+  expect(urls).toEqual([]);
   const price = await request.patch(base + "/products/" + water.id, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { price: 3.5 } });
   expect(price.ok(), await price.text()).toBeTruthy();
   await handoff.click();
@@ -412,6 +417,17 @@ test("showcase QR keeps a local preview across languages and reload without a ha
   await expect(sheet).toContainText("Table 12");
   await expect(sheet.getByRole("button", { name: /WhatsApp|Copy/ })).toHaveCount(0);
   await inspect(page, "practice-preview-en");
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  for (const [width, height] of [[320, 568], [568, 320], [600, 360], [640, 360], [768, 1024], [1024, 576], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    const bounds = await sheet.evaluate(dialog => ({
+      overflow: Array.from(dialog.querySelectorAll(".sheet-layout, .sheet-content, footer"))
+        .some(node => node.scrollWidth > node.clientWidth + 1),
+      targets: Array.from(dialog.querySelectorAll("button")).every(button => button.offsetWidth >= 44 && button.offsetHeight >= 44),
+    }));
+    expect(bounds, String(width)).toEqual({ overflow: false, targets: true });
+  }
   await sheet.getByRole("button", { name: "Start over" }).press("Enter");
   await expect(sheet).toHaveCount(0);
   await page.reload();
