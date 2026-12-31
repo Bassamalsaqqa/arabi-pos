@@ -218,16 +218,17 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
     });
   }, []);
 
+  const recentIds = view === "recent" ? recent.ids : undefined;
   const orderedProducts = useMemo(() => {
     if (search) return products;
     if (view === "favorites") return products.filter(p => favorites.has(p.id));
-    if (view === "recent") {
+    if (recentIds) {
       const byId = new Map(products.map(p => [p.id, p]));
-      return recent.ids.flatMap(id => byId.get(id) ?? []);
+      return recentIds.flatMap(id => byId.get(id) ?? []);
     }
     if (!favorites.size) return products;
     return [...products.filter(p => favorites.has(p.id)), ...products.filter(p => !favorites.has(p.id))];
-  }, [products, favorites, recent, view, search]);
+  }, [products, favorites, recentIds, view, search]);
 
   const pane = useRef<HTMLDivElement>(null);
   const next = useRef<HTMLButtonElement>(null);
@@ -284,6 +285,11 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
   }, [onCategory, setSearch]);
 
   const list = layout === "list";
+  // Recording a recent pick leaves other views unchanged. Ticket badges update via context.
+  const tiles = useMemo(() => orderedProducts.slice(0, limit).map(product => (
+    <ProductTile key={product.id} product={product} list={list} pinned={favorites.has(product.id)}
+      unavailable={unavailable} money={money} onChoose={chooseProduct} onTogglePin={togglePin} />
+  )), [orderedProducts, limit, list, favorites, unavailable, money, chooseProduct, togglePin]);
   const [scanOpen, setScanOpen] = useState(false);
 
   const filters = useMemo(() => (
@@ -336,10 +342,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
           {(view !== "all" || search) && <Button variant="outline" onClick={() => { setView("all"); setSearch(""); }}>{t("common.all")}</Button>}
         </div>}
         <div className={cn("grid", list ? "divide-y overflow-hidden rounded-xl bg-card" : "till-grid gap-2 pb-2")}>
-          {orderedProducts.slice(0, limit).map(product => (
-            <ProductTile key={product.id} product={product} list={list} pinned={favorites.has(product.id)}
-              unavailable={unavailable} money={money} onChoose={chooseProduct} onTogglePin={togglePin} />
-          ))}
+          {tiles}
         </div>
         {hasMore && <Button ref={next} className="w-full" variant="outline" onClick={showMore}>{locale === "ar" ? "عرض المزيد" : "Show more"}</Button>}
       </div>

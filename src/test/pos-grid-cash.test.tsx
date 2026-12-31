@@ -1969,6 +1969,31 @@ it.each(["en", "ar"] as const)("clears %s product search and restores scanner fo
   expect(api.orders.checkout).not.toHaveBeenCalled();
 });
 
+it("updates ticket quantities and recent order without rebuilding the visible catalog on each pick", async () => {
+  const page = vi.spyOn(products, "slice");
+  const { container } = openTill("en");
+  const grid = container.querySelector<HTMLElement>(".till-grid")!;
+  await waitFor(() => expect(grid.querySelector("button")).toBeEnabled());
+  fireEvent.click(screen.getByText("Show more", { selector: "button" }));
+  expect(page).toHaveBeenCalledWith(0, 48);
+  page.mockClear();
+
+  const first = grid.querySelector("button")!;
+  first.focus();
+  fireEvent.click(first);
+  fireEvent.click(first);
+  expect(first).toHaveFocus();
+  expect(first.querySelector(".till-quantity")).toHaveTextContent("2");
+  fireEvent.click(grid.children[1].querySelector("button")!);
+  expect(page).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText(dictionaries.en["pos.recent"]));
+  expect(grid.childElementCount).toBe(2);
+  expect(grid.firstElementChild).toHaveTextContent("Item 1");
+  fireEvent.click(first);
+  expect(grid.firstElementChild).toContainElement(first);
+  expect(first.querySelector(".till-quantity")).toHaveTextContent("3");
+});
+
 it("renders only new or changed Arabic tiles and keeps all 192 idle during cash entry", async () => {
   const saved = () => readDraft(localStorage.getItem(acceptedKey(scope)));
   const tiles = vi.spyOn(catalog, "catalogImage"); // Once per tile, including tiles without images.
