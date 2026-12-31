@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Bike, CheckCircle2, Clock, Globe, LayoutGrid, List, ListFilter, MapPin, Moon, Package, PanelTop,
   Plus, RefreshCw, Search, ShoppingBag, SlidersHorizontal, Store, Sun, UtensilsCrossed, WifiOff, X,
@@ -24,6 +24,74 @@ const remember = (key: string, value: string) => {
 };
 
 type ViewMode = "grid" | "list";
+
+type IndexedProduct = {
+  item: Product;
+  imageUrl?: string;
+  thumbnailUrl?: string;
+};
+
+type IndexedCategory = {
+  group: Menu["categories"][number];
+  products: IndexedProduct[];
+  hasAnyImage: boolean;
+};
+
+const EMPTY_QTY = new Map<string, number>();
+// Keyed on immutable catalog object references so refresh() automatically invalidates entries.
+const categorySearchCache = new WeakMap<Menu["categories"][number], string>();
+const productSearchCache = new WeakMap<Product, string>();
+
+function joinSearchFields(values: Array<string | undefined>): string {
+  let out = "";
+  for (const value of values) {
+    if (!value) continue;
+    const key = searchKey(value);
+    if (!key) continue;
+    out = out ? `${out}\0${key}` : key;
+  }
+  return out;
+}
+
+function categorySearchText(group: Menu["categories"][number]): string {
+  let text = categorySearchCache.get(group);
+  if (text === undefined) {
+    text = joinSearchFields([group.name, group.nameAr]);
+    categorySearchCache.set(group, text);
+  }
+  return text;
+}
+
+function productSearchText(item: Product): string {
+  let text = productSearchCache.get(item);
+  if (text === undefined) {
+    text = joinSearchFields([item.name, item.nameAr, item.description, item.descriptionAr]);
+    productSearchCache.set(item, text);
+  }
+  return text;
+}
+
+function indexCatalog(categories: Menu["categories"]): {
+  indexed: IndexedCategory[];
+  productToCategory: Map<string, string>;
+} {
+  const productToCategory = new Map<string, string>();
+  const indexed = categories.map(group => {
+    let hasAnyImage = false;
+    const products = group.products.map(item => {
+      productToCategory.set(item.key, group.key);
+      const imageUrl = safeHttpsUrl(item.imageUrl);
+      if (imageUrl) hasAnyImage = true;
+      return {
+        item,
+        imageUrl,
+        thumbnailUrl: imageUrl ? safeHttpsUrl(item.thumbnailUrl) : undefined,
+      };
+    });
+    return { group, products, hasAnyImage };
+  });
+  return { indexed, productToCategory };
+}
 
 function initialService(menu: Menu, serviceKey: string) {
   try {
@@ -132,16 +200,15 @@ export default function App() {
 }
 
 function CategoryPickerSheet({ ar, locale, categories, activeKey, onSelect, close }: {
-  ar: boolean; locale: MenuLocale; categories: Menu["categories"]; activeKey?: string;
+  ar: boolean; locale: MenuLocale; categories: IndexedCategory[]; activeKey?: string;
   onSelect: (key: string) => void; close: () => void;
 }) {
   const [filter, setFilter] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const visible = useMemo(() => {
-    const q = searchKey(filter);
+    const q = filter ? searchKey(filter) : "";
     if (!q) return categories;
-    return categories.filter(group => [group.name, group.nameAr]
-      .some(value => value && searchKey(value).includes(q)));
+    return categories.filter(entry => categorySearchText(entry.group).includes(q));
   }, [categories, filter]);
 
   return <Sheet ar={ar} wide title={ar ? "كل الأقسام" : "All categories"} close={close}>
@@ -165,32 +232,32 @@ function CategoryPickerSheet({ ar, locale, categories, activeKey, onSelect, clos
       <Search aria-hidden />
       <p>{ar ? "لا يوجد قسم مطابق" : "No matching categories"}</p>
     </div> : <div className="category-grid">
-      {visible.map(group => <button key={group.key} type="button"
+      {visible.map(({ group, products }) => <button key={group.key} type="button"
         className={activeKey === group.key ? "category-option active" : "category-option"}
         aria-current={activeKey === group.key ? "true" : undefined}
         onClick={() => onSelect(group.key)}>
         <span className="category-option-name" dir="auto">{localizedName(group, locale)}</span>
-        <bdi dir="ltr" className="count-pill">{group.products.length}</bdi>
+        <bdi dir="ltr" className="count-pill">{products.length}</bdi>
       </button>)}
     </div>}
   </Sheet>;
 }
 
-function ProductTile({ item, locale, ar, money, isOpen, qty, showPlaceholder, onSelect }: {
-  item: Product; locale: MenuLocale; ar: boolean; money: (cents: number) => string;
+const ProductTile = memo(function ProductTile({ entry, locale, ar, money, isOpen, qty, showPlaceholder, onSelect }: {
+  entry: IndexedProduct; locale: MenuLocale; ar: boolean; money: (cents: number) => string;
   isOpen: boolean; qty: number; showPlaceholder: boolean; onSelect: (item: Product) => void;
 }) {
+  const { item, imageUrl, thumbnailUrl } = entry;
   const qtyId = useId();
   const description = ar ? item.descriptionAr || item.description : item.description || item.descriptionAr;
   const unit = unitLabel(item, locale);
-  const imageUrl = safeHttpsUrl(item.imageUrl);
   const hasOptions = item.modifierGroups.length > 0;
   return <button className="item" type="button" disabled={!isOpen}
     aria-describedby={qty > 0 ? qtyId : undefined}
     onClick={() => onSelect(item)}>
     {imageUrl
       ? <span className="item-media">
-        <ProductThumbnail key={imageUrl} src={imageUrl} thumbnailUrl={safeHttpsUrl(item.thumbnailUrl)} size={96} />
+        <ProductThumbnail key={imageUrl} src={imageUrl} thumbnailUrl={thumbnailUrl} size={96} />
       </span>
       : showPlaceholder && <span className="item-media missing" aria-hidden="true"><Package aria-hidden /></span>}
     <span className="item-text">
@@ -208,12 +275,38 @@ function ProductTile({ item, locale, ar, money, isOpen, qty, showPlaceholder, on
       <span className="sr-only" id={qtyId}>{ar ? `في الطلب: ${qty}` : `In request: ${qty}`}</span>
     </>}
   </button>;
-}
+});
+
+const CategorySection = memo(function CategorySection({ entry, locale, ar, money, isOpen, viewMode, qtyByProduct, onSelect }: {
+  entry: IndexedCategory; locale: MenuLocale; ar: boolean; money: (cents: number) => string;
+  isOpen: boolean; viewMode: ViewMode; qtyByProduct: Map<string, number>; onSelect: (item: Product) => void;
+}) {
+  const { group, products, hasAnyImage } = entry;
+  return <section className="category" id={"group-" + group.key}>
+    <div className="category-head">
+      <h2 id={"group-heading-" + group.key} tabIndex={-1} dir="auto">{localizedName(group, locale)}</h2>
+      <bdi dir="ltr" className="count-pill">{products.length}</bdi>
+    </div>
+    <div className={viewMode === "list" ? "items list" : "items grid"}>
+      {products.map(productEntry => <ProductTile
+        key={productEntry.item.key}
+        entry={productEntry}
+        locale={locale}
+        ar={ar}
+        money={money}
+        isOpen={isOpen}
+        qty={qtyByProduct.get(productEntry.item.key) ?? 0}
+        showPlaceholder={hasAnyImage}
+        onSelect={onSelect}
+      />)}
+    </div>
+  </section>;
+});
 
 function Storefront({ menu, setMenu, locale, dark, actions }: {
   menu: Menu; setMenu: (value: Menu) => void; locale: MenuLocale; dark: boolean; actions: React.ReactNode;
 }) {
-  const language = words(locale, menu.store.currency);
+  const language = useMemo(() => words(locale, menu.store.currency), [locale, menu.store.currency]);
   const { ar, money } = language;
   const serviceKey = menu.simulation ? "preview." + merchantServiceKey : merchantServiceKey;
   const [mode, chooseMode] = useState<Service>(() => initialService(menu, serviceKey));
@@ -222,7 +315,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
   const [picker, select] = useState<Product>();
   const [review, show] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const [activeCategory, setActiveCategory] = useState<string>();
+  const [activeCategory, setActiveCategory] = useState<string | undefined>(() => menu.categories[0]?.key);
   const [checkFailure, setCheckFailure] = useState<CheckFailure>();
   const [term, search] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>(() => preference("menu-view") === "list" ? "list" : "grid");
@@ -240,20 +333,46 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
   const amount = total(lines);
   const count = lines.reduce((sum, line) => sum + line.quantity, 0);
 
-  const qtyByProduct = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const line of lines) map.set(line.product.key, (map.get(line.product.key) ?? 0) + line.quantity);
-    return map;
-  }, [lines]);
+  const { indexed: indexedCategories, productToCategory } = useMemo(
+    () => indexCatalog(menu.categories),
+    [menu.categories],
+  );
+
+  const qtyByCategory = useMemo(() => {
+    const byCategory = new Map<string, Map<string, number>>();
+    for (const line of lines) {
+      const categoryKey = productToCategory.get(line.product.key);
+      if (!categoryKey) continue;
+      let categoryMap = byCategory.get(categoryKey);
+      if (!categoryMap) {
+        categoryMap = new Map<string, number>();
+        byCategory.set(categoryKey, categoryMap);
+      }
+      categoryMap.set(line.product.key, (categoryMap.get(line.product.key) ?? 0) + line.quantity);
+    }
+    return byCategory;
+  }, [lines, productToCategory]);
 
   const filtered = useMemo(() => {
-    const text = searchKey(term);
-    if (!text) return menu.categories;
-    return menu.categories.map(group => ({
-      ...group, products: group.products.filter(item => [group.name, group.nameAr, item.name, item.nameAr, item.description, item.descriptionAr]
-        .some(value => value && searchKey(value).includes(text))),
-    })).filter(group => group.products.length);
-  }, [menu.categories, term]);
+    const text = term ? searchKey(term) : "";
+    if (!text) return indexedCategories;
+    const matches: IndexedCategory[] = [];
+    for (const entry of indexedCategories) {
+      if (categorySearchText(entry.group).includes(text)) {
+        matches.push(entry);
+        continue;
+      }
+      const products = entry.products.filter(product => productSearchText(product.item).includes(text));
+      if (products.length) {
+        matches.push({
+          ...entry,
+          products,
+          hasAnyImage: products.some(product => !!product.imageUrl),
+        });
+      }
+    }
+    return matches;
+  }, [indexedCategories, term]);
 
   useEffect(() => {
     const root = top.current!;
@@ -273,7 +392,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
         while (index > 0 && sections[index].getBoundingClientRect().top > edge + 1) index--;
         while (index + 1 < sections.length && sections[index + 1].getBoundingClientRect().top <= edge + 1) index++;
       }
-      setActiveCategory(filtered[index].key);
+      if (filtered[index]) setActiveCategory(filtered[index].group.key);
     };
     const measure = () => {
       // Anchor navigation and scroll tracking share the sticky bar's actual height.
@@ -290,7 +409,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     if (bar) observer.observe(bar);
     if (strip) observer.observe(strip.firstElementChild!);
     window.addEventListener("resize", measure);
-    window.addEventListener("scroll", syncCategory);
+    window.addEventListener("scroll", syncCategory, { passive: true });
     return () => {
       observer.disconnect();
       document.documentElement.style.removeProperty("--category-offset");
@@ -349,10 +468,12 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     });
   };
 
-  const handleSelectProduct = (item: Product) => {
-    if (lines.length >= lineLimit) { show(true); return; }
+  const linesLengthRef = useRef(lines.length);
+  linesLengthRef.current = lines.length;
+  const handleSelectProduct = useCallback((item: Product) => {
+    if (linesLengthRef.current >= lineLimit) { show(true); return; }
     select(item);
-  };
+  }, []);
 
   const statusTone = menu.simulation ? "is-closed" : checkFailure ? "is-unconfirmed" : isOpen ? "is-open" : "is-closed";
 
@@ -433,7 +554,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
           <ListFilter aria-hidden />
         </button>}
         <nav aria-label={ar ? "أقسام القائمة" : "Categories"}>
-          <div className="category-links">{filtered.map(group => {
+          <div className="category-links">{filtered.map(({ group }) => {
             const isCurrent = activeCategory === group.key;
             return <a key={group.key} href={"#group-" + group.key}
               className={isCurrent ? "cat-pill active" : "cat-pill"}
@@ -455,28 +576,17 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
         }}>{ar ? "عرض كل الأصناف" : "Show all items"}</button>}
       </div>}
 
-      {filtered.map(group => {
-        const hasAnyImage = group.products.some(item => !!safeHttpsUrl(item.imageUrl));
-        return <section className="category" key={group.key} id={"group-" + group.key}>
-          <div className="category-head">
-            <h2 id={"group-heading-" + group.key} tabIndex={-1} dir="auto">{localizedName(group, locale)}</h2>
-            <bdi dir="ltr" className="count-pill">{group.products.length}</bdi>
-          </div>
-          <div className={viewMode === "list" ? "items list" : "items grid"}>
-            {group.products.map(item => <ProductTile
-              key={item.key}
-              item={item}
-              locale={locale}
-              ar={ar}
-              money={money}
-              isOpen={isOpen}
-              qty={qtyByProduct.get(item.key) ?? 0}
-              showPlaceholder={hasAnyImage}
-              onSelect={handleSelectProduct}
-            />)}
-          </div>
-        </section>;
-      })}
+      {filtered.map(entry => <CategorySection
+        key={entry.group.key}
+        entry={entry}
+        locale={locale}
+        ar={ar}
+        money={money}
+        isOpen={isOpen}
+        viewMode={viewMode}
+        qtyByProduct={qtyByCategory.get(entry.group.key) ?? EMPTY_QTY}
+        onSelect={handleSelectProduct}
+      />)}
 
       {filtered.length > 0 && showTop && <div className="back-top-wrap">
         <button type="button" className="soft-btn back-top" onClick={() => {
