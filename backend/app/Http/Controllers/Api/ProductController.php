@@ -47,14 +47,19 @@ class ProductController extends Controller
             return collect();
         }
 
-        return DB::table('product_modifier_group as pm')
+        $links = DB::table('product_modifier_group as pm')
             ->join('modifier_groups as mg', 'mg.id', '=', 'pm.modifier_group_id')
-            ->join('products as p', 'p.id', '=', 'pm.product_id')
-            ->where('p.store_id', $store->id)->where('mg.store_id', $store->id)
-            ->whereNull('mg.deleted_at')->whereNull('p.deleted_at')
-            // Keep large catalogs on the original join without an unbounded parameter list.
-            ->when($rows && $rows->count() <= 500, fn ($links) => $links->whereIn('pm.product_id', $rows->pluck('id')))
-            ->get(['pm.product_id', 'pm.modifier_group_id'])->groupBy('product_id');
+            ->where('mg.store_id', $store->id)->whereNull('mg.deleted_at');
+
+        if ($rows && $rows->count() <= 500) {
+            // These IDs already passed store and soft-delete scopes in the same snapshot.
+            $links->whereIn('pm.product_id', $rows->pluck('id'));
+        } else {
+            $links->join('products as p', 'p.id', '=', 'pm.product_id')
+                ->where('p.store_id', $store->id)->whereNull('p.deleted_at');
+        }
+
+        return $links->get(['pm.product_id', 'pm.modifier_group_id'])->groupBy('product_id');
     }
 
     /** Avoid hydrating the complete editing model and its relationships for each button. */
