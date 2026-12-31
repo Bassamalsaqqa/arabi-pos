@@ -434,20 +434,10 @@ for (const locale of ["en", "ar"] as const) {
     const original = page.locator("main li").filter({ hasText: sale.receiptNumber });
     await expect(original).toContainText(ar ? "مرتجع كامل" : "Refunded");
     await expect(original.getByRole("button", { name: /^(إرجاع|Return)$/ })).toHaveCount(0);
-    // A rapid second click can race the disabled state. Only one refund may be created.
-    expect(writes.length).toBeGreaterThan(0);
-    expect(writes.length).toBeLessThanOrEqual(2);
-    const key = writes[0].headers()["idempotency-key"];
-    expect(key).toBeTruthy();
-    const statuses = [];
-    for (const write of writes) {
-      expect(write.headers()["idempotency-key"]).toBe(key);
-      expect(write.postDataJSON()).toMatchObject({ refundMethod: "original" });
-      const response = await write.response();
-      expect((await response!.json()).data.id).toBe(refund.id);
-      statuses.push(response!.status());
-    }
-    expect(statuses.sort()).toEqual(writes.length === 1 ? [201] : [200, 201]);
+    expect(writes).toHaveLength(1);
+    expect(writes[0].headers()["idempotency-key"]).toBeTruthy();
+    expect(writes[0].postDataJSON()).toMatchObject({ refundMethod: "original" });
+    expect((await posted).status()).toBe(201);
     expect(await get("/orders/" + refund.id)).toMatchObject({
       refundOfOrderId: sale.id, total: -90, payments: [{ method: "cash", amount: -90 }],
       items: [{ productId: item.id, quantity: -1, returnDisposition: "damaged" }],

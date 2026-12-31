@@ -8,10 +8,15 @@ import { ApiError } from "@/services/http";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
-export function CsvExport({ choices, disabled, summaryNote }: {
-  choices: { label: string; download: () => Promise<ReportCsvExport> }[];
+export interface CsvChoice {
+  label: string;
+  description?: string;
+  download: () => Promise<ReportCsvExport>;
+}
+
+export function CsvExport({ choices, disabled }: {
+  choices: CsvChoice[];
   disabled?: boolean;
-  summaryNote?: string;
 }) {
   const noteId = useId();
   const [busy, setBusy] = useState(false);
@@ -36,14 +41,19 @@ export function CsvExport({ choices, disabled, summaryNote }: {
     }
   };
   const label = <><Download />{t(busy ? "file.exporting" : "file.export")}</>;
-  if (choices.length === 1 && !summaryNote) return <Button variant="outline" disabled={busy || disabled} onClick={() => void save(choices[0])}>{label}</Button>;
+  const described = choices.some(choice => choice.description);
+  if (choices.length === 1 && !described) return <Button variant="outline" disabled={busy || disabled} onClick={() => void save(choices[0])}>{label}</Button>;
   return <DropdownMenu>
     <DropdownMenuTrigger asChild><Button variant="outline" disabled={busy || disabled}>{label}</Button></DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className={summaryNote ? "w-80" : "min-w-48"}>
-      {choices.map((choice, index) => <DropdownMenuItem key={choice.label}
-        aria-describedby={summaryNote && index === 0 ? noteId : undefined} onSelect={() => void save(choice)}
-        className="min-h-11 text-base">{choice.label}</DropdownMenuItem>)}
-      {summaryNote && <p id={noteId} className="border-t p-2 text-sm text-muted-foreground">{summaryNote}</p>}
+    <DropdownMenuContent align="end" collisionPadding={8} className={described ? "w-80" : "min-w-48"}>
+      {choices.map((choice, index) => (
+        <DropdownMenuItem key={choice.label} textValue={choice.label} aria-label={choice.label}
+          aria-describedby={choice.description ? noteId + index : undefined}
+          onSelect={() => void save(choice)} className="min-h-11 flex-col items-start justify-center gap-1 text-base">
+          {choice.label}
+          {choice.description && <span id={noteId + index} className="text-sm text-muted-foreground">{choice.description}</span>}
+        </DropdownMenuItem>
+      ))}
     </DropdownMenuContent>
   </DropdownMenu>;
 }

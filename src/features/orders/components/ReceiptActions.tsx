@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
@@ -96,7 +96,11 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     if (command.action === "pos.void") setError(t("orders.voidRestockBlocked"));
     else void client.invalidateQueries({ queryKey: ["orders", "refund-quote"] });
   };
+  // A second click can arrive before React Query renders the pending state.
+  const inFlight = useRef(false);
+  const releaseRequest = () => { inFlight.current = false; };
   const submit = useMutation({
+    onSettled: releaseRequest,
     gcTime: 0, networkMode: "always",
     mutationFn: async (command: Post) => {
       if (!currentSession()) throw new Error("Session changed");
@@ -169,7 +173,13 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     }
     return claim;
   };
+  const post = (command: Post) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    submit.mutate(command);
+  };
   const direct = useMutation({
+    onSettled: releaseRequest,
     networkMode: "always", gcTime: 0,
     mutationFn: (command: Reversal) => reserve(command),
     onSuccess: (_, command) => { if (currentSession()) setApproval(command); },
@@ -180,17 +190,19 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     },
   });
   const request = (command: Reversal) => {
-    if (submit.isPending || direct.isPending || !order || !currentSession()) return;
+    if (inFlight.current || submit.isPending || direct.isPending || !order || !currentSession()) return;
     setError("");
     submit.reset();
     const parts = command.action === "pos.refund" ? command.quote.payments : order.payments;
     if (managerRequired) setApproval(command);
-    else if (parts.some(p => p.method === "card")) direct.mutate(command);
-    else submit.mutate(command);
+    else if (parts.some(p => p.method === "card")) {
+      inFlight.current = true;
+      direct.mutate(command);
+    } else post(command);
   };
   const busy = submit.isPending || direct.isPending;
-  const close = () => { if (!busy) onClose(!!refund); };
-  const retry = unconfirmedPost ? () => submit.mutate(unconfirmedPost) : undefined;
+  const close = () => { if (!inFlight.current && !busy) onClose(!!refund); };
+  const retry = unconfirmedPost ? () => post(unconfirmedPost) : undefined;
   if (forVoid && submit.error instanceof ApiError && submit.error.fields?.competingVoid) {
     return <Dialog open onOpenChange={open => !open && close()}>
       <DialogContent>
@@ -296,6 +308,6 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       }}
       onCheckpoint={proof => checkpoint({ ...approval, proof })}
       retry={retry} onClose={reserved => (reserved || unconfirmedPost) ? close() : setApproval(undefined)}
-      onSubmit={(approvalToken, proof) => { setError(""); submit.mutate({ ...approval, proof, approvalToken }); }} />}
+      onSubmit={(approvalToken, proof) => { setError(""); post({ ...approval, proof, approvalToken }); }} />}
   </>;
 }

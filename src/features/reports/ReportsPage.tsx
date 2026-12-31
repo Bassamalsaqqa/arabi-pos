@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { BusinessDates } from "@/components/BusinessDates";
-import { CsvExport } from "@/components/CsvExport";
+import { CsvExport, type CsvChoice } from "@/components/CsvExport";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
@@ -97,7 +97,7 @@ export default function ReportsPage() {
       s.supplierPayments
     );
 
-  const choices = [{ label: t("file.summary"), download: () => api.reports.rangeCsv(from, to) }];
+  const choices: CsvChoice[] = [{ label: t("file.summary"), description: t("figures.exportNote"), download: () => api.reports.rangeCsv(from, to) }];
   if (runtimeConfig.apiMode === "remote") {
     choices.push(
       { label: t("file.postings"), download: () => api.reports.accountantCsv(from, to) },
@@ -158,7 +158,7 @@ export default function ReportsPage() {
                 <RefreshCw aria-hidden />
                 {t("figures.refresh")}
               </Button>
-              <CsvExport choices={choices} summaryNote={t("figures.exportNote")} disabled={!report || query.isFetching} />
+              <CsvExport choices={choices} disabled={!report || query.isFetching} />
             </>
           }
         />

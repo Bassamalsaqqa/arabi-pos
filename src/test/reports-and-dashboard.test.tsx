@@ -352,7 +352,7 @@ describe("ReportsPage", () => {
     fireEvent.keyDown(trigger, { key: "Enter" });
     const summary = await screen.findByRole("menuitem", { name: locale === "en" ? "Sales summary" : "ملخص المبيعات" });
     expect(summary).toHaveAccessibleDescription(locale === "en"
-      ? /after discounts.*before returns.*excludes change/ : /بعد الخصم.*قبل المرتجعات.*بعد ردّ الباقي/);
+      ? /after discounts.*Net sales also deduct returns.*excludes change/ : /بعد الخصم.*المرتجعات.*بعد ردّ الباقي/);
     expect(screen.getByRole("menu")).not.toHaveTextContent(/grossSales|cashReceived/);
     expect(screen.getAllByText(/90\.00/).length).toBeGreaterThanOrEqual(2);
   });
