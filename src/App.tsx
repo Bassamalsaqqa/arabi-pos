@@ -18,33 +18,32 @@ import type { AppAbility } from "@/app/abilities";
 import AdminProtectedRoute from "@/features/admin/AdminProtectedRoute";
 import NotFound from "./pages/NotFound";
 
-const loadPosPage = () => import("@/features/pos/PosPage");
-
-function preloadInitialPos() {
-  if (runtimeConfig.apiMode !== "remote" || typeof window === "undefined") return;
-  if (window.location.pathname !== "/pos") return;
-  try {
-    if (authTokens.get("merchant")) return loadPosPage();
-  } catch {
-    // Storage may be blocked. AuthProvider still owns session recovery.
+function merchantPage(path: string, load: () => Promise<{ default: React.ComponentType }>) {
+  let initial: ReturnType<typeof load> | undefined;
+  if (runtimeConfig.apiMode === "remote" && typeof window !== "undefined" && window.location.pathname === path) {
+    try {
+      if (authTokens.get("merchant")) initial = load();
+    } catch {
+      // Storage may be blocked. AuthProvider still owns session recovery.
+    }
   }
-}
 
-// Handle early rejection without replacing the promise. The authorized route must
-// surface a failed stylesheet too, since retrying the import alone can skip CSS.
-const initialPos = preloadInitialPos();
-void initialPos?.catch(() => undefined);
+  // Observe early rejection but keep the original promise for the authorized
+  // route. Retrying the import alone can skip a failed stylesheet.
+  void initial?.catch(() => undefined);
+  return { Page: lazy(() => initial ?? load()), initial };
+}
 
 const LoginPage = lazy(() => import("@/features/auth/LoginPage"));
 const SelectStorePage = lazy(() => import("@/features/auth/SelectStorePage"));
-const DashboardPage = lazy(() => import("@/features/dashboard/DashboardPage"));
-const PosPage = lazy(() => initialPos ?? loadPosPage());
+const { Page: DashboardPage } = merchantPage("/", () => import("@/features/dashboard/DashboardPage"));
+const { Page: PosPage, initial: initialPos } = merchantPage("/pos", () => import("@/features/pos/PosPage"));
 const OrdersPage = lazy(() => import("@/features/orders/OrdersPage"));
 const CategoriesPage = lazy(() => import("@/features/categories/CategoriesPage"));
 const ProductsPage = lazy(() => import("@/features/products/ProductsPage"));
 const ModifiersPage = lazy(() => import("@/features/modifiers/ModifiersPage"));
 const CashSessionsPage = lazy(() => import("@/features/cash-sessions/CashSessionsPage"));
-const ReportsPage = lazy(() => import("@/features/reports/ReportsPage"));
+const { Page: ReportsPage } = merchantPage("/reports", () => import("@/features/reports/ReportsPage"));
 const ExpensesPage = lazy(() => import("@/features/expenses/ExpensesPage"));
 const SupplierBillsPage = lazy(() => import("@/features/supplier-bills/SupplierBillsPage"));
 const CustomerDebtsPage = lazy(() => import("@/features/customer-debts/CustomerDebtsPage"));
