@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "@/app/StoreProvider";
 import { QueryState } from "@/components/QueryState";
@@ -32,7 +32,15 @@ export function NewCountDialog({ onSaved, onClose }: { onSaved: (c: StockCount) 
   const { day } = useBusinessDay();
   const query = useQuery({ queryKey: ["products", "stock-counts", store?.id], queryFn: () => api.products.list({ active: "active", till: true }), enabled: type === "cycle" });
   const needle = searchKey(search);
-  const matching = query.data?.filter(p => p.trackStock && (!needle || searchKey([p.name, p.nameAr, p.sku, p.barcode].join(" ")).includes(needle))) ?? [];
+  const tracked = useMemo(() => query.data?.filter(p => p.trackStock) ?? [], [query.data]);
+  const searching = !!needle;
+  const keys = useMemo(() => searching
+    ? tracked.map(p => searchKey([p.name, p.nameAr, p.sku, p.barcode].join(" ")))
+    : null, [tracked, searching]);
+  const matching = useMemo(() => keys
+    ? tracked.filter((_, index) => keys[index].includes(needle))
+    : tracked, [tracked, keys, needle]);
+  const selected = useMemo(() => new Set(ids), [ids]);
   const start = useMutation({
     mutationFn: (input: CountStartDraft) => saved ? api.stockCounts.create(saved.body, saved.key) : api.stockCounts.create(input),
     onSuccess: onSaved,
@@ -75,7 +83,7 @@ export function NewCountDialog({ onSaved, onClose }: { onSaved: (c: StockCount) 
             {query.isError || query.isPending ? <QueryState query={query} /> :
               !matching.length && <p className="py-2 text-center text-muted-foreground">{t("catalog.none")}</p>}
             <div className="space-y-1">{matching.slice(0, limit).map(p => <label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2.5 py-1 hover:bg-background/60 has-[:checked]:bg-primary-soft">
-              <input type="checkbox" checked={ids.includes(p.id)} className="size-5 shrink-0 accent-primary" onChange={event =>
+              <input type="checkbox" checked={selected.has(p.id)} className="size-5 shrink-0 accent-primary" onChange={event =>
                 setIds(event.target.checked ? [...ids, p.id] : ids.filter(id => id !== p.id))} />
               <bdi className="min-w-0 flex-1 [overflow-wrap:anywhere]">{catalogName(p, locale)}</bdi><bdi className="max-w-[45%] tabular-nums text-muted-foreground [overflow-wrap:anywhere]">{p.sku || p.barcode}</bdi>
             </label>)}</div>
