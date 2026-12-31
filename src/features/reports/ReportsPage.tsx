@@ -163,12 +163,6 @@ export default function ReportsPage() {
           }
         />
 
-        {report && (
-          <p className="text-sm text-muted-foreground">
-            {t("figures.exportSales", { field: "grossSales" })} {t("figures.exportCash", { field: "cashReceived" })}
-          </p>
-        )}
-
         {(waiting || valid) && !report && <QueryState query={query} />}
 
         {report && (
@@ -188,6 +182,10 @@ export default function ReportsPage() {
                 </Button>
               </div>
             )}
+
+            <p className="text-sm text-muted-foreground">
+              {t("figures.exportSales", { field: "grossSales" })} {t("figures.exportCash", { field: "cashReceived" })}
+            </p>
 
             <div className="space-y-3">
               <ReportSummaryGrid
