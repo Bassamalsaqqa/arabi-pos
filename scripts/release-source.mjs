@@ -61,7 +61,10 @@ export function checkWebFiles(root, menu) {
   const shared = new Set(["index.html", ".htaccess", "api.php", "app-icon.svg", "favicon.ico", "favicon.svg",
     "site.webmanifest", "social-preview.jpg", "robots.txt", "IBMPlexSansArabic-OFL.txt", "Manrope-OFL.txt"]);
   for (const icon of ["apple-touch-icon", "icon-32", "icon-192", "icon-512", "maskable"]) shared.add("brand/" + icon + ".png");
-  if (menu) shared.add("social.php");
+  if (menu) {
+    shared.add("social.php");
+    shared.add("lucide-LICENSE.txt");
+  }
   else for (const asset of ["AR-standard.svg", "EN-standard.svg", "AR-reverse.svg", "EN-reverse.svg", "mark.svg", "social-ar-wide.png"])
     shared.add("brand/" + asset);
   for (const name of files(root)) {

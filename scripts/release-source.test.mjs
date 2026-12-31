@@ -69,3 +69,12 @@ test("release rejects uncommitted application edits and unexpected web files", (
     assert.throws(() => checkWebFiles(join(root, dir), menu), /Unexpected/);
   }
 }));
+
+test("only the exact Lucide license is allowed in the menu root", () => fixture(({ root, write }) => {
+  const dir = join(root, "dist-menu");
+  write("dist-menu/lucide-LICENSE.txt");
+  checkWebFiles(dir, true);
+  assert.throws(() => checkWebFiles(dir, false), /Unexpected/);
+  write("dist-menu/other-LICENSE.txt");
+  assert.throws(() => checkWebFiles(dir, true), /Unexpected/);
+}));
