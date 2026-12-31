@@ -2,11 +2,27 @@
 
 The [prior MySQL profile](../STUDIO_SERVER_PROFILE.md) recorded a single long modifier lookup. Its cause remains unknown. Independently of that stall, the till loaded every eligible product–group link even when a search matched nothing.
 
-The till now reads the ordered products first. Zero results skip the link query. For 1–500 products, the same store and soft-delete checks apply with an additional bound list of matching product IDs. Larger sets retain the original join to cap parameter count and avoid extra round trips. The cap is a conservative bound, not a measured crossover. The editing endpoint, substring filters and checkout logic are unchanged.
+The final candidate reads product prices and group links in one read transaction, using the configured MySQL repeatable-read snapshot. Ordinary till loads keep the established groups-first order. Text searches read matching rows first, skip links on zero matches and constrain the original scoped join for up to 500 IDs. The cap bounds SQL parameters. Larger searches retain the full join. No schema, checkout or editing changes.
 
-## Paired controller measurements
+## Final active-only controller comparison
 
-Baseline `51284508`, PHP 8.4.29. Times in milliseconds show p50 / p95 for the controller including JSON creation. This excludes authentication, routing, startup and network time. The first runs overlapped other backend tests on a shared worker. Compare within each pair only.
+PHP 8.4.29, MySQL 8.4.13, baseline `51284508` versus `ffd75960`. Median / p95 milliseconds, 31 alternating pairs per case after three warmups. All 340 pairs including warmups matched byte for byte. This measures controller work through JSON serialization, excluding authentication, network and browser work. The fixtures were committed before timing. No enclosing transaction was used, so each candidate request includes its own transaction start and commit. The till normally loads the full active catalog and filters it locally.
+
+| Search | Matches | Sparse before | Sparse after | Dense before | Dense after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All | 1,010 | 16.65 / 20.06 | 17.72 / 21.27 | 53.74 / 65.33 | 56.05 / 66.28 |
+| B-999 | 1 | 5.29 / 6.89 | 5.41 / 7.41 | 32.38 / 43.76 | 4.70 / 6.13 |
+| cardamom | 101 | 5.62 / 7.87 | 8.48 / 12.18 | 38.97 / 49.65 | 21.57 / 28.62 |
+| بالهيل | 101 | 5.88 / 7.70 | 9.38 / 12.19 | 37.02 / 49.09 | 20.47 / 28.27 |
+| missing | 0 | 5.61 / 6.38 | 4.70 / 5.78 | 40.26 / 92.29 | 4.82 / 14.54 |
+
+The benefit is concentrated in filtered, modifier-heavy catalogs. Some sparse searches cost an extra 3–4 ms and full reads cost about 1–2 ms more at the median. The earlier second-scale stalls did not recur at p95 here. This single shared-worker comparison cannot rule them out.
+
+Reproduce with the [isolated MySQL harness](../STUDIO_SERVER_PROFILE.md#reproduce-on-d6cf3157) through its 1,010-item catalog seed. Keep the original sparse fixture with one modifier link, then add three single-choice groups to every item in reverse creation order for the dense fixture. Compare the two controllers as below, using `active=active`, `till=1`, the term above (empty for All) and `X-Checkout-Stock: 1`. Alternate candidate first and baseline first. Use sorted ranks 16 and 30.
+
+## Earlier experiment · products first for all reads
+
+The intermediate controller at `c1ff1ae6` reversed the order even for full loads. These measurements motivated restoring the original full-load order. The first runs overlapped other backend tests. Compare within pairs only.
 
 | SQLite in memory | Matches | Before | After |
 | --- | ---: | ---: | ---: |
@@ -38,7 +54,7 @@ Full-read p95 was worse in both comparisons despite similar medians. In the repe
 
 The fixture yields 3,030 eligible link rows before filtering. The new lookup returns 3 for the SKU and 303 for either name. Empty results issue zero modifier queries instead of one. Full catalog reads still return all 3,030 links. These are returned rows, not database scan counts.
 
-## Reproduction
+## Earlier experiment reproduction
 
 1. Install locked Composer dependencies. In a private test directory, copy the baseline ProductController under the same namespace with class name BaselineController. Load both classes in one Laravel process. Use RefreshDatabase on in-memory SQLite.
 2. Create one active trial tenant, one ILS store and three single-selection groups (Milk, Sugar, Ice). Insert products numbered 0 through 1009 in order. Use SKU `ITEM-{i}`, price 3, and English name `Cardamom {i}` with Arabic `قهوة بالهيل` for multiples of ten, otherwise `Tea {i}` and `شاي`. Attach all three groups in reverse creation order to each product.

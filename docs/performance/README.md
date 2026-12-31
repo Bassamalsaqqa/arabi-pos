@@ -9,9 +9,10 @@ Local candidate based on the [merged Studio audit](https://github.com/Bassamalsa
 | Stock count, filtering time | 20.13 ms | 1.66 ms | Median for seven edits and ten selections |
 | [Till search](till.md), last digit in either language | 192 | 3 | Index reads |
 | [Stock checks](till.md), two scans on a long ticket | 74,112 | 384 | Line visits |
-| [MySQL catalog](catalog-api.md), one SKU | 24.61 ms | 3.53 ms | Controller median, first run |
+| [MySQL catalog](catalog-api.md), one SKU | 32.38 ms | 4.70 ms | Controller median, dense modifiers |
+| [Menu](menu.md), five category crossings | 4,800 | 0 | Price formatting calls on 960 tiles |
 
-These are individual operations. The results do not establish an 80% improvement in startup, checkout or the app overall. Both paired MySQL runs had worse p95 for full catalog reads. Repeat them on a quiet host and track the [earlier five-second search](../STUDIO_SERVER_PROFILE.md) on representative tills. Do not infer a cause from shared-worker stalls.
+These are individual operations. The results do not establish an 80% improvement in startup, checkout or the app overall. The active-only comparison showed slightly slower full reads and slower sparse searches. Earlier full reads also had large outliers. Repeat them on a quiet host and track the [earlier five-second search](../STUDIO_SERVER_PROFILE.md) on representative tills. Do not infer a cause from shared-worker stalls.
 
 ## Dashboard
 
