@@ -129,12 +129,12 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
   </Dialog>;
   return (
     <Dialog open onOpenChange={open => { if (!open && !submitting) onClose(); }}>
-      <DialogContent className="max-w-2xl grid-rows-[auto_minmax(6rem,1fr)_auto] gap-2 [overflow-wrap:anywhere] sm:gap-3 sm:p-5 [@media(max-height:30rem)]:grid-rows-none">
+      <DialogContent className="max-w-2xl scroll-py-3 [container-type:inline-size] grid-rows-[auto_1fr_auto] gap-2 [overflow-wrap:anywhere] sm:gap-3 sm:p-5 [@media(max-height:30rem)]:grid-rows-none">
         <DialogHeader className="pe-9">
           <DialogTitle>{t("orders.refundDialog.title")} · <bdi dir="ltr" className="num inline-block max-w-full">{order.receiptNumber}</bdi></DialogTitle>
           <DialogDescription>{t("orders.refundDialog.selectItems")}</DialogDescription>
         </DialogHeader>
-        <fieldset disabled={submitting} className="scroll-soft min-w-0 space-y-3 overflow-y-auto scroll-py-3 px-1 pb-3 sm:space-y-4 [&_[role=combobox]]:scroll-my-2 [@media(max-height:30rem)]:overflow-visible">
+        <fieldset disabled={submitting} className="scroll-soft min-h-24 min-w-0 space-y-3 overflow-y-auto scroll-py-3 px-1 pb-3 sm:space-y-4 [&_[role=combobox]]:scroll-my-2 [@media(max-height:30rem)]:min-h-max [@media(max-height:30rem)]:overflow-visible [@container(max-width:15rem)]:min-h-max [@container(max-width:15rem)]:overflow-visible [@container(max-width:15rem)]:[&_[role=combobox]]:px-1 [@container(max-width:15rem)]:[&_[role=combobox]]:gap-1">
           {!sessionId && <p role="alert">{t("orders.refundDialog.requireSession")}</p>}
           {returned.isError ? <Button variant="outline" onClick={() => void returned.refetch()}>{t("orders.refundDialog.reload")}</Button>
             : returned.isPending ? <p role="status">{t("common.loading")}</p>
@@ -173,7 +173,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                     </strong>}
                   </div>
                   {/* A refetch can exhaust the balance. Keep an invalid edit accessible until cleared. */}
-                  {(remaining > 0 || !!draft.text) && <div className="grid grid-cols-[minmax(0,1fr)_fit-content(50%)] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_fit-content(30%)_minmax(0,1fr)]">
+                  {(remaining > 0 || !!draft.text) && <div className="grid grid-cols-[minmax(0,1fr)_fit-content(50%)] items-end gap-2 [@container(max-width:15rem)]:grid-cols-1 sm:grid-cols-[minmax(0,1fr)_fit-content(30%)_minmax(0,1fr)]">
                     <QuantityInput className="min-h-12 text-lg font-bold" unit={item.unit} value={draft} onValueChange={set} placeholder="0"
                       label={t("common.quantity")} nameDetail={name} aria-invalid={invalid} />
                     <Button variant="ghost" className="min-h-12 whitespace-normal bg-primary-soft px-3 text-primary" aria-label={t("orders.maxReturn") + " · " + name}

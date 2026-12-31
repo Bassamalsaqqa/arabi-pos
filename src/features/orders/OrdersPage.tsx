@@ -156,6 +156,10 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
         {list.hasNextPage && <Button className="mt-4 w-full" variant="outline" disabled={list.isFetchingNextPage}
           onClick={() => void list.fetchNextPage()}>{t(list.isFetchingNextPage ? "common.loading" : list.isFetchNextPageError ? "common.retry" : "history.more")}</Button>}
       </>)}
-    {selection && (!restricted || selection.kind === "copy") && <ReceiptActions key={selection.id} selection={selection} sessionId={sessionId} onClose={() => setSelection(undefined)} />}
+    {selection && (!restricted || selection.kind === "copy") && <ReceiptActions key={selection.id} selection={selection} sessionId={sessionId} onClose={() => {
+      setSelection(undefined);
+      // The loading dialog and the refund editor mount separately, without a Radix trigger.
+      if (selection.trigger) requestAnimationFrame(() => selection.trigger?.focus());
+    }} />}
   </PageContainer>;
 }

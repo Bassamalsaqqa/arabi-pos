@@ -354,3 +354,53 @@ for (const locale of ["ar", "en"] as const) for (const kind of ["restock", "dama
     }
   });
 }
+
+for (const locale of ["en", "ar"] as const) {
+  test(`phone refund at 200% keeps Enter safe and restores focus after cancellation · ${locale}`, async ({ page, request }) => {
+    const { product, sell, session, stats } = await fixture(request);
+    const ar = locale === "ar";
+    const item = await product(90, ar ? "عبوة عائلية كبيرة من الحليب الطازج كامل الدسم" : "Family pack of fresh whole milk with a long product name");
+    const sale = await sell(item.id, 90);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await visit(page, session.token, "/orders", locale);
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    const writes: string[] = [];
+    page.on("request", r => {
+      if (r.method() === "POST" && r.url().endsWith("/orders/refunds")) writes.push(r.method());
+    });
+    const form = await returnForm(page, sale.receiptNumber);
+    const all = form.getByRole("button", { name: /كلّ المتبقي|All remaining/ });
+    await all.click();
+    const disposition = form.getByRole("combobox", { name: /حالة الصنف|Item disposition/ });
+    await disposition.click();
+    const damaged = ar ? "تالف" : "Damaged";
+    await page.getByRole("option", { name: damaged, exact: true }).click();
+    await expect(disposition).toContainText(damaged);
+    const destination = form.locator("#return-method");
+    await expect(destination).toContainText(ar ? "طرق الدفع الأصلية" : "Original payments");
+    const note = form.locator("#refund-note");
+    const submit = form.getByRole("button", { name: /تأكيد المرتجع|Confirm refund/ });
+    const cancel = form.getByRole("button", { name: /^(Cancel|إلغاء)$/ });
+    await note.fill(ar ? "عبوة تالفة" : "Damaged packaging");
+    await expect(submit).toBeEnabled();
+    await note.press("End");
+    await page.keyboard.press("Enter");
+    await expect(note).toBeFocused();
+    await expect(note).toHaveValue(/\n$/);
+    await expect(submit).toBeEnabled();
+    const payout = form.locator("dl > div").filter({ hasText: ar ? "نقداً للزبون" : "Cash refund" });
+    await expect(payout.locator("dd")).toContainText("90.00");
+    for (const target of [all, disposition, destination, note, cancel, submit]) {
+      await target.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      await expect(target).toBeInViewport({ ratio: 1 });
+      const box = (await target.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    expect(await form.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await cancel.click();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(إرجاع|Return)$/ })).toBeFocused();
+    expect(writes).toEqual([]);
+    expect(await stats()).toMatchObject({ orders: 1, refunds: 0, expectedCash: 190 });
+  });
+}
