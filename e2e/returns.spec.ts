@@ -338,6 +338,9 @@ for (const locale of ["ar", "en"] as const) for (const kind of ["restock", "dama
     }
     await form.getByRole("button", { name: arabic ? "تأكيد المرتجع" : "Confirm refund" }).click();
     await expect(page.locator("[data-receipt]")).toContainText(sale.receiptNumber);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: new RegExp(sale.receiptNumber) })).toBeFocused();
     const products = await get("/products?active=all");
     expect(products.find((row: { id: string }) => row.id === item.id)?.stockQty).toBe(restock ? 400 : 399);
     expect(await stats()).toMatchObject({ totalSales: 0, expectedCash: 100, orders: 1, refunds: 1 });

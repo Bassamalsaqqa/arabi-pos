@@ -48,7 +48,7 @@ function reversalRecord(order: Order, command: Post): TenderDraft | undefined {
 export function ReceiptActions({ selection, sessionId, onClose }: {
   selection: ReceiptAction;
   sessionId?: string;
-  onClose: () => void;
+  onClose: (refunded?: boolean) => void;
 }) {
   const { t } = useI18n();
   const { abilities, user, register, selectedStore } = useAuth();
@@ -189,7 +189,7 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
     else submit.mutate(command);
   };
   const busy = submit.isPending || direct.isPending;
-  const close = () => { if (!busy) onClose(); };
+  const close = () => { if (!busy) onClose(!!refund); };
   const retry = unconfirmedPost ? () => submit.mutate(unconfirmedPost) : undefined;
   if (forVoid && submit.error instanceof ApiError && submit.error.fields?.competingVoid) {
     return <Dialog open onOpenChange={open => !open && close()}>
