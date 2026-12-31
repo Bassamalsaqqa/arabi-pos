@@ -1,5 +1,7 @@
 # Next session
 
+See the [public menu tile measurements](performance/menu-cues.md) for the local 960-item comparison.
+
 ## Studio audit merged · practice deployment pending
 
 [PR #6](https://github.com/Bassamalsaqqa/arabi-pos/pull/6) merged at `512845080d962f8e32849135f7fc3167cedfc986`. [Post-merge CI](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/53046052450) passed all four jobs. The [responsiveness follow-up](performance/README.md) is separate. Its dashboard needs the new exceptions route before frontend activation. Repeat full-catalog tail measurements and track the Arabic search stall in practical trials.

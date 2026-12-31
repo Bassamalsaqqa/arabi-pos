@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Bike, CheckCircle2, Clock, Globe, LayoutGrid, List, ListFilter, MapPin, Moon, Package, PanelTop,
-  Plus, RefreshCw, Search, ShoppingBag, SlidersHorizontal, Store, Sun, UtensilsCrossed, WifiOff, X,
+  RefreshCw, Search, ShoppingBag, Store, Sun, UtensilsCrossed, WifiOff, X,
 } from "lucide-react";
 import { cents, lineLimit, serviceLabel, total, unitLabel, validLine, words, type Line, type Menu, type Product, type Service } from "./basket";
 import { slug, subscribeMenu, type MenuProblem } from "./menuRequest";
@@ -265,9 +265,13 @@ const ProductTile = memo(function ProductTile({ entry, locale, ar, money, isOpen
       {description && <span className="description" dir="auto">{description}</span>}
       <span className="item-footer">
         <bdi dir="ltr" className="money price">{money(cents(item.price))}{unit && <span className="price-unit"> / {unit}</span>}</bdi>
-        {isOpen && <span className={hasOptions ? "cue opts" : "cue"} aria-hidden="true">
-          {hasOptions ? <SlidersHorizontal aria-hidden /> : <Plus aria-hidden />}
-        </span>}
+        {isOpen && <svg className={hasOptions ? "cue opts" : "cue"} aria-hidden="true"
+          viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          {/* Keep the Lucide sliders and plus strokes in one path per tile. */}
+          <path d={hasOptions
+            ? "M21 4H14 M10 4H3 M21 12H12 M8 12H3 M21 20H16 M12 20H3 M14 2V6 M8 10V14 M16 18V22"
+            : "M5 12H19 M12 5V19"} />
+        </svg>}
       </span>
     </span>
     {qty > 0 && <>

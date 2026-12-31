@@ -91,6 +91,26 @@ afterEach(() => {
 });
 
 describe("public menu large-catalog indexing and interaction efficiency", () => {
+  it("keeps both decorative cues compact and out of the product button names", async () => {
+    state.menu = makeCatalog(1, 2);
+    state.menu.categories[0].products[0].modifierGroups = [{
+      key: "milk", name: "Milk", selectionType: "single", required: true,
+      options: [{ key: "oat", name: "Oat", priceDelta: 1 }],
+    }];
+    const { default: App } = await import("../../menu/src/App");
+    render(<App />);
+
+    const tea = screen.getByRole("button", { name: /شاي/ });
+    const hummus = screen.getByRole("button", { name: /حمّص/ });
+    const options = tea.querySelector(".cue.opts");
+    const add = hummus.querySelector(".cue:not(.opts)");
+    for (const cue of [options, add]) {
+      expect(cue).toHaveAttribute("aria-hidden", "true");
+      expect(cue!.querySelectorAll("*")).toHaveLength(1);
+    }
+    expect(options!.querySelector("path")!.getAttribute("d")).not.toEqual(add!.querySelector("path")!.getAttribute("d"));
+  });
+
   it("indexes search lazily, skips unrelated URL/price work on browse interactions, and preserves Arabic matching", async () => {
     const searchSpy = vi.spyOn(searchKeyMod, "searchKey");
     const urlSpy = vi.spyOn(menuUtils, "safeHttpsUrl");
