@@ -323,7 +323,14 @@ class ReportApiTest extends TestCase
         $this->getJson('/api/v1/reports/range?'.$after)->assertOk()->assertJsonPath('data.summary.netSales', -10)
             ->assertJsonPath('data.summary.voidAmount', 10)->assertJsonPath('data.summary.refundCount', 0)
             ->assertJsonPath('data.summary.cashReturned', 0)->assertJsonPath('data.summary.orderCount', 0)->assertJsonPath('data.summary.grossMargin', -6)
-            ->assertJsonPath('data.payments.0.amount', -10)->assertJsonPath('data.products.0.sales', -10);
+            ->assertJsonPath('data.payments.0.amount', -10)->assertJsonPath('data.products.0.sales', -10)
+            ->assertJsonPath('data.categories.0.margin', -6)->assertJsonPath('data.hours.0.sales', -10)
+            ->assertJsonPath('data.comparison.summary.netSales', 10);
+        // Only the comparison period contains a reversal from an earlier day.
+        $this->getJson('/api/v1/reports/range?from=2026-01-05&to=2026-01-05')->assertOk()
+            ->assertJsonPath('data.summary.netSales', 0)
+            ->assertJsonPath('data.comparison.summary.priorVoidAmount', 10)
+            ->assertJsonPath('data.comparison.summary.grossMargin', -6);
         $this->getJson('/api/v1/reports/range?from=2026-01-03&to=2026-01-04')->assertOk()->assertJsonPath('data.summary.netSales', 0)
             ->assertJsonPath('data.summary.voidAmount', 10)->assertJsonPath('data.summary.refundCount', 0);
         $this->getJson('/api/v1/orders?page=true&status=voided&'.$after)->assertOk()

@@ -19,6 +19,14 @@ measurements](STUDIO_SCALE.md#follow-up--first-catalog-paint-and-search) and
 [server profile](STUDIO_SERVER_PROFILE.md) before further tuning. The isolated
 search stall has no confirmed cause.
 
+## Range report timing · 2027-01-01
+
+The range report checks each period for voids of earlier sales inside its existing transaction. An empty reversal branch can then be omitted from repeated order joins. Any matching reversal keeps the signed union. Keep the report in a consistent snapshot. Daily reports and standalone exception reads are unchanged.
+
+Compared with `da0bd81c` using PHP 8.4.29 and private in-memory SQLite. Reuse the [scale fixture](STUDIO_SCALE.md) from the reports section of `scripts/bench-backend-scale.php` on a migrated database, then run SQLite `ANALYZE`. The 732 days include 11,712 orders, 32,208 lines and 244 same-day voids. Product and category queries together took 139 ms of an initial 359 ms baseline.
+
+Time `ReportingService::report` with query logging for ranges ending today, including comparison. Warm each version once, then alternate first runner for 21 pairs on the same fixture. Nearest-rank median / p95 in ms were 334.32 / 429.69 → 315.55 / 372.22 for 366 days and 55.29 / 72.79 → 50.57 / 67.12 for 30 days. Both ranges went from 28 to 30 queries. Serialized outputs matched excluding `asOf`. Moving voids from 366 and 30 days ago one day later also preserved outputs in 11 pairs. With the reversal branch active, annual medians were 509.21 → 413.98 ms and monthly medians 51.69 → 52.33 ms. Annual samples spanned 314–758 ms under variable load, so draw no speed conclusion from this second run. Shared-worker results exclude HTTP and network latency. Recheck MySQL latency including the two extra reads and periods containing cross-boundary voids before release.
+
 ## Annual report timing · 2026-12-31
 
 Local comparison against `fb661e6f` on PHP 8.4.29 and in-memory SQLite. The hourly breakdown now converts UTC buckets with native immutable dates and reuses the UTC zone. SQL and financial calculations are unchanged.
