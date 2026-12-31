@@ -848,6 +848,42 @@ if (in_array('concurrency', $sections, true)) {
     $tmpDir = dirname($socket);
     $concurrencyResults = [];
 
+    // Each synthetic store starts with 100.00 in its drawer.
+    $reconcile = static function (array $res, array $storeIds, int $lines, int $expectedOrders): array {
+        $actualOrders = DB::table('orders')->whereIn('store_id', $storeIds)->count();
+        $actualUniqueReceipts = 0;
+        $sequentialOk = true;
+        foreach ($storeIds as $storeId) {
+            $receipts = DB::table('orders')->where('store_id', $storeId)->orderBy('receipt_number')->pluck('receipt_number')->all();
+            $actualUniqueReceipts += count(array_unique($receipts));
+            $expectedSeq = array_map(fn ($num) => 'R-'.str_pad((string) $num, 6, '0', STR_PAD_LEFT), range(1, count($receipts)));
+            if ($receipts !== $expectedSeq) {
+                $sequentialOk = false;
+            }
+        }
+        $actualCashCents = (int) round((float) DB::table('cash_drawer_events')->whereIn('store_id', $storeIds)->sum('amount') * 100);
+        $expectedCashCents = 10000 * count($storeIds) + $res['okCashCents'];
+
+        $expectedUnits = $res['okCheckouts'] * $lines;
+        $actualDeltaSum = (int) round((float) DB::table('stock_movements')->whereIn('store_id', $storeIds)->sum('delta'));
+
+        return [
+            'actualOrders' => $actualOrders,
+            'uniqueReceipts' => $actualUniqueReceipts,
+            'sequentialReceipts' => $sequentialOk,
+            'expectedCash' => round($expectedCashCents / 100, 2),
+            'actualCash' => round($actualCashCents / 100, 2),
+            'expectedStockDelta' => -$expectedUnits,
+            'actualStockDelta' => $actualDeltaSum,
+            'ok' => $res['okCheckouts'] === $expectedOrders
+                && $actualOrders === $res['okCheckouts']
+                && $actualUniqueReceipts === $actualOrders
+                && $sequentialOk
+                && $expectedCashCents === $actualCashCents
+                && $actualDeltaSum === -$expectedUnits,
+        ];
+    };
+
     $concCases = [
         ['name' => 'two_tills_same_store_distinct', 'stores' => 1, 'tillsPerStore' => 2, 'count' => 12, 'hotSku' => false, 'lines' => 3],
         ['name' => 'two_tills_same_store_hot_sku', 'stores' => 1, 'tillsPerStore' => 2, 'count' => 12, 'hotSku' => true, 'lines' => 1],
@@ -856,9 +892,7 @@ if (in_array('concurrency', $sections, true)) {
 
     foreach ($concCases as $cc) {
         fwrite(STDERR, "[concurrency] Running {$cc['name']}...\n");
-        $envs = [];
         $storeIds = [];
-        $totalExpectedCashCents = 0;
         $workerConfigs = [];
 
         for ($s = 0; $s < $cc['stores']; $s++) {
@@ -866,9 +900,7 @@ if (in_array('concurrency', $sections, true)) {
             $prods = seedCatalog($env['store'], 1000, false);
             DB::table('products')->where('store_id', $env['store']->id)->update(['stock_qty' => 100000]);
             $simple = array_values(array_slice($prods, 10));
-            $envs[] = ['env' => $env, 'simple' => $simple];
             $storeIds[] = $env['store']->id;
-            $totalExpectedCashCents += 10000; // opening float
 
             for ($t = 0; $t < $cc['tillsPerStore']; $t++) {
                 $pool = $cc['hotSku']
@@ -888,42 +920,11 @@ if (in_array('concurrency', $sections, true)) {
 
         $res = $runConcurrent($cc['name'], $workerConfigs, $backend, $tmpDir);
 
-        $actualOrders = DB::table('orders')->whereIn('store_id', $storeIds)->count();
-        $actualUniqueReceipts = 0;
-        $sequentialOk = true;
-        foreach ($envs as $e) {
-            $receipts = DB::table('orders')->where('store_id', $e['env']['store']->id)->orderBy('receipt_number')->pluck('receipt_number')->all();
-            $actualUniqueReceipts += count(array_unique($receipts));
-            $expectedSeq = array_map(fn ($num) => 'R-'.str_pad((string) $num, 6, '0', STR_PAD_LEFT), range(1, count($receipts)));
-            if ($receipts !== $expectedSeq) {
-                $sequentialOk = false;
-            }
-        }
-        $actualCashCents = (int) round((float) DB::table('cash_drawer_events')->whereIn('store_id', $storeIds)->sum('amount') * 100);
-        $expectedCashCents = $totalExpectedCashCents + $res['okCashCents'];
-
-        $expectedUnits = $res['okCheckouts'] * $cc['lines'];
-        $actualDeltaSum = (int) round((float) DB::table('stock_movements')->whereIn('store_id', $storeIds)->sum('delta'));
-
         $res['stores'] = $cc['stores'];
         $res['tillsPerStore'] = $cc['tillsPerStore'];
         $res['linesPerTicket'] = $cc['lines'];
         $res['hotSku'] = $cc['hotSku'];
-        $res['reconciled'] = [
-            'actualOrders' => $actualOrders,
-            'uniqueReceipts' => $actualUniqueReceipts,
-            'sequentialReceipts' => $sequentialOk,
-            'expectedCash' => round($expectedCashCents / 100, 2),
-            'actualCash' => round($actualCashCents / 100, 2),
-            'expectedStockDelta' => -$expectedUnits,
-            'actualStockDelta' => $actualDeltaSum,
-            'ok' => $actualOrders === $res['okCheckouts']
-                && $actualUniqueReceipts === $actualOrders
-                && $sequentialOk
-                && $expectedCashCents === $actualCashCents
-                && $actualDeltaSum === -$expectedUnits,
-        ];
-
+        $res['reconciled'] = $reconcile($res, $storeIds, $cc['lines'], $cc['count'] * count($workerConfigs));
         $concurrencyResults[$cc['name']] = $res;
     }
 
@@ -956,9 +957,10 @@ if (in_array('concurrency', $sections, true)) {
             'ops' => $readerOps,
         ],
     ], $backend, $tmpDir);
+    $mixRes['reconciled'] = $reconcile($mixRes, [$mixEnv['store']->id], 10, 12);
     $concurrencyResults['two_tills_mixed_read_write'] = $mixRes;
     foreach ($concurrencyResults as $result) {
-        if ($result['errors'] || ! ($result['reconciled']['ok'] ?? true)) {
+        if ($result['errors'] || ! ($result['reconciled']['ok'] ?? false)) {
             throw new RuntimeException('Concurrent checkout failed reconciliation');
         }
     }
