@@ -45,6 +45,12 @@ The practice-shop upgrade requires a coordinated API and POS release. Install La
 6. Verify `SELECT @@session.tx_isolation` returns `REPEATABLE-READ` on Laravel’s MariaDB connection. Leave server defaults unchanged. Check `card_return_claims` and `supplier_bill_payments.reversal_of_id`. Reconcile the snapshot, drawer entries, terminal payouts, reversals, posting dates and invoice events. Check trial deadlines, manual access, pauses, grace, renewal dates and historical rates. Expiry beyond grace can block sales and return menu 404. Investigate every discrepancy before reopening.
 7. Swap both web roots. Verify shells, assets, API maintenance on both origins and final revision. Run `php artisan up` with trade still paused.
 
+## Practice showcase activation
+
+Before pausing, compare the published fixture’s immutable tenant, branch and menu IDs against a verified isolated restore from the earlier practice release. Match all three again under maintenance. Do not infer identity from a slug or display name. Retain the previous private environment unchanged. In the candidate environment set only `MENU_SHOWCASE_STORE_ID` to the verified branch ID. Check the exact configuration difference privately. Rebuild caches at the final paths and check the effective ID.
+
+Before reopening, call both menu controller paths against the pinned fixture under maintenance. Require the bilingual practice notice, sample branch labels, no customer contact and a null WhatsApp number. Switch the POS and menu together. Run the seven checks with `MENU_SMOKE_MODE=showcase`. Send both old ETags to the corresponding URLs and require fresh simulated responses. Verify a previously opened basket cannot copy or dispatch a request, then check fresh QR navigation and restart.
+
 ## Public acceptance
 
 - Set `MENU_SMOKE_SLUG` to the slug of an eligible, published non-client menu with visible products. Run `npm run check:production-health`. Require [all seven probes](PRODUCTION_MONITORING.md), including both menu cache keys and security headers on success and error.
@@ -52,6 +58,8 @@ The practice-shop upgrade requires a coordinated API and POS release. Install La
 - Reload reconciled tabs on their original devices. Verify branch, cashier, register, original open drawer, latest receipt, cash and holds including units, options and prices. Record sanitized results by revision, migration status and recovery reference before trading. Keep authorized disposable transaction checks separate.
 
 ## Recovery
+
+If rollback would restore an orderable showcase, keep both origins in maintenance until the sample is blocked independently on both or a compatible API and menu are restored. Restoring old files alone never authorizes reopening. After any attempted reopening, preserve the admission marker and both trees, pause traffic again and reconcile intervening writes. Use a fresh staged forward repair with a new frozen backup, review and checks. Never clear the marker to retry a failed switch.
 
 Stop writers. Preserve failed trees, logs and database state. Apply these limits to every restore and rollback, including drills and static swaps.
 
