@@ -45,3 +45,11 @@ The worksheet now indexes normalized SKU and barcode ownership with the existing
 A synthetic 1,010-row worksheet with 50 scans took 50.35 / 62.80 ms before and 3.26 / 5.15 ms after for lookup, summary and first-page preparation, including initial indexing. These are local CPU timings for the entire sequence. They exclude draft persistence, React rendering, hardware and network waits.
 
 Reproduce with Node 24, one Vitest worker and 21 alternating pairs after three warmups. Use pending pieces numbered 0–1009, names Tea and شاي with row numbers, SKU T-i and barcodes 9000000+i. Scan rows 1009−17i for i from 0 through 49. Compare the first 40 IDs, missing and changed counts and blocked state on every scan against 5528202b. Sort times and use ranks 11 and 20.
+
+## What changed for a person using the till
+
+- [Sign-in](login.md) needed four script requests instead of seven. The form appeared 92 ms earlier in Arabic and 84 ms earlier in English on the constrained phone simulation.
+- A repeated product pick now updates the ticket badge without rebuilding the other tile elements. In the mounted till with 1,010 loaded products, median click times in jsdom fell from 26.0 to 21.6 ms in English and 26.4 to 22.5 ms in Arabic. React Profiler render times went from 14.2 to 11.0 and 14.7 to 11.2 ms respectively. Compare forced remapping and reuse in ABBA order six times per locale. Click six times per block, discarding the first (60 observations per variant). Browser paint and scanner latency are excluded.
+- [Chromium menu measurements](menu-browser.md) found that on a 960-item Arabic menu, five category crossings took 428 to 252 ms including frame waits. Remaining style and layout costs led to [simpler tile icons](menu-cues.md). Clearing a search back to all 960 products took 590 to 433 ms in a separate paired experiment. These experiments have different baselines. Their percentages cannot be added.
+
+One local Arabic plan reload case hit the 5 s test limit. All 52 setup tests passed unchanged in isolation. Chromium also crashed creating a page before an Arabic scanner test. A two-CPU run of all five startup tests passed with retries disabled.
