@@ -30,4 +30,29 @@ admin link still opens `/admin/login`. A short phone can scroll to it.
 Against `5528202b` using the same local production build, Vite reported
 1.81 → 2.05 kB gzip for the login chunk and 17.49 → 17.71 kB for shared
 CSS. These are individual output sizes. No new fonts, images or packages
-are loaded by the page. No timing improvement is claimed.
+are loaded by the page. This initial comparison measured output size only.
+
+## Cold sign-in follow-up
+
+Loading the small merchant form with the entry module removes a second
+round of script downloads on anonymous visits. Protected pages and
+administrator sign-in remain lazy. The four shared scripts grew by
+about 1.5 kB gzip combined on other cold routes. On sign-in, the total
+script body fell from 241,532 to 239,979 compressed bytes across seven
+requests before and four after.
+
+| Phone locale | Form inserted, median / p95 ms | Fonts ready, median / p95 ms |
+| --- | ---: | ---: |
+| Arabic | 785.5 / 838 → 693.5 / 700 | 1432 / 1485 → 1350.5 / 1355 |
+| English | 771 / 797 → 687 / 717 | 1181.5 / 1209 → 1108 / 1140 |
+
+Compare production remote builds of `da0bd81c` with and without the static
+merchant login import. Serve the built files on loopback with gzip for
+JS, CSS, SVG and HTML, a successful local health response and SPA fallback
+at `/login`. In Chromium use fresh 390×844 contexts with `pos.locale` set,
+80 ms latency, 625,000 B/s down and 125,000 B/s up. Alternate build order
+for one warmup and six measured pairs per language. From navigation start,
+record insertion of `#companyCode` with a MutationObserver, then wait for
+the visible input and document.fonts.ready. Sum encodedBodySize for JS.
+The p95 is the maximum at this sample size. These measurements exclude
+authentication, physical devices and live infrastructure.

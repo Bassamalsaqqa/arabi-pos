@@ -1,3 +1,4 @@
+import LoginPage from "@/features/auth/LoginPage";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -34,7 +35,6 @@ function merchantPage(path: string, load: () => Promise<{ default: React.Compone
   return { Page: lazy(() => initial ?? load()), initial };
 }
 
-const LoginPage = lazy(() => import("@/features/auth/LoginPage"));
 const SelectStorePage = lazy(() => import("@/features/auth/SelectStorePage"));
 const { Page: DashboardPage } = merchantPage("/", () => import("@/features/dashboard/DashboardPage"));
 const { Page: PosPage, initial: initialPos } = merchantPage("/pos", () => import("@/features/pos/PosPage"));
