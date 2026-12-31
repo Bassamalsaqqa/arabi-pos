@@ -1,0 +1,24 @@
+# Responsiveness follow-up
+
+Local candidate based on the [merged Studio audit](https://github.com/Bassamalsaqqa/arabi-pos/commit/512845080d962f8e32849135f7fc3167cedfc986). The practice release and commercial restrictions are unchanged.
+
+| Operation | Before | Candidate | Scope |
+| --- | ---: | ---: | --- |
+| Dashboard alerts, SQL queries | 26 | 2 | Same five alerts |
+| Dashboard alerts, uncompressed response | 3,652 B | 1,230 B | Other dashboard requests unchanged |
+| Stock count, filtering time | 20.13 ms | 1.66 ms | Median for seven edits and ten selections |
+| [Till search](till.md), last digit in either language | 192 | 3 | Index reads |
+| [Stock checks](till.md), two scans on a long ticket | 74,112 | 384 | Line visits |
+| [MySQL catalog](catalog-api.md), one SKU | 24.61 ms | 3.53 ms | Controller median, first run |
+
+These are individual operations. The results do not establish an 80% improvement in startup, checkout or the app overall. Both paired MySQL runs had worse p95 for full catalog reads. Repeat them on a quiet host and track the [earlier five-second search](../STUDIO_SERVER_PROFILE.md) on representative tills. Do not infer a cause from shared-worker stalls.
+
+## Dashboard
+
+The dashboard keeps the daily figures and exception inbox independent so a failed alerts request can be retried while sales remain visible. The new [API](../API_CONTRACT.md) must be available before installing the new dashboard. Full Reports, exports and accounting logic are unchanged.
+
+Reproduce in Laravel on in-memory SQLite using the fixture in ReportApiTest's `test_exception_inbox_is_store_scoped_and_uses_persisted_sources`. After creating the five issues, set the owner token and enable query logging. Alternate the order of two authenticated GETs for the same store day, `reports/range?from=DAY&to=DAY` and `reports/exceptions?date=DAY`. Clear the query log before each GET. Measure elapsed time with hrtime, logged query count and response body length, excluding assertions. Compare the full report’s exceptions with the second response. Discard three warmup pairs. For 21 pairs the median / p95 (ranks 11 and 20) were 13.99 / 21.21 ms and 4.48 / 6.96 ms respectively. This measures an in-process test client with reused authentication. Network and browser work are excluded.
+
+## Cycle count
+
+On Node 24.22.1 use 1,010 rows numbered 0–1009 with names `Black Tea i` and `شَاي أسود i`, SKU `T-i` and barcode 4012000 + i. Exclude multiples of ten from tracking. Enter the seven successive prefixes of `شاي اسود` excluding the trailing-space edit, then toggle ten selections. Compare the old filter per render with building normalized keys once, filtering on text changes and reusing results on toggles. Include initial indexing. Each step matched 909 products. Measure only filtering and normalization with performance.now, alternating order for four warmup and 31 measured pairs. Median / p95 (ranks 16 and 30) were 20.13 / 35.93 ms and 1.66 / 3.15 ms per sequence. This excludes rendering and checkbox lookup. The dialog test covers Arabic, English, numerals, SKU and retained selection.
