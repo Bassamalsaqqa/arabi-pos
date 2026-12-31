@@ -79,10 +79,9 @@ Notes:
   `scroll_5_categories`, `1` in `mode_toggle`) is `Logo` checking `menu.store.logoUrl`
   (`undefined` in this fixture).
 
-## Verification & unverified items
+## Verification
 
 - Verified locally with a single Vitest worker:
   `npx vitest run --maxWorkers=1 src/test/menu-basket.test.ts src/test/menu-request.test.ts src/test/menu-search.test.tsx src/test/menu-settings.test.ts src/test/menu-studio.test.tsx src/test/menu-large-catalog.test.tsx`
 - Verified `npm run typecheck`, `npm run lint`, and `npm run build:menu`.
-- **Not run in this pass**: real Chromium Playwright E2E (`e2e/menu.spec.ts`),
-  physical device touch/scroll timing, and live API/production deployment.
+- The integrated Chromium run passed all cases in `e2e/menu.spec.ts`, including QR simulation, service choices, language changes, the basket limit and stale data. Physical touch and scrolling remain unverified. No deployment was performed.
