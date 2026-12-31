@@ -34,7 +34,7 @@ vi.mock("@/services/api", () => {
     orders: { page: vi.fn(pending) },
     expenses: { pendingCreate: () => null, list: vi.fn(pending), remove: vi.fn(async () => ({ ok: true })) },
     reports: {
-      daily: vi.fn(pending), entries: vi.fn(pending),
+      daily: vi.fn(pending), exceptions: vi.fn(pending), entries: vi.fn(pending),
       range: vi.fn(async () => ({ asOf: instant, summary: { orderCount: 0, refundCount: 0, netSales: 0, cashReceived: 0, refundAmount: 0, grossSales: 0 },
         exceptions: { items: [], counts: { total: 0 } } })),
     },

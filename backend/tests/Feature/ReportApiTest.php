@@ -248,7 +248,7 @@ class ReportApiTest extends TestCase
         $user = User::create(['tenant_id' => $store->tenant_id, 'name' => 'Till', 'username' => 'cash', 'password' => 'password123', 'active' => true]);
         $user->stores()->attach($store->id, ['role' => 'cashier']);
         $token = $this->postJson('/api/v1/auth/login', ['companyCode' => 'reports', 'username' => 'cash', 'password' => 'password123'])->assertOk()->json('data.token');
-        foreach (['daily', 'range', 'daily.csv', 'range.csv', 'accountant.csv', 'entries?type=expense'] as $name) {
+        foreach (['daily', 'exceptions', 'range', 'daily.csv', 'range.csv', 'accountant.csv', 'entries?type=expense'] as $name) {
             $this->withToken($token)->getJson('/api/v1/reports/'.$name)->assertForbidden();
         }
     }
@@ -566,6 +566,11 @@ class ReportApiTest extends TestCase
             ->assertOk()->assertJsonPath('data.exceptions.counts.high', 3)
             ->assertJsonPath('data.exceptions.counts.medium', 2)
             ->json('data.exceptions.items');
+        $this->getJson('/api/v1/reports/exceptions?date='.$date)->assertOk()
+            ->assertJsonPath('data.counts.high', 3)->assertJsonPath('data.counts.medium', 2)
+            ->assertJsonPath('data.items', $items);
+        $this->getJson('/api/v1/reports/exceptions?date=2025-01-01')->assertOk()
+            ->assertJsonPath('data.counts.total', 0);
         $types = collect($items)->pluck('type');
         $this->assertContains('negative_stock', $types);
         $this->assertContains('high_discount', $types);

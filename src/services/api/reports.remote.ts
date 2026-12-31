@@ -13,6 +13,8 @@ export const remoteReportsApi = {
     apiRequest<ShopAnswer>("reports/questions", { auth: "merchant", method: "POST", cache: "no-store", body: { question, locale }, signal }),
   daily: (date?: string) => apiRequest<DailySalesSummary>("reports/daily" + (date ? "?date=" + encodeURIComponent(date) : ""), { auth: "merchant" }),
   csv: (date?: string) => exportCsv("daily", date ? { date } : {}),
+  exceptions: (date: string, signal?: AbortSignal) =>
+    apiRequest<SalesRangeReport["exceptions"]>("reports/exceptions?" + new URLSearchParams({ date }), { auth: "merchant", signal }),
   range: (from: string, to: string, signal?: AbortSignal) =>
     apiRequest<SalesRangeReport>("reports/range?" + new URLSearchParams({ from, to }), { auth: "merchant", signal }),
   entries: (from: string, to: string, type: ReportEntryType, cursor?: string, signal?: AbortSignal) => {

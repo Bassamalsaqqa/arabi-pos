@@ -29,6 +29,7 @@ vi.mock("@/services/api", () => ({
     store: { getCurrentStore: vi.fn() },
     reports: {
       daily: vi.fn(),
+      exceptions: vi.fn(),
       range: vi.fn(),
       entries: vi.fn(),
       rangeCsv: vi.fn(),
@@ -395,10 +396,14 @@ describe("DashboardPage", () => {
   it("renders drawer readiness and real open exceptions before sales summary in Arabic", async () => {
     const report = makeReport();
     vi.mocked(api.reports.daily).mockResolvedValue(makeDaily(report));
-    vi.mocked(api.reports.range).mockResolvedValue(report);
+    vi.mocked(api.reports.exceptions).mockResolvedValue(report.exceptions);
 
+    vi.mocked(api.reports.range).mockClear();
     mount(<DashboardPage />, "/", "ar");
     await waitFor(() => expect(screen.getByText("يحتاج متابعة الآن")).toBeVisible());
+    expect(api.reports.exceptions).toHaveBeenCalledWith(vi.mocked(api.reports.daily).mock.calls.at(-1)?.[0], expect.any(AbortSignal));
+    expect(api.reports.range).not.toHaveBeenCalled();
+
 
     const readiness = screen.getByLabelText("جاهزية الصندوق");
     expect(readiness).toHaveTextContent("الصندوق مفتوح");
@@ -415,7 +420,7 @@ describe("DashboardPage", () => {
   it("shows drawer status unavailable with retry on cash session error instead of fake zero", async () => {
     const report = makeReport({ exceptions: { items: [], counts: { high: 0, medium: 0, total: 0 } } });
     vi.mocked(api.reports.daily).mockResolvedValue(makeDaily(report));
-    vi.mocked(api.reports.range).mockResolvedValue(report);
+    vi.mocked(api.reports.exceptions).mockResolvedValue(report.exceptions);
     vi.mocked(api.cashSessions.current).mockRejectedValue(new Error("offline"));
 
     mount(<DashboardPage />, "/", "en");
@@ -423,10 +428,10 @@ describe("DashboardPage", () => {
     expect(within(screen.getByLabelText("Drawer readiness")).getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
-  it("shows exceptions unavailable with retry when range report fails", async () => {
+  it("shows exceptions unavailable with retry when the alerts request fails", async () => {
     const report = makeReport();
     vi.mocked(api.reports.daily).mockResolvedValue(makeDaily(report));
-    vi.mocked(api.reports.range).mockRejectedValue(new Error("network"));
+    vi.mocked(api.reports.exceptions).mockRejectedValue(new Error("network"));
 
     mount(<DashboardPage />, "/", "en");
     await waitFor(() =>
@@ -437,7 +442,7 @@ describe("DashboardPage", () => {
   it("hides expected cash in blind close mode", async () => {
     const report = makeReport({ exceptions: { items: [], counts: { high: 0, medium: 0, total: 0 } } });
     vi.mocked(api.reports.daily).mockResolvedValue(makeDaily(report));
-    vi.mocked(api.reports.range).mockResolvedValue(report);
+    vi.mocked(api.reports.exceptions).mockResolvedValue(report.exceptions);
     vi.mocked(api.cashSessions.stats).mockResolvedValue({
       blindClose: true,
       expectedCash: null,
