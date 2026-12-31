@@ -216,6 +216,11 @@ test("a changed price, last unit, pause and network failure never send an outdat
   await page.getByRole("button", { name: /Review request/ }).click();
   await expect(dialog).not.toContainText("Table");
   const handoff = dialog.getByRole("button", { name: /WhatsApp/ });
+  await save({ serviceModes: ["delivery"] });
+  await handoff.click();
+  await expect(dialog.getByRole("alert")).toContainText("service changed");
+  await expect(dialog).toContainText("Delivery");
+  expect(urls).toEqual([]);
   const price = await request.patch(base + "/products/" + water.id, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { price: 3.5 } });
   expect(price.ok(), await price.text()).toBeTruthy();
   await handoff.click();
@@ -317,6 +322,12 @@ test("a 31st line is blocked and all 30 long Arabic lines survive reload and cli
   await page.setViewportSize({ width: 360, height: 740 });
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
   await page.goto(address);
+  await page.route("**/public/menu/*/check", async route => {
+    const response = await route.fetch();
+    const { data } = await response.json();
+    data.store.nameAr = "فرع آخر";
+    await route.fulfill({ response, json: { data } });
+  });
   const plate = page.getByRole("button", { name: /وجبة خاصة/ });
   const sheet = page.getByRole("dialog");
   for (let i = 0; i < 30; ++i) {
@@ -327,6 +338,9 @@ test("a 31st line is blocked and all 30 long Arabic lines survive reload and cli
   await plate.click();
   await expect(sheet).toContainText("الحد الأقصى 30");
   await expect(sheet).toContainText("90.00");
+  await sheet.getByRole("button", { name: /واتساب/ }).click();
+  await expect(sheet.getByRole("alert")).toContainText("تغيّرت");
+  await expect(sheet.getByRole("textbox")).toHaveCount(0);
   await sheet.getByRole("button", { name: /واتساب/ }).click();
   await expect(sheet.getByRole("alert")).toContainText("أطول");
   const text = sheet.getByRole("textbox", { name: "نص الطلب" });
@@ -348,7 +362,7 @@ test("a 31st line is blocked and all 30 long Arabic lines survive reload and cli
   await expect(text).toBeFocused();
   await expect(text).toHaveJSProperty("selectionStart", 0);
   await expect(text).toHaveJSProperty("selectionEnd", full.length);
-  expect(publicCalls.filter(call => call.endsWith("/check"))).toHaveLength(2);
+  expect(publicCalls.filter(call => call.endsWith("/check"))).toHaveLength(3);
   await inspect(page, "long-ar");
   expect(urls).toHaveLength(0);
   expect(await ledger()).toEqual(original);
@@ -371,4 +385,93 @@ test("enlarged category navigation keeps the selected middle section current", a
   await expect(links.nth(1)).toHaveAttribute("aria-current", "location");
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(links.first()).toHaveAttribute("aria-current", "location");
+});
+
+test("showcase QR keeps a local preview across languages and reload without a handoff", async ({ page, request }) => {
+  const { address, slug, ledger } = await menuFixture(request);
+  const initial = await ledger();
+  const { urls, publicCalls } = await intercept(page);
+  await page.route("**/public/menu/" + slug, async route => {
+    const response = await route.fetch();
+    const { data } = await response.json();
+    await route.fulfill({ response, json: { data: { ...data, simulation: true, whatsappNumber: null,
+      store: { currency: data.store.currency, theme: data.store.theme, name: "Al-Manara Branch", nameAr: "فرع المنارة" },
+      menuNote: "Practice menu · No request will be sent", menuNoteAr: "قائمة تجريبية · لن يُرسل طلب" } } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(address + "?table=١٢");
+  await expect(page.getByText("قائمة تجريبية · لن يُرسل طلب")).toBeVisible();
+  await inspect(page, "practice-ar");
+  await page.getByRole("button", { name: /قهوة بالهيل/ }).press("Enter");
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toContainText("لن يُرسل طلب");
+  await sheet.getByRole("radio", { name: /شوفان/ }).check();
+  await sheet.getByRole("button", { name: /أضف للطلب/ }).click();
+  await page.getByRole("button", { name: "English" }).click();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Al-Manara Branch" })).toBeVisible();
+  await expect(page.getByText("Open for requests")).toHaveCount(0);
+  await page.getByRole("button", { name: /Review request/ }).click();
+  await expect(sheet).toContainText("Practice menu · No request will be sent");
+  await expect(sheet).toContainText("6.75");
+  await expect(sheet).toContainText("Table 12");
+  await expect(sheet.getByRole("button", { name: /WhatsApp|Copy/ })).toHaveCount(0);
+  await inspect(page, "practice-preview-en");
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  for (const [width, height] of [[320, 568], [568, 320], [600, 360], [640, 360], [768, 1024], [1024, 576], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    const bounds = await sheet.evaluate(dialog => ({
+      overflow: Array.from(dialog.querySelectorAll(".sheet-layout, .sheet-content, footer"))
+        .filter(node => node.scrollWidth > node.clientWidth + 1).map(node => [node.tagName, node.className, node.scrollWidth, node.clientWidth]),
+      targets: Array.from(dialog.querySelectorAll("button")).every(button => button.offsetWidth >= 44 && button.offsetHeight >= 44),
+    }));
+    expect(bounds, String(width)).toEqual({ overflow: [], targets: true });
+  }
+  await sheet.getByRole("button", { name: "Start over" }).press("Enter");
+  await expect(sheet).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Al-Manara Branch" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Review request/ })).toHaveCount(0);
+  expect(publicCalls.every(call => call.startsWith("GET "))).toBe(true);
+  expect(urls).toEqual([]);
+  expect(await ledger()).toEqual(initial);
+});
+
+test("Arabic identity and destination changes stop both handoffs and a stale tab can only preview", async ({ page, request }) => {
+  const { address, slug } = await menuFixture(request);
+  const { urls } = await intercept(page);
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: {
+    writeText: async () => { sessionStorage.setItem("copied", "yes"); },
+  } }));
+  let step = 0;
+  await page.route("**/public/menu/*/check", async route => {
+    const response = await route.fetch();
+    const { data } = await response.json();
+    step++;
+    data.store.nameAr = step === 1 ? "الفرع الجديد" : null;
+    if (step === 3) data.whatsappNumber = "970599123457";
+    if (step === 4) Object.assign(data, { simulation: true, whatsappNumber: null,
+      menuNoteAr: "قائمة تجريبية · لن يُرسل طلب", menuNote: "Practice menu · No request will be sent" });
+    await route.fulfill({ response, json: { data } });
+  });
+  await page.goto(address);
+  await page.getByRole("button", { name: /مياه معدنية/ }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: /أضف للطلب/ }).click();
+  await page.getByRole("button", { name: /مراجعة الطلب/ }).click();
+  for (const action of [/واتساب/, /نسخ/, /واتساب/, /نسخ/]) {
+    const checked = page.waitForResponse(res => res.url().endsWith("/check"));
+    await sheet.getByRole("button", { name: action }).click();
+    await checked;
+    if (step < 4) await expect(sheet.getByRole("alert")).toContainText("تغيّرت");
+    if (step === 1) await expect(sheet).toContainText("الفرع الجديد");
+  }
+  await expect(sheet.getByRole("button", { name: "ابدأ من جديد" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /واتساب|نسخ/ })).toHaveCount(0);
+  await expect(sheet.getByRole("alert")).toContainText("لن يُرسل طلب");
+  expect(await page.evaluate(() => sessionStorage.getItem("copied"))).toBeNull();
+  await sheet.getByRole("button", { name: "ابدأ من جديد" }).click();
+  await expect.poll(() => page.evaluate(key => Object.keys(sessionStorage).filter(k => k.includes(key)), slug)).toEqual([]);
+  expect(urls).toEqual([]);
 });

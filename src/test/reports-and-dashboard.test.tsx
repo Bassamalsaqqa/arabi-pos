@@ -341,6 +341,22 @@ describe("TenderMixCard", () => {
 });
 
 describe("ReportsPage", () => {
+  it.each(["en", "ar"] as const)("explains the exported sale and applied cash in %s", async locale => {
+    const report = makeReport();
+    Object.assign(report.summary, { grossSales: 90, netSales: 90, cashReceived: 90, discountAmount: 10, refundAmount: 0, refundCount: 0 });
+    vi.mocked(api.reports.range).mockResolvedValue(report);
+    mount(<ReportsPage />, `/reports?from=${DAY}&to=${DAY}`, locale);
+    await screen.findAllByText(/90\.00/);
+    expect(screen.queryByText(/grossSales|cashReceived|after discounts|بعد الخصم/)).toBeNull();
+    const trigger = screen.getByRole("button", { name: locale === "en" ? "Export" : "تصدير" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    const summary = await screen.findByRole("menuitem", { name: locale === "en" ? "Sales summary" : "ملخص المبيعات" });
+    expect(summary).toHaveAccessibleDescription(locale === "en"
+      ? /after discounts.*Net sales also deduct returns.*excludes change/ : /بعد الخصم.*المرتجعات.*بعد ردّ الباقي/);
+    expect(screen.getByRole("menu")).not.toHaveTextContent(/grossSales|cashReceived/);
+    expect(screen.getAllByText(/90\.00/).length).toBeGreaterThanOrEqual(2);
+  });
+
   it("falls back to the tender breakdown when hourly series is empty and avoids <details>", async () => {
     const report = makeReport({ hours: [] });
     vi.mocked(api.reports.range).mockResolvedValue(report);

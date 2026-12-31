@@ -14,7 +14,7 @@ const warnings: Record<Problem | CheckFailure, [string, string]> = {
   offline: ["تعذّر تحديث الطلب. تحقّق من الاتصال وأعد المحاولة.", "Check your connection and try again."],
   unavailable: ["القائمة غير متاحة الآن. احتفظنا بطلبك هنا.", "This menu is unavailable right now. Your request is still here."],
   closed: ["المتجر مغلق الآن. أعد المحاولة عند فتحه.", "The store is closed now. Try again when it opens."],
-  changed: ["تغيّرت تفاصيل الطلب. راجع السعر الجديد قبل المتابعة.", "Your request changed. Review the updated price before continuing."],
+  changed: ["تغيّرت تفاصيل الطلب. راجع المتجر والمجموع قبل المتابعة.", "Your request changed. Review the store and total before continuing."],
   items: ["بعض الأصناف أو الكميات غير متاحة. عدّل الطلب وأعد المحاولة.", "Some items or quantities are no longer available. Adjust your request."],
   long: ["الطلب أطول من رابط واتساب. انسخ النص كاملًا وأرسله للمتجر.", "The request is too long for a WhatsApp link. Copy the complete text instead."],
   copy: ["تعذّر النسخ التلقائي. انسخ النص المحدّد والصقه في محادثة المتجر.", "Couldn’t copy automatically. Copy the selected text and paste it into the store’s chat."],
@@ -77,7 +77,7 @@ export function RequestSheet({ menu, mode, table, lines, update, refresh, checkF
   };
 
   async function confirm(action: "check" | "copy" | "whatsapp") {
-    if (!lines.length || working.current) return;
+    if (menu.simulation || !lines.length || working.current) return;
     working.current = true;
     setBusy(true);
     setCopied(false);
@@ -91,11 +91,13 @@ export function RequestSheet({ menu, mode, table, lines, update, refresh, checkF
       const currentMode = fresh.serviceModes.includes(mode) ? mode : fresh.serviceModes[0];
       update(verified);
       refresh(fresh, currentMode);
+      if (fresh.simulation || !fresh.whatsappNumber) return;
       if (!fresh.availability.isOpen) return warn("closed");
       if (currentMode !== mode) return warn("mode");
       if (verified.some(blocksRequest)) return warn("items");
       if (verified.some(line => line.issue) || fresh.store.currency !== menu.store.currency
-        || fresh.whatsappNumber !== menu.whatsappNumber || fresh.store.name !== menu.store.name) return warn("changed");
+        || fresh.whatsappNumber !== menu.whatsappNumber || fresh.store.name !== menu.store.name
+        || localizedName(fresh.store, locale) !== localizedName(menu.store, locale)) return warn("changed");
       const message = compose(verified, fresh, locale, mode, table);
       if (!message) return warn("items");
       const url = cappedWhatsAppUrl(fresh.whatsappNumber, message);
@@ -128,33 +130,41 @@ export function RequestSheet({ menu, mode, table, lines, update, refresh, checkF
 
   const primaryClass = primary === "check" ? "brand-btn primary" : "pay-btn primary";
 
-  return <Sheet ar={ar} close={close} locked={busy} title={ar ? "طلبك" : "Your request"} footer={<>
+  return <Sheet ar={ar} close={close} locked={busy} title={menu.simulation ? ar ? "معاينة الطلب" : "Request preview" : ar ? "طلبك" : "Your request"} footer={<>
     <div className="due-row">
       <span className="due-label">{ar ? "المجموع التقديري" : "Estimated total"}</span>
       <bdi dir="ltr" className="money due-amount">{money(total(lines))}</bdi>
     </div>
-    {!busy && warning && <p role="alert" className={`callout ${warningTone(warning)}`}>
-      <WarningIcon code={warning} />
-      <span>{warnings[warning][ar ? 0 : 1]}</span>
-    </p>}
-    <div className="send">
-      <button type="button" className={primaryClass} disabled={busy}
-        onClick={() => primary === "select" ? selectText() : void confirm(primary)}>
-        {primary === "check" && <><RefreshCw aria-hidden /><span>{ar ? "تحقّق من التوفر مجددًا" : "Check availability again"}</span></>}
-        {primary === "select" && <><TextSelect aria-hidden /><span>{ar ? "تحديد النص كاملًا" : "Select all text"}</span></>}
-        {primary === "copy" && <><Copy aria-hidden /><span>{ar ? "نسخ الطلب" : "Copy request"}</span></>}
-        {primary === "whatsapp" && <><MessageCircle aria-hidden /><span>{ar ? "متابعة عبر واتساب" : "Continue on WhatsApp"}</span></>}
+    {menu.simulation ? <>
+      <p role="alert" className="callout info">{ar ? menu.menuNoteAr : menu.menuNote}</p>
+      <button type="button" className="brand-btn primary" onClick={() => { update([]); close(); }}>
+        {ar ? "ابدأ من جديد" : "Start over"}
       </button>
-      {(primary === "whatsapp" || primary === "select") &&
-        <button type="button" className="soft-btn copy" disabled={busy} onClick={() => void confirm("copy")}>
-          <Copy aria-hidden /><span>{primary === "select" ? ar ? "إعادة النسخ" : "Retry copy" : ar ? "نسخ" : "Copy"}</span>
-        </button>}
-    </div>
-    <p role="status" className={copied ? "footer-status ok" : "footer-status"}>
-      {busy ? ar ? "نتحقق من الأسعار والتوفر…" : "Checking prices and availability…"
-        : copied ? ar ? "نُسخ الطلب كاملًا. الصقه في محادثة المتجر." : "Complete request copied. Paste it into the store’s chat." : disclaimer(locale)}
-    </p>
+    </> : <>
+      {!busy && warning && <p role="alert" className={`callout ${warningTone(warning)}`}>
+        <WarningIcon code={warning} />
+        <span>{warnings[warning][ar ? 0 : 1]}</span>
+      </p>}
+      <div className="send">
+        <button type="button" className={primaryClass} disabled={busy}
+          onClick={() => primary === "select" ? selectText() : void confirm(primary)}>
+          {primary === "check" && <><RefreshCw aria-hidden /><span>{ar ? "تحقّق من التوفر مجددًا" : "Check availability again"}</span></>}
+          {primary === "select" && <><TextSelect aria-hidden /><span>{ar ? "تحديد النص كاملًا" : "Select all text"}</span></>}
+          {primary === "copy" && <><Copy aria-hidden /><span>{ar ? "نسخ الطلب" : "Copy request"}</span></>}
+          {primary === "whatsapp" && <><MessageCircle aria-hidden /><span>{ar ? "متابعة عبر واتساب" : "Continue on WhatsApp"}</span></>}
+        </button>
+        {(primary === "whatsapp" || primary === "select") &&
+          <button type="button" className="soft-btn copy" disabled={busy} onClick={() => void confirm("copy")}>
+            <Copy aria-hidden /><span>{primary === "select" ? ar ? "إعادة النسخ" : "Retry copy" : ar ? "نسخ" : "Copy"}</span>
+          </button>}
+      </div>
+      <p role="status" className={copied ? "footer-status ok" : "footer-status"}>
+        {busy ? ar ? "نتحقق من الأسعار والتوفر…" : "Checking prices and availability…"
+          : copied ? ar ? "نُسخ الطلب كاملًا. الصقه في محادثة المتجر." : "Complete request copied. Paste it into the store’s chat." : disclaimer(locale)}
+      </p>
+    </>}
   </>}>
+    <p dir="auto">{localizedName(menu.store, locale)}</p>
     <div className="sheet-meta">
       <span className="status-chip info mode-chip">
         <ServiceIcon mode={mode} />
@@ -162,7 +172,7 @@ export function RequestSheet({ menu, mode, table, lines, update, refresh, checkF
       </span>
       {lines.length >= lineLimit && <span className="status-chip warn">{ar ? "الحد الأقصى 30 صنفًا في الطلب." : "A request can contain up to 30 lines."}</span>}
     </div>
-    {!busy && manual && <label className="manual">
+    {!menu.simulation && !busy && manual && <label className="manual">
       <span className="manual-label">
         <span>{ar ? "نص الطلب لواتساب" : "WhatsApp request text"}</span>
         <bdi dir="ltr" className="num">+{menu.whatsappNumber}</bdi>

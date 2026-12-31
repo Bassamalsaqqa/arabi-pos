@@ -16,7 +16,9 @@ export function productionHealthConfig(env = process.env) {
     throw new Error("MENU_SMOKE_SLUG must be a URL-safe published menu slug.");
   }
 
-  return { posBaseUrl, menuBaseUrl, menuSlug };
+  const menuMode = env.MENU_SMOKE_MODE || "merchant";
+  assert(["showcase", "merchant", "legacy"].includes(menuMode), "Invalid expected menu mode.");
+  return { posBaseUrl, menuBaseUrl, menuSlug, menuMode };
 }
 
 function assert(condition, message) {
@@ -128,7 +130,16 @@ export function productionChecks(config) {
         assert(hasText(data.store.theme?.primary), "Menu theme is missing.");
         assert(Array.isArray(data.serviceModes) && data.serviceModes.length > 0
           && data.serviceModes.every(hasText), "Menu service modes are missing or invalid.");
-        assert(hasText(data.whatsappNumber), "Menu WhatsApp number is missing.");
+        const simulation = config.menuMode === "showcase";
+        assert(data.simulation === (config.menuMode === "legacy" ? undefined : simulation), "Unexpected menu simulation mode.");
+        if (simulation) {
+          assert(data.whatsappNumber === null && !data.store.phone && !data.store.address && !data.store.logoUrl
+            && !data.orderingNote && !data.orderingNoteAr, "Practice menu exposes a contact.");
+          assert(data.menuNote === "Practice menu · No request will be sent"
+            && data.menuNoteAr === "قائمة تجريبية · لن يُرسل طلب", "Practice warning missing.");
+        } else {
+          assert(hasText(data.whatsappNumber), "Menu WhatsApp number is missing.");
+        }
         assert(typeof data.availability?.isOpen === "boolean", "Menu availability is invalid.");
         assert(data.categories.every((category) => Array.isArray(category?.products)), "Menu products array is missing.");
         assert(data.categories.some(category => category.products.some(item => hasText(item?.key) && Number.isFinite(item.price))),

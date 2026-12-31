@@ -64,7 +64,7 @@ class ReportController extends Controller
         $csv->row();
         $csv->rows(['reasonCode', 'count', 'amount'], $daily['discountBreakdown']);
 
-        return $csv->response('daily-report-'.$date->toDateString().'.csv');
+        return $csv->reportResponse($store, 'daily-report-'.$date->toDateString().'.csv');
     }
 
     public function rangeCsv(Request $request, Store $store): Response
@@ -92,7 +92,7 @@ class ReportController extends Controller
             $csv->rows($columns, $section === 'exceptions' ? $report['exceptions']['items'] : $report[$section]);
         }
 
-        return $csv->response('sales-report-'.$from->toDateString().'-'.$to->toDateString().'.csv');
+        return $csv->reportResponse($store, 'sales-report-'.$from->toDateString().'-'.$to->toDateString().'.csv');
     }
 
     public function accountantCsv(Request $request, Store $store): Response

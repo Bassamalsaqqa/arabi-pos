@@ -24,7 +24,7 @@ async function startTill(page: Page, request: APIRequestContext, locale: "en" | 
   let drawerId: string;
   for (const [url, data] of [
     ["/cash-sessions", { openingFloat: 0 }],
-    ["/products", { name: "Wholesale lot", nameAr: "دفعة جملة", unit: "piece", active: true, price }],
+    ["/products", { name: "Wholesale lot of fresh whole milk in large family packs", nameAr: "دفعة جملة من الحليب الطازج كامل الدسم بعبوات عائلية كبيرة", unit: "piece", active: true, price }],
   ] as const) {
     const response = await request.post(base + url, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
     expect(response.ok(), await response.text()).toBeTruthy();
@@ -58,7 +58,7 @@ for (const locale of ["ar", "en"] as const) {
   test(`large till totals, discounts and change stay intact at enlarged text · ${locale}`, async ({ page, request, browserName }) => {
     test.setTimeout(60000);
     await startTill(page, request, locale, 5678901234.25);
-    await page.locator(".till-grid button").first().click();
+    await page.locator(".till-grid button").first().press("Enter");
     await page.locator(".till-line").getByRole("button", { name: /^(خصم|Discount)/ }).click();
     await page.locator("#controlled-discount-value").fill("123456789.89");
     await page.getByRole("button", { name: /تطبيق الخصم|Apply discount/ }).click();
@@ -67,9 +67,9 @@ for (const locale of ["ar", "en"] as const) {
     await expect(page.getByTestId("change-due")).toContainText("3,444,555,555.64");
     await expect(page.locator(".till-amounts")).toContainText("5,555,444,444.36");
     await expect(page.locator(".till-amounts small")).toContainText("123,456,789.89");
-    for (const [width, height] of [[1366, 768], [768, 1024], [640, 360], [390, 844], [320, 568]]) {
+    for (const [width, height] of [[1366, 768], [1024, 576], [768, 1024], [640, 360], [600, 360], [568, 320], [390, 844], [320, 568]]) {
       await page.setViewportSize({ width, height });
-      for (const scale of [125, 150, 200]) {
+      for (const scale of [100, 125, 150, 200]) {
         await setScale(page, scale);
         const key = `${locale}-${width}-${scale}`;
         const ticket = page.getByTestId("show-ticket");
@@ -96,18 +96,12 @@ for (const locale of ["ar", "en"] as const) {
         const issues = await readableAmounts(page, money);
         const overflow = await cash.evaluate(input => input.scrollWidth - input.clientWidth);
         const amounts = page.locator(".till-amounts");
-        await amounts.evaluate(el => {
-          const panel = el.closest(".till-ticket")!;
-          panel.scrollTop += el.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-        });
+        await amounts.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
         await expect(amounts).toBeInViewport({ ratio: 1 });
         if (process.env.POS_EVIDENCE_DIR && browserName === "chromium") {
           await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/money-" + key + ".png", animations: "disabled" });
         }
-        await cash.evaluate(el => {
-          const panel = el.closest(".till-ticket")!;
-          panel.scrollTop += el.getBoundingClientRect().top - panel.getBoundingClientRect().top - 10;
-        });
+        await cash.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
         await expect(cash).toBeInViewport({ ratio: 1 });
         if (process.env.POS_EVIDENCE_DIR && browserName === "chromium" && width === 640) {
           await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/entry-" + key + ".png", animations: "disabled" });

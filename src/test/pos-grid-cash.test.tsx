@@ -1992,6 +1992,8 @@ it("renders only new or changed Arabic tiles and keeps all 192 idle during cash 
   const more = screen.getByText("عرض المزيد", { selector: "button" });
   fireEvent.click(more);
   fireEvent.click(more);
+  expect(grid.childElementCount).toBe(96);
+  fireEvent.click(more);
   expect(grid.childElementCount).toBe(144);
   resetWork();
   fireEvent.click(more);
@@ -2356,7 +2358,7 @@ it.each(["search", "category"])("ignores a queued pagination callback after swit
   const { container } = openTill("en");
   const category = (await screen.findByText("Drinks")).closest("button")!;
   const grid = container.querySelector<HTMLElement>(".till-grid")!;
-  expect(grid.childElementCount).toBe(48);
+  expect(grid.childElementCount).toBe(24);
   const stale = intersect;
   if (change === "search") {
     fireEvent.change(screen.getByLabelText(dictionaries.en["pos.searchPlaceholder"]), { target: { value: "Item 1" } });
@@ -2366,9 +2368,9 @@ it.each(["search", "category"])("ignores a queued pagination callback after swit
   }
   expect(grid.firstElementChild).toHaveTextContent(change === "search" ? "Item 1" : "Item 96");
   act(stale);
-  expect(grid.childElementCount).toBe(48);
+  expect(grid.childElementCount).toBe(24);
   act(intersect);
-  expect(grid.childElementCount).toBe(96);
+  expect(grid.childElementCount).toBe(48);
 });
 
 it("checks only one page plus the next match during broad searches and keeps all results reachable", async () => {
@@ -2384,11 +2386,12 @@ it("checks only one page plus the next match during broad searches and keeps all
   queries.mockRestore();
 
   fireEvent.change(search, { target: { value: "صنف" } });
-  expect(grid.childElementCount).toBe(48);
-  expect.soft(reads).toHaveBeenCalledTimes(49);
+  expect(grid.childElementCount).toBe(24);
+  expect.soft(reads).toHaveBeenCalledTimes(25);
   const more = screen.getByText("عرض المزيد", { selector: "button" });
   fireEvent.click(more);
-  expect(grid.childElementCount).toBe(96);
+  expect(grid.childElementCount).toBe(48);
+  fireEvent.click(more);
   fireEvent.click(more);
   fireEvent.click(more);
   expect(grid.childElementCount).toBe(products.length);
@@ -2399,7 +2402,7 @@ it("checks only one page plus the next match during broad searches and keeps all
   grid.parentElement!.scrollTop = 250;
   fireEvent.change(search, { target: { value: "صنف ١" } });
   expect(grid.parentElement!.scrollTop).toBe(0);
-  expect(grid.childElementCount).toBe(48);
+  expect(grid.childElementCount).toBe(24);
   expect.soft(reads.mock.calls.length).toBeLessThan(products.length);
   fireEvent.change(search, { target: { value: "صنف ١٩١" } });
   expect(grid.childElementCount).toBe(1);

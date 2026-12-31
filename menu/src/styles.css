@@ -1062,6 +1062,7 @@ fieldset { min-width: 0; border: 0; }
 
 .due-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 0.5rem;
@@ -1115,12 +1116,13 @@ fieldset { min-width: 0; border: 0; }
 
 .price-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
 }
 
-.line-name { font-size: 1rem; line-height: 1.35; min-width: 0; }
+.line-name { flex: 1 1 6rem; font-size: 1rem; line-height: 1.35; min-width: 0; }
 .unit-tag { font-size: 0.85rem; font-weight: 500; color: hsl(var(--arabi-muted)); }
 .line-amount { font-size: 1rem; font-weight: 700; flex: none; }
 .line-amount del {
@@ -1148,6 +1150,7 @@ fieldset { min-width: 0; border: 0; }
 
 .edit-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;

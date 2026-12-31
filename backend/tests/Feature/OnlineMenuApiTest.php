@@ -49,6 +49,28 @@ class OnlineMenuApiTest extends TestCase
         $this->postJson('/api/v1/public/menu/demo/check', [])->assertNotFound();
     }
 
+    public function test_showcase_is_selected_by_store_id_without_changing_merchant_data(): void
+    {
+        [$store, $token] = $this->merchant();
+        $this->withToken($token)->patchJson('/api/v1/store/online-menu', $this->menuPayload())->assertOk();
+        $path = '/api/v1/public/menu/test-store';
+        $normal = $this->getJson($path)->assertOk()->assertJsonPath('data.simulation', false)
+            ->assertJsonPath('data.whatsappNumber', '970599123456');
+        config(['app.menu_showcase_store_id' => $store->id]);
+        $preview = $this->getJson($path, ['If-None-Match' => $normal->headers->get('ETag')]);
+        $check = $this->postJson($path.'/check', ['lines' => [['key' => $store->id, 'quantity' => 1]]]);
+        foreach ([$preview, $check] as $response) {
+            $response->assertOk()->assertJsonPath('data.simulation', true)
+                ->assertJsonPath('data.store.name', 'Al-Manara Branch')->assertJsonPath('data.store.nameAr', 'فرع المنارة')
+                ->assertJsonPath('data.whatsappNumber', null)->assertJsonMissingPath('data.store.phone')
+                ->assertJsonPath('data.menuNote', 'Practice menu · No request will be sent')
+                ->assertJsonPath('data.menuNoteAr', 'قائمة تجريبية · لن يُرسل طلب');
+            $this->assertStringNotContainsString('970599123456', $response->getContent());
+        }
+        config(['app.menu_showcase_store_id' => 'another-store']);
+        $this->assertSame($normal->getContent(), $this->getJson($path)->getContent());
+    }
+
     public function test_public_menu_is_allow_listed_and_hides_unavailable_catalog(): void
     {
         [$store, $token] = $this->merchant();

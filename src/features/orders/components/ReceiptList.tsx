@@ -11,7 +11,7 @@ const tones: Record<OrderStatus, StatusPillTone> = {
   completed: "success", refunded: "neutral", partially_refunded: "warning", held: "neutral", voided: "danger",
 };
 
-export type ReceiptAction = { id: string; kind: "copy" | "refund" | "void" };
+export type ReceiptAction = { id: string; kind: "copy" | "refund" | "void"; receiptId?: string };
 
 export function ReceiptList({ rows, sessionId, choose, zone, showMatch }: {
   rows: ReceiptRow[];
@@ -63,7 +63,7 @@ export function ReceiptList({ rows, sessionId, choose, zone, showMatch }: {
             <Printer className="hidden sm:block" />{t("history.reprint")}
           </Button>
           {canReturn && <Button aria-describedby={receiptId} variant="ghost" className="min-h-12 bg-primary-soft px-3 text-primary max-sm:grow" disabled={!sessionId}
-            onClick={() => choose({ id: row.id, kind: "refund" })}><RotateCcw className="hidden sm:block" />{t("history.return")}</Button>}
+            id={receiptId + "-return"} onClick={() => choose({ id: row.id, kind: "refund", receiptId })}><RotateCcw className="hidden sm:block" />{t("history.return")}</Button>}
           {canVoid && <Button aria-describedby={receiptId} variant="ghost" aria-label={t("orders.void")} className="ms-auto min-h-12 min-w-12 px-2 text-[hsl(var(--arabi-red))] hover:bg-[hsl(var(--arabi-rose))] hover:text-[hsl(var(--arabi-red))] [@container(min-width:51rem)]:ms-0"
             onClick={() => choose({ id: row.id, kind: "void" })}><Ban className="hidden sm:block" />{t("orders.voidShort")}</Button>}
         </div>

@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Store;
 use Symfony\Component\HttpFoundation\Response;
 
 final class CsvDocument
@@ -38,6 +39,11 @@ final class CsvDocument
             $quantity = ($record['type'] ?? '') === 'negative_stock' ? 'value' : 'quantity';
             $this->row(array_map(fn (string $key) => $record[$key] ?? null, $columns), array_keys($columns, $quantity, true));
         }
+    }
+
+    public function reportResponse(Store $store, string $filename, array $additional = []): Response
+    {
+        return $this->response(($store->tenant->is_practice ? 'practice-only-' : '').$filename, $additional);
     }
 
     public function response(string $filename, array $additional = []): Response

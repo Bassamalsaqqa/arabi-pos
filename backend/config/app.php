@@ -56,6 +56,7 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    'menu_showcase_store_id' => env('MENU_SHOWCASE_STORE_ID'),
     'menu_url' => env('MENU_URL', 'https://menu.palsync.net'),
 
     /*

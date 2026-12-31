@@ -14,7 +14,7 @@ response must match its status, content type, CSP, HSTS and `nosniff` checks.
    store name and a nonempty categories array.
 7. **Browser menu API contract** checks `/api/v1/public/menu/{slug}` without
    a query. It also requires currency, a primary theme color, a nonempty
-   service mode list, a WhatsApp number, boolean `availability.isOpen`
+   service mode list, the expected simulation flag, boolean `availability.isOpen`
    and a products array per category with at least one visible priced item overall.
 
 Both menu APIs must return JSON 200 independently. Closed hours are valid. Use a populated smoke fixture even though
@@ -40,3 +40,13 @@ reopening, rerun checks and verify an acceptance transaction.
 
 Anonymous probes cannot verify browser rendering, checkout, hardware,
 backup recovery or reconciliation.
+
+For the [designated showcase](ONLINE_MENU_SPEC.md#public-training-display) also
+set `MENU_SMOKE_MODE=showcase` as in the manual workflow. Before activation only,
+select `legacy` for the previous release which lacks the flag and requires a number.
+The monitor remains GET-only. Test POST revalidation separately on disposable
+fixtures at cutover. Require both warnings,
+a null destination and no phone. All other targets default to merchant mode and
+require a WhatsApp number. A mismatch fails the check. Activate only with the
+coordinated API and menu update. Keep the independent schedule, delivery tests
+and escalation record in the [release gates](PRODUCTION_CHECKLIST.md#evidence-still-required-before-a-pilot).

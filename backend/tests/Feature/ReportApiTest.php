@@ -84,8 +84,66 @@ class ReportApiTest extends TestCase
         $this->assertStringStartsWith("\xEF\xBB\xBF", $csv['content']);
         $this->assertStringContainsString("'=SUM(1,1)", $csv['content']);
         $rangeCsv = $this->withToken($token)->getJson('/api/v1/reports/range.csv?from='.$date.'&to='.$date)->assertOk()->json('data');
+        foreach ([$csv, $rangeCsv] as $export) {
+            foreach (['grossSales,18.00', 'discountAmount,2.00', 'refundAmount,9.00', 'netSales,9.00'] as $metric) {
+                $this->assertStringContainsString("\r\n".$metric, $export['content']);
+            }
+        }
         $this->assertStringContainsString('categories', $rangeCsv['content']);
         $this->assertStringContainsString('exceptions', $rangeCsv['content']);
+    }
+
+    public function test_product_names_come_from_one_receipt_line_after_a_rename(): void
+    {
+        [$token, $product] = $this->fixture();
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'open')
+            ->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data');
+        $this->freezeTime();
+        foreach ([['Zest', 'أول'], ['Apple', 'تفاح']] as [$name, $arabic]) {
+            $product->category->update(['name' => $name, 'name_ar' => $arabic]);
+            User::where('tenant_id', $product->store->tenant_id)->update(['name' => $name]);
+            auth()->forgetGuards();
+            $product->update(['name' => $name, 'name_ar' => $arabic]);
+            $this->withHeader('Idempotency-Key', 'sale-'.$name)->postJson('/api/v1/orders', [
+                'cashSessionId' => $session['id'],
+                'items' => [['productId' => $product->id, 'quantity' => 1]],
+                'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10, 'changeAmount' => 0]],
+            ])->assertCreated();
+        }
+        $product->update(['name' => 'Current', 'name_ar' => 'حالي']);
+        $this->getJson('/api/v1/reports/range')->assertOk()->assertJsonCount(1, 'data.products')
+            ->assertJsonPath('data.products.0.name', 'Apple')->assertJsonPath('data.products.0.nameAr', 'تفاح')
+            ->assertJsonPath('data.categories.0.name', 'Apple')->assertJsonPath('data.categories.0.nameAr', null)
+            ->assertJsonPath('data.cashiers.0.name', 'Apple')
+            ->assertJsonPath('data.products.0.sales', 20);
+        $this->getJson('/api/v1/reports/daily')->assertOk()
+            ->assertJsonPath('data.topProducts.0.name', 'Apple')->assertJsonPath('data.topProducts.0.nameAr', 'تفاح');
+        $this->assertStringContainsString(',Apple,2,20.00,12.00,تفاح,piece', $this->getJson('/api/v1/reports/range.csv')->assertOk()->json('data.content'));
+        $product->store->orders()->orderByDesc('id')->firstOrFail()->items()->update(['name_ar' => null]);
+        $this->getJson('/api/v1/reports/range')->assertOk()
+            ->assertJsonPath('data.products.0.name', 'Apple')->assertJsonPath('data.products.0.nameAr', null);
+    }
+
+    public function test_discount_is_applied_once_and_cash_excludes_change(): void
+    {
+        [$token, $product] = $this->fixture();
+        $product->update(['price' => 100]);
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'open')
+            ->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data');
+        $this->withHeader('Idempotency-Key', 'discount-sale')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session['id'],
+            'items' => [['productId' => $product->id, 'quantity' => 1]],
+            'orderDiscount' => ['type' => 'fixed', 'value' => 10, 'reasonCode' => 'promotion'],
+            'payments' => [['method' => 'cash', 'amount' => 90, 'tenderedAmount' => 100, 'changeAmount' => 10]],
+        ])->assertCreated();
+        $summary = $this->getJson('/api/v1/reports/range')->assertOk()->json('data.summary');
+        foreach (['daily', 'range'] as $type) {
+            $csv = $this->getJson("/api/v1/reports/$type.csv")->assertOk()->json('data.content');
+            foreach (['grossSales' => 90, 'discountAmount' => 10, 'cashReceived' => 90, 'netSales' => 90] as $key => $amount) {
+                $this->assertSame($amount, $summary[$key]);
+                $this->assertStringContainsString("\r\n$key,$amount.00", $csv);
+            }
+        }
     }
 
     public function test_empty_period_exports_keep_average_order_value_in_money_format(): void
@@ -401,6 +459,19 @@ class ReportApiTest extends TestCase
             $content = $this->withToken($token)->getJson('/api/v1/'.$path)->assertOk()->json('data.content');
             $download = $this->get('/api/v1/'.$path.'?download=1')->assertOk()->assertDownload();
             $this->assertSame($content, $download->streamedContent());
+        }
+    }
+
+    public function test_practice_reports_mark_json_and_streamed_filenames_without_changing_rows(): void
+    {
+        [$token, $product] = $this->fixture();
+        $product->store->tenant->forceFill(['is_practice' => true])->save();
+        foreach (['daily.csv?', 'range.csv?', 'accountant.csv?', 'accountant.csv?controls=1&'] as $path) {
+            $url = '/api/v1/reports/'.$path;
+            $file = $this->withToken($token)->getJson($url)->assertOk()->json('data');
+            $this->assertStringStartsWith('practice-only-', $file['filename']);
+            $stream = $this->get($url.'download=1')->assertOk()->assertDownload($file['filename']);
+            $this->assertSame($file['content'], $stream->streamedContent());
         }
     }
 

@@ -172,14 +172,16 @@ it("marks the shift report inside the thermal print area", async () => {
   expect((await screen.findByText("تجربة فقط")).closest("[data-receipt]")).toBeInTheDocument();
 });
 
-it.each([true, false])("keeps CSV data intact and marks the filename only for practice=%s", async practice => {
+it.each([
+  [true, "sales.csv"], [true, "practice-only-sales.csv"], [false, "sales.csv"],
+] as const)("keeps CSV data intact and marks the filename once for practice=%s and %s", async (practice, filename) => {
   vi.useFakeTimers();
   tenant.isPractice = practice;
   const content = new Blob(["total\n8.00"]);
   const createObjectURL = vi.fn<(data: Blob | MediaSource) => string>(() => "blob:fixture");
   vi.stubGlobal("URL", class extends URL { static createObjectURL = createObjectURL; static revokeObjectURL = vi.fn(); });
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-  mount(<CsvExport choices={[{ label: "Summary", download: async () => ({ filename: "sales.csv", content }) }]} />);
+  mount(<CsvExport choices={[{ label: "Summary", download: async () => ({ filename, content }) }]} />);
   await act(async () => { fireEvent.click(screen.getByRole("button")); });
   expect(click).toHaveBeenCalledOnce();
   expect(click.mock.contexts[0]).toHaveProperty("download", practice ? "practice-only-sales.csv" : "sales.csv");

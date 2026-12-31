@@ -85,6 +85,17 @@ for (const locale of ["ar", "en"] as const) {
     await page.unroute("**/reports/range?*");
     await main.getByRole("button", { name: ar ? "حاول مرة أخرى" : "Try again", exact: true }).click();
     await expect(net).toContainText("10.00");
+    await expect(main).not.toContainText(/grossSales|cashReceived|after discounts|بعد الخصم/);
+    await expect(net.locator("bdi").first()).toBeInViewport({ ratio: 1 });
+    await fit(page, "report-summary-" + locale);
+    const exportButton = main.getByRole("button", { name: ar ? "تصدير" : "Export", exact: true });
+    await exportButton.press("Enter");
+    const summary = page.getByRole("menuitem", { name: ar ? "ملخص المبيعات" : "Sales summary" });
+    await expect(summary).toHaveAccessibleDescription(ar ? /بعد الخصم.*ردّ الباقي/ : /after discounts.*excludes change/);
+    await expect(page.getByRole("menu")).not.toContainText(/grossSales|cashReceived/);
+    await fit(page, "report-export-" + locale);
+    await page.keyboard.press("Escape");
+    await expect(exportButton).toBeFocused();
     await main.getByRole("button", { name: ar ? "تحديد فترة" : "Custom", exact: true }).click();
     const from = main.getByLabel(ar ? "من" : "From", { exact: true });
     await from.fill("2024-01-10");

@@ -38,6 +38,8 @@ type LayoutMode = "grid" | "list";
 const FAV_KEY = "pos.favorites.v1";
 const RECENT_KEY = "pos.recent-products.v1";
 const LAYOUT_KEY = "pos.layout.v1";
+// Keep startup and new searches small. Fill the first batch before adding more on wide screens.
+const INITIAL_TILES = 24;
 const PAGE_SIZE = 48;
 
 function loadFavorites(): Set<string> {
@@ -151,11 +153,11 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
 export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products: catalog, categories, onCategory, categoryId, searchIndex, clearSearchRef, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   // Only scans and shortcuts need to replace the query from outside the grid.
-  const [{ search, limit }, setPage] = useState({ search: "", limit: PAGE_SIZE });
+  const [{ search, limit }, setPage] = useState({ search: "", limit: INITIAL_TILES });
   const revision = useRef(0);
   const setSearch = useCallback((value: string) => {
     revision.current++;
-    setPage(page => page.search === value ? page : { search: value, limit: PAGE_SIZE });
+    setPage(page => page.search === value ? page : { search: value, limit: INITIAL_TILES });
   }, []);
   useImperativeHandle(clearSearchRef, () => () => {
     setSearch("");
@@ -165,7 +167,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
     };
   }, [setSearch]);
   const term = searchKey(search);
-  const firstPage = !!term && limit === PAGE_SIZE;
+  const firstPage = !!term && limit === INITIAL_TILES;
   const products = useMemo(() => {
     if (!term) return categoryId ? catalog.filter(p => p.categoryId === categoryId) : catalog;
     // One extra match is enough to show More. Once paging, reuse the full result as the list grows.
@@ -173,7 +175,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
     for (const product of catalog) {
       if (!searchIndex.get(product.id)?.includes(term)) continue;
       matches.push(product);
-      if (firstPage && matches.length > PAGE_SIZE) break;
+      if (firstPage && matches.length > INITIAL_TILES) break;
     }
     return matches;
   }, [catalog, searchIndex, categoryId, term, firstPage]);
@@ -221,7 +223,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
   const pane = useRef<HTMLDivElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    setPage(page => page.limit === PAGE_SIZE ? page : { ...page, limit: PAGE_SIZE });
+    setPage(page => page.limit === INITIAL_TILES ? page : { ...page, limit: INITIAL_TILES });
   }, [view, categoryId, layout]);
   useEffect(() => {
     if (pane.current) pane.current.scrollTop = 0;
@@ -229,7 +231,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
   }, [view, search, categoryId, layout]);
   const hasMore = limit < orderedProducts.length;
   const showMore = useCallback(() => {
-    setPage(page => page.limit === limit ? { ...page, limit: limit + PAGE_SIZE } : page);
+    setPage(page => page.limit === limit ? { ...page, limit: limit === INITIAL_TILES ? PAGE_SIZE : limit + PAGE_SIZE } : page);
   }, [limit]);
   useEffect(() => {
     if (!next.current || !hasMore || !window.IntersectionObserver) return;

@@ -82,6 +82,19 @@ class PublicMenuController extends Controller
                     'products' => $byCategory[$category->id]->map(fn ($product) => $this->product($product))->values(),
                 ])->values(),
         ];
+        // A public training display is separate from private practice tenants, which cannot publish.
+        $payload['simulation'] = $store->id === config('app.menu_showcase_store_id');
+        if ($payload['simulation']) {
+            $payload['store'] = [
+                'name' => 'Al-Manara Branch', 'nameAr' => 'فرع المنارة',
+                'currency' => $store->currency, 'theme' => $payload['store']['theme'],
+            ];
+            $payload['whatsappNumber'] = null;
+            $payload['menuNote'] = 'Practice menu · No request will be sent';
+            $payload['menuNoteAr'] = 'قائمة تجريبية · لن يُرسل طلب';
+            $payload['orderingNote'] = $payload['orderingNoteAr'] = null;
+        }
+
         if ($quantities) {
             $available = $products->filter(fn ($product) => isset($quantities[$product->id])
                 && (! $product->track_stock || $product->stock_qty >= $quantities[$product->id]))->modelKeys();

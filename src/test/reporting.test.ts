@@ -47,6 +47,14 @@ it("uses the Hebron day and signed snapshot amounts for both reports and history
     const last = await ordersApi.page(filter, first.nextCursor!);
     expect(last.rows[0].id).not.toBe(first.rows[0].id);
     expect(last.nextCursor).toBeNull();
+    for (const file of [await reportsApi.csv(date), await reportsApi.rangeCsv(date, date)]) {
+      expect(file.content).toContain('"grossSales","18.00"');
+      expect(file.content).toContain('"discountAmount","2.00"');
+      expect(file.content).toContain('"refundAmount","9.00"');
+      expect(file.content).toContain('"netSales","9.00"');
+    }
+    returned.items[0] = { ...returned.items[0], id: "Z1", name: "Apple", nameAr: undefined };
+    expect((await reportsApi.range(date, date)).products[0]).toMatchObject({ name: "Apple", nameAr: undefined, sales: 9 });
     sale.items[0].unitCostSnapshot = null;
     expect((await reportsApi.daily(date)).estimatedProfit).toBeNull();
   } finally {

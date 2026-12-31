@@ -21,3 +21,35 @@ Owners use `GET` and `PATCH /api/v1/store/online-menu` with `StoreOnlineMenu`. S
 ## Release checks
 
 `npm run build:hostinger-shared` packages the separate [menu app](../menu/src/menuApi.ts) in `menu_public_html/` with shared icons, same-origin Laravel `/api` and [escaped crawler previews](../deploy/hostinger-shared/menu-social.php). One HTTPS host serves all slugs. Check `OnlineMenuApiTest`, [editor](../e2e/menu-editor.spec.ts) and [customer](../e2e/menu.spec.ts) flows, then verify general and table QR handoff on actual Android and iOS phones.
+
+## Public training display
+
+An approved, published sample branch may be designated by the server's
+`MENU_SHOWCASE_STORE_ID`. An empty setting designates none. Never infer this
+from a URL, plan, display name or tenant status. The normal entitlement, suspension
+and publication checks run first. Private practice companies still cannot publish.
+
+GET and POST /check both include boolean `data.simulation`. For true, the server
+projects the sample identity and bilingual warning, preserves the palette and
+currency, removes store contact and instructions, and returns a null WhatsApp
+destination. A preview can be explored outside business hours using the visible catalog. The menu previews
+locally with a separate session basket per table. Restart clears that preview.
+There is no send, copy, reservation, POS posting or stock change. The new payload
+changes the ETag. A pre-upgrade client rejects the missing number on recheck.
+Already copied messages and already opened external apps cannot be recalled.
+
+False requires a merchant destination. Every handoff rechecks current details,
+including the displayed localized name and fallback. A change requires review.
+Only the customer can send a message, and it remains a request until confirmed.
+
+### Separate approval before activation
+
+The release record identifies the public test-store fixture as the intended
+display. Its immutable store ID has not been verified here. At a separately
+authorized cutover, confirm ownership and the exact branch ID against the
+published fixture, set only `MENU_SHOWCASE_STORE_ID=<verified store ULID>` in
+private Laravel configuration and rebuild its config cache. Switch API and menu
+together. Confirm both responses, QR, old tabs, ETag renewal, social preview
+and the simulation monitor before reopening. If identity or mode cannot be
+verified, keep the showcase unavailable. Do not roll back to an orderable sample
+or convert a tenant. No merchant edits or data migration are required.

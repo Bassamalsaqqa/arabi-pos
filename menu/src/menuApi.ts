@@ -11,7 +11,10 @@ async function load<T extends Menu>(slug: string, options: RequestInit, check = 
   if (!response.ok) throw new Error("Menu unavailable");
   const { data } = await response.json() as { data: T };
   if (data?.slug !== slug || !data.store?.currency || !Array.isArray(data.categories)
-    || !data.serviceModes?.length || !data.whatsappNumber || typeof data.availability?.isOpen !== "boolean") throw new MenuUnavailable();
+    || !data.serviceModes?.length || typeof data.simulation !== "boolean"
+    || (data.simulation ? data.whatsappNumber !== null || !data.menuNote || !data.menuNoteAr
+      : typeof data.whatsappNumber !== "string" || !data.whatsappNumber.trim())
+    || typeof data.availability?.isOpen !== "boolean") throw new MenuUnavailable();
   return data;
 }
 

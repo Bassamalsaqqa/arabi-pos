@@ -423,10 +423,12 @@
    cash field and actions together and preserve the original tab order. */
 .pos-canvas:has(> .till-switch[data-pane=pay]) { overflow-y: auto; }
 @container till ((height < 13rem) and (width >= 400px)) or ((height < 16rem) and (width < 13rem)) {
-  .pos-canvas[data-single=true] .till-switch:not([data-wide]) ~ .till-workspace[data-pane=pay] {
+  .pos-canvas[data-single=true] .till-workspace[data-pane=pay] {
     flex: 1 0 auto;
     grid-template-rows: auto;
     .till-ticket { overflow: visible; }
+  }
+  .pos-canvas[data-single=true] .till-switch:not([data-wide]) ~ .till-workspace[data-pane=pay] {
     .till-payment { min-height: 100cqh; align-content: space-evenly; }
     .till-amounts { row-gap: 1px; }
     .till-amounts small { line-height: 1.15; }

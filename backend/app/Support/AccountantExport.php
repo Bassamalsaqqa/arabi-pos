@@ -51,7 +51,7 @@ final class AccountantExport
                 }
             }
 
-            return $csv->response(($controls ? 'controls-' : 'postings-').$from->toDateString().'-'.$to->toDateString().'.csv',
+            return $csv->reportResponse($store, ($controls ? 'controls-' : 'postings-').$from->toDateString().'-'.$to->toDateString().'.csv',
                 ['controlTotalsCents' => $groups, 'timezone' => $timezone]);
         });
     }

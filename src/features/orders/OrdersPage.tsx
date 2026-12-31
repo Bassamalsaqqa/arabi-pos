@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ListFilter, ReceiptText, Search, X } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -36,6 +36,7 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
   const { zone, day: today } = useBusinessDay();
   const money = useMoney();
   const { state } = useLocation();
+  const searchInput = useRef<HTMLInputElement>(null);
   const linked = Object.keys(initial).length > 0;
   const partial = !!(initial.categoryId || initial.productId);
   const [period, setPeriod] = useState<Period>(
@@ -104,7 +105,7 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
     <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl sm:bg-card sm:p-4">
       <div className="relative min-w-0 flex-[1_1_14rem]">
         <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
-        <Input type="search" data-barcode="" value={search} autoComplete="off" maxLength={180}
+        <Input ref={searchInput} type="search" data-barcode="" value={search} autoComplete="off" maxLength={180}
           onChange={e => { setSearch(e.target.value); setSubmitted(false); }}
           onKeyDown={e => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
@@ -156,6 +157,16 @@ function History({ initial, clear }: { initial: ReceiptFilters; clear: () => voi
         {list.hasNextPage && <Button className="mt-4 w-full" variant="outline" disabled={list.isFetchingNextPage}
           onClick={() => void list.fetchNextPage()}>{t(list.isFetchingNextPage ? "common.loading" : list.isFetchNextPageError ? "common.retry" : "history.more")}</Button>}
       </>)}
-    {selection && (!restricted || selection.kind === "copy") && <ReceiptActions key={selection.id} selection={selection} sessionId={sessionId} onClose={() => setSelection(undefined)} />}
+    {selection && (!restricted || selection.kind === "copy") && <ReceiptActions key={selection.id} selection={selection} sessionId={sessionId} onClose={refunded => {
+      setSelection(undefined);
+      // The loading dialog and the refund editor mount separately, without a Radix trigger.
+      const id = selection.receiptId;
+      if (id) requestAnimationFrame(() => {
+        // A completed refund can remove Return even after the receipt closes.
+        const trigger = !refunded && document.getElementById(id + "-return");
+        const receipt = document.getElementById(id)?.closest("button");
+        (trigger && !trigger.matches(":disabled") ? trigger : receipt ?? searchInput.current)?.focus();
+      });
+    }} />}
   </PageContainer>;
 }

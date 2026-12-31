@@ -111,7 +111,7 @@ function period(from: string, to: string) {
   const byItem = (category: boolean) => group(lines, ({ item }) => category
     ? item.categoryIdSnapshot ?? "name:" + (item.categoryNameSnapshot ?? "") : item.productId)
     .map(([, rows]) => {
-      const { item } = rows[0];
+      const { item } = rows.reduce((a, b) => a.item.id > b.item.id ? a : b);
       const id = category ? item.categoryIdSnapshot ?? "" : item.productId;
       const current = category && id ? byCategoryId.get(id) : undefined;
       const translation = current && rows.every(r => r.item.categoryNameSnapshot === current.name) ? current.nameAr : undefined;
@@ -140,7 +140,7 @@ function period(from: string, to: string) {
     hours: group(entries, ({o,sign}) => hour.format(new Date(sign < 0 ? o.voidedAt! : o.createdAt)) + ":00")
       .map(([hour, rows]) => ({ hour, ...performance(rows) })).sort((a,b) => a.hour.localeCompare(b.hour)),
     cashiers: group(entries, e => e.o.cashierId).map(([cashierId, rows]) => ({
-      cashierId, name: rows[0].o.cashierName || users.find(u => u.id === cashierId)?.name || "", ...performance(rows),
+      cashierId, name: rows.reduce((a, b) => a.o.id > b.o.id ? a : b).o.cashierName || users.find(u => u.id === cashierId)?.name || "", ...performance(rows),
       refunds: rows.filter(e => e.o.refundOfOrderId).length, discountAmount: sum(rows.filter(e => e.sign > 0).map(e => e.o.discount)),
     })),
     discounts: [...reasons.values()],

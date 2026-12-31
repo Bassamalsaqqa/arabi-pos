@@ -1,6 +1,27 @@
 # Next session
 
+## Post-release candidate · review only
+
+See the [audit evidence](studio/audit/README.md), [field sheet](studio/field-trial.md) and [showcase activation conditions](ONLINE_MENU_SPEC.md#separate-approval-before-activation). No deployment or activation is authorized in this pass. The public showcase remains reachable on the earlier release. Keep real records and payments on hold.
+
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
+
+The [320 px report captures](studio/audit/README.md#menu-and-reporting) now
+show `f72ab525`. Sales figures come first. Open Export to review the sales and
+cash definitions. The [original clipping failure](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/53021426305)
+remains covered by the four-width test. [Enlarged refunds](STUDIO_TILL_AUDIT.md)
+now include a successful posting and a lost response. Review the [catalog
+measurements](STUDIO_SCALE.md#follow-up--first-catalog-paint-and-search) and
+[server profile](STUDIO_SERVER_PROFILE.md) before further tuning. The isolated
+search stall has no confirmed cause.
+
+## Annual report timing · 2026-12-31
+
+Local comparison against `fb661e6f` on PHP 8.4.29 and in-memory SQLite. The hourly breakdown now converts UTC buckets with native immutable dates and reuses the UTC zone. SQL and financial calculations are unchanged.
+
+- Time `ReportingService::report` for 366 days ending 2025-12-31, including the previous 366 days. Use the ReportApiTest fixture and copy its first discounted cash sale (one line of two pieces, one payment) at 03, 07, 11 and 15 UTC daily across both periods, 2,928 sales total.
+- One warmup each, then 11 pairs alternating execution order on the same fixture. Nearest-rank p50/p95 went from 48.26/50.48 ms to 41.81/46.76 ms (p95 is the maximum). Both ran 22 queries. Serialized results matched except for the excluded generation timestamp.
+- This measures the service locally. See the [MySQL and browser measurements](STUDIO_SCALE.md) for the larger comparison.
 
 ## Arabi Studio · 2026-12-30
 
