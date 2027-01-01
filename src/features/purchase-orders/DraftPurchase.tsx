@@ -101,7 +101,7 @@ function Form({ order, onSaved, onCancel, review, direct, reset }: Props & { res
     const reviewed = entered.size && saved.revision === (order?.revision ?? 0) + 1
       ? saved.items.filter(item => entered.get(item.productId) === item.estimatedUnitCost).map(item => item.id) : undefined;
     return { saved, reviewed };
-  }, ({ saved, reviewed }) => { if (!durable) checkpoint.clear(); onSaved(saved, reviewed); });
+  }, ({ saved, reviewed }) => { if (!durable) checkpoint.clear(); onSaved(saved, reviewed); }, durable ? "checkpoint" : "memory");
   // Display the original command even if the catalog changed while the tab was closed.
   const pending = checkpoint.command?.body.items;
   const retryOnly = !!pending || save.retryOnly;
@@ -174,7 +174,11 @@ function Form({ order, onSaved, onCancel, review, direct, reset }: Props & { res
   </>;
   return <>
     <PageHeader title={direct ? t("purchase.direct") : order?.orderNumber ?? t("purchase.new")} subtitle={direct ? t("purchase.deliveryHint") : undefined} divider={false} />
-    <RecoveryNotice {...checkpoint} reset={reset} locked={frozen} />
+    {recovery.slot && recovery.unreadable && recovery.reserved === undefined ?
+      <p role="alert" className="text-destructive">{ar
+        ? "تعذّرت قراءة طلب الاستلام. راجع طلبات الشراء مع المسؤول قبل إدخال أي بضاعة مرة أخرى."
+        : "Cannot read the pending delivery. Check purchase orders with a manager before entering goods again."}</p>
+      : <RecoveryNotice {...checkpoint} reset={reset} locked={frozen} />}
     {durable && !recovery.key && <p role="alert">{t("ledger.entryUnavailable")}</p>}
     {pending && !save.isPending && !checkpoint.conflict && <p role="status">{ar ? "لم يتأكّد الاستلام. أعد المحاولة بنفس العدّ الأصلي." :
       "Delivery not confirmed. Try again with the original count."}</p>}

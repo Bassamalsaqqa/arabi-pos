@@ -416,7 +416,8 @@ it("does not create without durable storage and recovers an interrupted cleanup"
     write.call(this, key, value);
   });
   fireEvent.click(button("Review delivery"));
-  await waitFor(() => expect(button("Try again")).toBeEnabled());
+  await screen.findByText(/Could not update the saved count/);
+  expect(field(/Unit cost.*Water/)).toBeEnabled();
   expect(api.purchaseOrders.create).not.toHaveBeenCalled();
   denied.mockRestore();
   const remove = Storage.prototype.removeItem;
@@ -424,7 +425,7 @@ it("does not create without durable storage and recovers an interrupted cleanup"
     if (key === slot) throw new Error("interrupted");
     remove.call(this, key);
   });
-  fireEvent.click(button("Try again"));
+  fireEvent.click(button("Review delivery"));
   await waitFor(() => expect(api.purchaseOrders.create).toHaveBeenCalledTimes(1));
   interrupted.mockRestore();
   cleanup();
@@ -435,4 +436,41 @@ it("does not create without durable storage and recovers an interrupted cleanup"
   const calls = vi.mocked(api.purchaseOrders.create).mock.calls;
   expect(calls[0]).toEqual(calls[1]);
   expect(readDelivery(true).saved).toBeUndefined();
+});
+
+it("requires reconciliation instead of discarding an unreadable create reservation", async () => {
+  directOperator();
+  const slot = readDelivery(true).slot!;
+  localStorage.setItem(slot, "{");
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}><I18nProvider>
+    <DraftPurchase direct onSaved={vi.fn()} onCancel={vi.fn()} />
+  </I18nProvider></QueryClientProvider>);
+  expect(screen.getByRole("alert")).toHaveTextContent("Check purchase orders");
+  expect(screen.queryByRole("button", { name: /Discard/ })).toBeNull();
+  expect(button("Review delivery")).toBeDisabled();
+  expect(localStorage.getItem(slot)).toBe("{");
+});
+
+it("rechecks a changed automatic cost after quota prevents reservation before POST", async () => {
+  directOperator();
+  vi.spyOn(api.products, "list").mockResolvedValueOnce([{ ...water, cost: 5 }]).mockResolvedValue([{ ...water, cost: 8 }]);
+  scan(await mount(), "001204");
+  expect(field(/Unit cost.*Water/)).toHaveValue("5.00");
+  const { slot } = readDelivery(true);
+  const write = Storage.prototype.setItem;
+  const denied = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    if (key === slot) throw new Error("quota");
+    write.call(this, key, value);
+  });
+  fireEvent.click(button("Review delivery"));
+  await screen.findByText(/Could not update the saved count/);
+  denied.mockRestore();
+  await waitFor(() => expect(field(/Unit cost.*Water/)).toHaveValue(""));
+  expect(button("Review delivery")).toBeDisabled();
+  expect(api.purchaseOrders.create).not.toHaveBeenCalled();
+  fill(field(/Unit cost.*Water/), "8");
+  fireEvent.click(button("Review delivery"));
+  await waitFor(() => expect(api.purchaseOrders.create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ items: [expect.objectContaining({ unitCost: 8 })] }), expect.any(String)));
 });
