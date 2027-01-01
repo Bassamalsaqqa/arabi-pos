@@ -80,6 +80,9 @@ class InventoryTransferController extends Controller
             'destinationStoreId' => ['required', 'ulid'], 'expectedRevision' => ['sometimes', 'integer', 'min:1'], 'note' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1', 'max:200'], 'items.*.productId' => ['required', 'ulid', 'distinct'],
             'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
+            'items.*.expectedSaleUnit' => ['sometimes', 'string', 'in:piece,box,kg,liter'],
+            'items.*.scannedCodes' => ['sometimes', 'array', 'list', 'min:1', 'max:2'],
+            'items.*.scannedCodes.*' => ['required', 'string', 'max:80'],
         ]);
         $action = $id ? 'inventory_transfer.updated' : 'inventory_transfer.created';
         $log = BranchAction::record($request, $store, $action, 'inventory_transfer', function () use ($request, $store, $id, $data) {

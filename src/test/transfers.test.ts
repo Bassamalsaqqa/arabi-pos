@@ -25,6 +25,34 @@ beforeEach(() => {
 
 const draft = () => api.create({ destinationStoreId: "south", items: [{ productId: "north1", quantity: 5 }] });
 
+it("rechecks each scanned code and unit before replacing a transfer or dispatching stock", async () => {
+  const line = { productId: "north1", quantity: 5, expectedSaleUnit: "piece" as const, scannedCodes: ["001", "441"] };
+  const data = { destinationStoreId: "south", items: [line] };
+  const saved = await api.create(data);
+  const edit = { ...data, expectedRevision: saved.revision };
+  products[0].barcode = "new-code";
+  products[1].barcode = "441";
+  expect(() => api.create(data)).toThrow();
+  expect(() => api.update(saved.id, edit)).toThrow();
+  expect(await api.get(saved.id)).toEqual(saved);
+  products[1].barcode = "442";
+  products[0].barcode = "441";
+  products[0].unit = "box";
+  expect(() => api.update(saved.id, edit)).toThrow();
+  products[0].unit = "piece";
+  products[1].sku = "441";
+  expect(() => api.send(saved.id, saved.revision)).toThrow();
+  expect(stockMovements).toHaveLength(0);
+  expect(products[0].stockQty).toBe(10);
+  expect(inventoryTransfers).toHaveLength(1);
+  products[1].active = false;
+  await api.send(saved.id, saved.revision);
+  products[1].active = true;
+  await api.send(saved.id, saved.revision);
+  expect(products[0].stockQty).toBe(5);
+  expect(stockMovements).toHaveLength(1);
+});
+
 it("validates every destination before touching source inventory", async () => {
   const transfer = await api.create({ destinationStoreId: "south", items: [{ productId: "north1", quantity: 5 }, { productId: "north2", quantity: 20 }] });
   await expect(async () => api.send(transfer.id, transfer.revision)).rejects.toThrow();

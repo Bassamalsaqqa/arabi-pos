@@ -970,7 +970,7 @@ export interface InventoryTransferDraftInput {
   destinationStoreId: ID;
   expectedRevision?: number;
   note?: string;
-  items: Array<{ productId: ID; quantity: number }>;
+  items: Array<{ productId: ID; quantity: number; expectedSaleUnit?: ProductUnit; scannedCodes?: string[] }>;
 }
 
 export interface InventoryTransferReceiptInput {

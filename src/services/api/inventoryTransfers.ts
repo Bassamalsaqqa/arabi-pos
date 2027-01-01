@@ -1,16 +1,16 @@
 import type { InventoryTransfer, InventoryTransferDraftInput, InventoryTransferReceiptInput, InventoryTransferItem, Product, TransferResolutionInput } from "@/types";
-import { fitsUnit, toWesternDigits } from "@/utils/numbers";
+import { fitsUnit } from "@/utils/numbers";
+import { codeKey as code } from "@/utils/resolveScan";
 import { qtyUnits } from "@/utils/purchases";
 import { inventoryTransfers, products, stores } from "./mockData";
 import { getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
-import { recordStock } from "./stock.mock";
+import { recordStock, scanStillMatches } from "./stock.mock";
 
 function check(condition: unknown): asserts condition {
   if (!condition) throw new Error("transfer/invalid");
 }
 const dispatchCurrency = new WeakMap<InventoryTransfer, string>();
 const now = () => new Date().toISOString();
-const code = (s?: string) => toWesternDigits(s ?? "").toLowerCase().trim();
 
 function branch(id: string) {
   const user = getCurrentUser();
@@ -50,8 +50,11 @@ function build(data: InventoryTransferDraftInput, existing?: InventoryTransfer):
   const to = branch(data.destinationStoreId);
   if (from.currency !== to.currency) throw new Error("transfer/currency");
   check(from.id !== to.id && data.items.length && new Set(data.items.map(i => i.productId)).size === data.items.length);
-  const items = data.items.map(({ productId, quantity }) => {
+  const items = data.items.map(({ productId, quantity, expectedSaleUnit, scannedCodes }) => {
     const product = source(productId);
+    if ((expectedSaleUnit !== undefined && expectedSaleUnit !== (product.unit ?? "piece")) || !scanStillMatches(product, scannedCodes)) {
+      throw new Error("transfer/rescan");
+    }
     check(quantity > 0 && fitsUnit(quantity, product.unit));
     const destination = match(to.id, product);
     return {
@@ -110,6 +113,7 @@ function send(id: string, revision: number) {
   const changes = next.items.map(row => {
     const product = source(row.sourceProductId);
     const target = match(destination.id, row);
+    check(scanStillMatches(product, [row.sku, row.barcode].filter((value): value is string => !!value)));
     check(target && !seen.has(target.id) && (!row.destinationProductId || row.destinationProductId === target.id) &&
       product.barcode === row.barcode && product.sku === row.sku && (product.unit ?? "piece") === row.unit);
     seen.add(target.id);
