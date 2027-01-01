@@ -497,7 +497,27 @@ for (const locale of ["ar", "en"] as const) {
     expect(product).toMatchObject({ barcode: "001204", price: 3.5, stockQty: 0, trackStock: true, unit: "piece" });
     expect(product.cost == null).toBe(true);
     const quantity = main.getByRole("textbox", { name: ar ? /الكمية.*مياه/ : /Qty.*Water/ });
-    await quantity.fill("12");
+    if (ar) {
+      await quantity.fill("12");
+    } else {
+      // Quick creation has already picked the first item. Keep the supplier
+      // and count the rest without an intermediate order or stock movement.
+      await expect(quantity).toHaveValue("1");
+      await button("Scan each item").click();
+      await expect(picker).toBeFocused();
+      for (let i = 0; i < 11; i++) {
+        await page.keyboard.press("F9");
+        await page.keyboard.type("001204");
+        await page.keyboard.press(i % 2 ? "Tab" : "Enter");
+      }
+      await expect(quantity).toHaveValue("12");
+      await button("Undo").click();
+      await expect(quantity).toHaveValue("11");
+      await button("+1").click();
+      await expect(quantity).toHaveValue("12");
+      await expect(picker).toBeFocused();
+      await expect(main.getByRole("combobox").first()).toHaveValue(supplier.id);
+    }
     const review = button(ar ? "مراجعة الاستلام" : "Review delivery");
     await expect(review).toBeDisabled();
     await main.getByRole("textbox", { name: ar ? /تكلفة الوحدة.*مياه/ : /Unit cost.*Water/ }).fill("2.00");

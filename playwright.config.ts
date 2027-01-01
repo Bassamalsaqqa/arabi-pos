@@ -33,7 +33,7 @@ export default defineConfig({
     },
     ...(process.env.E2E_WEBKIT === "1" ? [{
       name: "webkit",
-      testMatch: /(?:keypad|till-readability|field-audit|product-quantities|menu)\.spec\.ts$/,
+      testMatch: /(?:keypad|till-readability|field-audit|product-quantities|menu|shop-scanning|stock-counts|transfers|purchase-cost)\.spec\.ts$/,
       use: devices["Desktop Safari"],
     }] : []),
   ],
