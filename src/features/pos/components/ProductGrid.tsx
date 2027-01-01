@@ -10,12 +10,11 @@ import { cn } from "@/lib/utils";
 import { TicketQuantities } from "../ticketQuantities";
 import { CategoryRail } from "./CategoryRail";
 import type { Category, Product } from "@/types";
-import { BarcodeScanDialog } from "./BarcodeScanDialog";
 import { scopedPreferenceKey } from "@/services/preferences";
 import { catalogImage, catalogName, stockLabel } from "@/utils/catalog";
 
 // Clearing for a scan returns a way to restore its code until the next edit.
-export type ClearProductSearch = () => (unmatchedCode: string) => void;
+export type ClearProductSearch = () => (code: string, unmatched?: boolean) => boolean;
 
 interface ProductGridProps {
   catalogReady: boolean;
@@ -27,8 +26,9 @@ interface ProductGridProps {
   clearSearchRef: RefObject<ClearProductSearch>;
   unavailable?: boolean;
   onProductClick: (product: Product) => void;
-  /** Called when the cashier presses Enter or submits the manual barcode dialog. */
-  onScanCode?: (code: string) => void;
+  onScanCode: (code: string) => void;
+  onOpenScanner?: () => void;
+  onCreate?: (code: string) => void;
   money: (amount: number) => string;
   searchInputRef?: RefObject<HTMLInputElement>;
 }
@@ -150,22 +150,33 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
   );
 });
 
-export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products: catalog, categories, onCategory, categoryId, searchIndex, clearSearchRef, onProductClick, onScanCode, money, searchInputRef }: ProductGridProps) {
+export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products: catalog, categories, onCategory, categoryId, searchIndex, clearSearchRef, onProductClick, onScanCode, onOpenScanner, onCreate, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   // Only scans and shortcuts need to replace the query from outside the grid.
-  const [{ search, limit }, setPage] = useState({ search: "", limit: INITIAL_TILES });
+  const [{ search, limit, unmatched }, setPage] = useState({ search: "", limit: INITIAL_TILES, unmatched: "" });
   const revision = useRef(0);
-  const setSearch = useCallback((value: string) => {
+  const setSearch = useCallback((value: string, unmatched = "") => {
     revision.current++;
-    setPage(page => page.search === value ? page : { search: value, limit: INITIAL_TILES });
+    setPage(page => page.search === value && page.unmatched === unmatched ? page : { search: value, limit: INITIAL_TILES, unmatched });
   }, []);
   useImperativeHandle(clearSearchRef, () => () => {
     setSearch("");
     const clearedAt = revision.current;
-    return code => {
-      if (revision.current === clearedAt) setSearch(code);
+    return (code, notFound = false) => {
+      if (revision.current !== clearedAt) {
+        // Keep a late miss actionable without overwriting a following scan or search.
+        if (notFound) setPage(page => ({ ...page, unmatched: code }));
+        return false;
+      }
+      setSearch(code, notFound ? code : "");
+      return true;
     };
   }, [setSearch]);
+  useLayoutEffect(() => {
+    // A following unprefixed scan must replace the miss, never append to it.
+    const field = searchInputRef?.current;
+    if (unmatched && unmatched === search && field && document.activeElement === field) field.select();
+  }, [unmatched, search, searchInputRef]);
   const term = searchKey(search);
   const firstPage = !!term && limit === INITIAL_TILES;
   // Only an exhaustive search can safely narrow the next query. A first page
@@ -290,7 +301,6 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
     <ProductTile key={product.id} product={product} list={list} pinned={favorites.has(product.id)}
       unavailable={unavailable} money={money} onChoose={chooseProduct} onTogglePin={togglePin} />
   )), [orderedProducts, limit, list, favorites, unavailable, money, chooseProduct, togglePin]);
-  const [scanOpen, setScanOpen] = useState(false);
 
   const filters = useMemo(() => (
     <div className="till-filters flex shrink-0 items-center gap-1 rounded-xl bg-card p-0.5">
@@ -330,13 +340,24 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
             onClick={() => { setSearch(""); searchInputRef?.current?.focus(); }}><X /></Button>
             : <Search className="pointer-events-none absolute start-[13px] size-[22px] text-muted-foreground" />}
           <Button type="button" variant="ghost" size="icon" className="absolute end-[2px]"
-            onClick={() => setScanOpen(true)} aria-label={t("pos.scan.open")}><Barcode /></Button>
+            disabled={!onOpenScanner} onClick={onOpenScanner} aria-label={t("pos.scan.open")}><Barcode /></Button>
         </div>
         {filters}
       </div>
       <CategoryRail categories={categories} products={catalog} activeCategoryId={categoryId} onSelect={selectCategory} />
       <div ref={pane} className="till-results scroll-soft min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {catalogReady && !orderedProducts.length && <div className="flex flex-col items-center gap-3 rounded-xl border bg-card p-8 text-center">
+        {unmatched ? <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3">
+          <div className="min-w-0 flex-1 basis-44 [overflow-wrap:anywhere]" role="status">
+            <p className="font-semibold">{t("pos.scan.notFound")} · <bdi dir="ltr">{unmatched}</bdi></p>
+            {!onCreate && <p>{locale === "ar" ? "اطلب مساعدة المسؤول في المحل وأرِه الرمز." : "Show this code to a manager in the shop for help."}</p>}
+          </div>
+          <Button type="button" variant="outline" onClick={() => { setSearch(search === unmatched ? "" : search); searchInputRef?.current?.focus(); }}>
+            {locale === "ar" ? "بحث بالاسم" : "Search by name"}
+          </Button>
+          {onCreate && <Button type="button" disabled={unavailable} onClick={() => onCreate(unmatched)}>
+            <Plus aria-hidden />{t("products.add")}
+          </Button>}
+        </div> : catalogReady && !orderedProducts.length && <div className="flex flex-col items-center gap-3 rounded-xl border bg-card p-8 text-center">
           <Search className="size-6 text-muted-foreground" />
           <p>{t(search.trim() || categoryId || view !== "all" ? "catalog.none" : "pos.emptyProducts")}</p>
           {(view !== "all" || search) && <Button variant="outline" onClick={() => { setView("all"); setSearch(""); }}>{t("common.all")}</Button>}
@@ -346,8 +367,6 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
         </div>
         {hasMore && <Button ref={next} className="w-full" variant="outline" onClick={showMore}>{locale === "ar" ? "عرض المزيد" : "Show more"}</Button>}
       </div>
-      {scanOpen && <BarcodeScanDialog open onClose={() => setScanOpen(false)}
-        onSubmit={code => onScanCode ? onScanCode(code) : setSearch(code)} />}
     </section>
   );
 });

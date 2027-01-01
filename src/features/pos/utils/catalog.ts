@@ -1,6 +1,7 @@
 import { allowedChoices } from "@/utils/modifierLimits";
 import type { ModifierGroup, OrderItemModifier, Product } from "@/types";
-import { fitsUnit, toWesternDigits } from "@/utils/numbers";
+import { fitsUnit } from "@/utils/numbers";
+import { codeKey } from "@/utils/resolveScan";
 import { searchKey } from "@/utils/searchKey";
 import type { CartLine } from "../types";
 import { cents } from "./cart";
@@ -13,8 +14,8 @@ export function buildCatalog(products: Product[]) {
     byId.set(product.id, product);
     search.set(product.id, searchKey([product.name, product.nameAr, product.barcode, product.sku].join(" ")));
     for (const code of [product.sku, product.barcode]) {
-      if (!code?.trim()) continue;
-      const key = toWesternDigits(code).trim().toLowerCase();
+      const key = codeKey(code);
+      if (!key) continue;
       const matches = codes.get(key);
       if (!matches) codes.set(key, [product]);
       else if (!matches.some(p => p.id === product.id)) matches.push(product);
@@ -33,7 +34,7 @@ export interface BarcodeScan {
 // order. Stock and price are checked separately against the latest products.
 export function currentScanItems(scan: BarcodeScan, catalog: BarcodeScan["source"]) {
   if (scan.source === catalog) return scan.items;
-  const current = catalog.codes.get(scan.code.toLowerCase());
+  const current = catalog.codes.get(codeKey(scan.code));
   if (current?.length !== scan.items.length) return;
   const unchanged = scan.items.every(item => current.some(next =>
     item.id === next.id && item.storeId === next.storeId && item.unit === next.unit &&

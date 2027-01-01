@@ -15,7 +15,7 @@ import {
 } from "../utils/cart";
 import type { CartLine, PendingPayment, PosCartSnapshot } from "../types";
 
-type Addition = Pick<CartLine, "product" | "modifiers"> & { code?: string; quantity?: number };
+type Addition = Pick<CartLine, "product" | "modifiers"> & { code?: string; quantity?: number; beforeScan?: CartLine[] };
 type TicketState = { draft: TicketDraft; previous?: TicketDraft; addition?: Addition; rejected?: Addition };
 
 type CashWrite = {
@@ -94,6 +94,7 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     ? { ...draft, cashText: failedCash.cashText, priorCashText: failedCash.priorCashText }
     : draft;
   const { lines, orderDiscount, payments, cashText, priorCashText } = entry;
+  const beforeScan = addition?.beforeScan;
   const [typingCash, setTypingCash] = useState(false);
   const unconfirmedCash = draft.unconfirmedCashText !== undefined;
   const typingCashText = typingCash && !failedCash ? draft.unconfirmedCashText : undefined;
@@ -226,7 +227,8 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     if (locked || paidCash) return;
     mutate(current => {
       const { lines, added } = tryAddProductLine(current.lines, product, modifiers, quantity, code, choseProduct);
-      return { lines, addition: { product, modifiers, code, quantity: added?.quantity } };
+      return { lines, addition: { product, modifiers, code, quantity: added?.quantity,
+        beforeScan: code && added ? current.lines : undefined } };
     });
   };
   const editLines = (edit: (current: CartLine[]) => CartLine[], removable = false) => {
@@ -380,6 +382,11 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     reviewOpen, note: draft.note ?? "", heldLabel: draft.heldLabel, commandId: draft.commandId, storageFailed,
     setNote: (note: string) => mutate(() => ({ note })),
     addProduct, addition, rejected,
+    // A merged scan can also add a second code to a row. Restore both the
+    // quantity and its original scan evidence, only on this unedited draft.
+    undoScan: beforeScan && !locked && !paidCash ? () => {
+      if (isCurrent()) editLines(() => beforeScan);
+    } : undefined,
     updateQuantity: (key: string, delta: number) => editLines(current => updateLineQuantity(current, key, delta)),
     setQuantity: (key: string, quantity: number) => editLines(current => current.map(line => line.key === key ? { ...line, quantity } : line)),
     rememberCashEntry, removeLine, clearCart: reset, restoreSnapshot,
