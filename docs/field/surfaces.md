@@ -72,7 +72,7 @@ Source inventory for the [coverage matrix](coverage.md). Each link opens the com
 
 ## Purchase orders
 
-[DraftPurchase](../../src/features/purchase-orders/DraftPurchase.tsx) · [InterruptedDelivery](../../src/features/purchase-orders/InterruptedDelivery.tsx) · [MatchBill](../../src/features/purchase-orders/MatchBill.tsx) · [OrderHistory](../../src/features/purchase-orders/OrderHistory.tsx) · [PurchaseOrdersPage](../../src/features/purchase-orders/PurchaseOrdersPage.tsx) · [ReceiptLine](../../src/features/purchase-orders/ReceiptLine.tsx) · [ReceiptScanner](../../src/features/purchase-orders/ReceiptScanner.tsx) · [ReceivePurchase](../../src/features/purchase-orders/ReceivePurchase.tsx) · [ReturnPurchase](../../src/features/purchase-orders/ReturnPurchase.tsx) · [SupplierCostHint](../../src/features/purchase-orders/SupplierCostHint.tsx)
+[DraftPurchase](../../src/features/purchase-orders/DraftPurchase.tsx) · [InterruptedDelivery](../../src/features/purchase-orders/InterruptedDelivery.tsx) · [MatchBill](../../src/features/purchase-orders/MatchBill.tsx) · [OrderHistory](../../src/features/purchase-orders/OrderHistory.tsx) · [PurchaseOrdersPage](../../src/features/purchase-orders/PurchaseOrdersPage.tsx) · [ReceiptLine](../../src/features/purchase-orders/ReceiptLine.tsx) · [ScanIssues](../../src/features/purchase-orders/ScanIssues.tsx) · [ReceiptScanner](../../src/features/purchase-orders/ReceiptScanner.tsx) · [ReceivePurchase](../../src/features/purchase-orders/ReceivePurchase.tsx) · [ReturnPurchase](../../src/features/purchase-orders/ReturnPurchase.tsx) · [SupplierCostHint](../../src/features/purchase-orders/SupplierCostHint.tsx)
 
 ## Reports
 

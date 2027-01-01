@@ -6,6 +6,11 @@ The [router](../../src/App.tsx), [store settings](../../src/types/index.ts), [se
 
 ## Merchant
 
+| Camera and ticket checks | Evidence |
+|---|---|
+| Local · AR/EN Chromium and WebKit · generated labels | [Four formats and removal](../../e2e/camera-scan.spec.ts), [30-line checkout](scan-profile.md). Physical optics, vibration and Safari remain pending. |
+
+
 | Route and action | Role and sample | Locale and device | Required result | Evidence and status |
 |---|---|---|---|---|
 | /login, staff switch and session recovery | O, M, C · A, T2 | AR/EN browser | Invalid login, expiry, interrupted session and return must preserve identity boundaries | Suite · identity, supervisor-session, continuity. [Local AR startup](profile.md) reached a usable sale |

@@ -2,11 +2,11 @@
 
 **Supervised practice only.** Review of both January briefs at `49add706`. The [matrix](coverage.md) covers the [router](../../src/App.tsx) and the [index](surfaces.md) includes the application TSX files. A suite name records intended coverage. The [live observations](store-workflows.md) belong to `5976a169`. The original review used no live access. The history follow-up below uses local synthetic data.
 
-## SKU history and export · implemented locally
+## SKU history and export · draft implementation
 
 In Products → History, select **Show more** until the branch history is complete, then **Download CSV**. Repeat in the other authorized branch. Earlier downloads are marked `-partial` and `loaded-only`. Practice files carry `practice-only-` in the name and a marker on each row. The [owner export](../../src/features/products/utils/movementCsv.ts) includes movement and source IDs, signed quantities, balances and recorded unit cost or exact amount and quantity. Unknown costs stay blank with status `unknown`. A verified zero stays 0.00.
 
-[ShopDayTest](../../backend/tests/Feature/ShopDayTest.php) checks the [water journey](shop-day.md) across five movements in A and one in B. Repricing to ₪9 leaves the one-piece shortage at ₪2. The shelves finish at 13 and 4 pieces. Managers retain existing transfer costs only in history. Cashiers cannot open history. [Arabic and English component tests](../../src/test/movement-history.test.tsx) cover pagination and CSV content. Verify downloaded files against both branches in the field before rollout.
+[ShopDayTest](../../backend/tests/Feature/ShopDayTest.php) checks the [water journey](shop-day.md) across five movements in A and one in B. Repricing to ₪9 leaves the one-piece shortage at ₪2. The shelves finish at 13 and 4 pieces. Managers retain existing transfer costs only in history. Cashiers cannot open history. [Arabic and English component tests](../../src/test/movement-history.test.tsx) cover pagination and CSV content. Synthetic AR/EN browser tests checked downloads on both sides of a transfer, including unknown, zero and ₪1.25 costs. Repeat on field devices before rollout.
 
 ## Evidence still needed
 

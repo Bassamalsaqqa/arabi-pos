@@ -4,7 +4,7 @@
 
 This draft builds on [5976a169](https://github.com/Bassamalsaqqa/arabi-pos/commit/5976a169a90247eb19338ec3573d3df9445dda72). No accounts, company records, menus, subscriptions or balances were changed on the hosted installation. All new posting evidence uses disposable fixtures. Results for the installed release are recorded separately in the [production checklist](../PRODUCTION_CHECKLIST.md).
 
-The last application change is [06c75ae7](https://github.com/Bassamalsaqqa/arabi-pos/commit/06c75ae790422e5ff2b3417b00d71babe8b1236a). The last scanner safeguard is `ffddeb63` and the controlled browser timing tests are `92c759db`. Check the PR head for CI status.
+Application revision [f6c7e122](https://github.com/Bassamalsaqqa/arabi-pos/commit/f6c7e1229a70be804c3f74985a462dfa56497426). Check the draft PR for CI on the evidence revision. [Checkout timing](scan-profile.md) · [Remaining acceptance checks](acceptance-gaps.md)
 
 [Workflow matrix](coverage.md) · [Control index](surfaces.md) · [Measured actions](actions.md) · [Short successful paths](short-paths.md) · [153-product day](busy-day.md) · [Delivery and scanning](store-workflows.md) · [Physical worksheet](../studio/field-trial.md)
 
@@ -76,7 +76,16 @@ See [acceptance gaps](acceptance-gaps.md) for separate operational checks. The [
 - [Classification and Arabic labels](legacy.md) describes read-only impact assessment and a separate approval path. The original company's marker, terms, totals, and historical source of question marks are unverified. The presence of a showcase or a plan label cannot establish them. New bilingual labels survive storage and CSV export. Literal question marks do not identify the missing letters.
 - [Search and sign-in profile](profile.md) separates rendering, authentication and a usable ticket. The earlier five-second stall remains open for field measurement. No app-wide percentage follows from these runs.
 
-## Verification checkpoints
+## Follow-up after `49add706`
+
+Local AR/EN checks passed with retries disabled. These suites overlap.
+
+- 12 receiving and stock cases covered exceptions and recovery. Four enlarged count cases checked the saved quantity after reload.
+- Six credit cases checked keyboard navigation and restricted access. Four movement cases checked waste and transfers. Two additional cases read owner CSVs from both branches.
+- Independent review found that a 15-second camera timeout could offer a second scan while a product lookup was still pending. A 16-second regression reproduced it. The decoder timer now pauses during admission and reopening waits for the result. Both focused suites passed all 56 tests.
+- The [integrated scan runs](scan-profile.md) repeated camera and checkout cases in Chromium and WebKit. See the [busy day](busy-day.md) for separate API and concurrency evidence.
+
+## Earlier verification through `49add706`
 
 | Local check | Evidence and scope |
 |---|---|

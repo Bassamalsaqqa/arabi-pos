@@ -27,6 +27,17 @@ Each cell shows run 1 and run 2 in chronological order **within each build**. A 
 
 Frame time starts on the suffix key and ends in the first animation frame callback with the expected line count. The DOM observer separately records when the committed row is first observable. Neither measures pixels reaching a physical screen. Total series time includes Playwright typing and waiting. Percentiles use nearest rank within each 30-scan series. This headless Linux result leaves physical Safari, camera hardware, handheld readers and field load unverified.
 
+## Integrated repeat at `f6c7e122`
+
+The same production checkout test ran twice per engine and language after the pending-lookup safeguard. With generated camera frames in separate cases, all 16 tests passed without retries. Use the command below without the file filter and replace the grep arguments with `--grep '30 scanned lines|local camera reader' --repeat-each=2`.
+
+| Engine · locale | Frame p50 (ms) | Frame p95 (ms) | DOM p95 (ms) | Series (ms) |
+|---|---:|---:|---:|---:|
+| WebKit · AR | 27 / 27 | 53 / 65 | 31 / 42 | 3799 / 4143 |
+| WebKit · EN | 27 / 26 | 67 / 60 | 29 / 32 | 3879 / 3803 |
+| Chromium · AR | 9.1 / 9.5 | 12.9 / 17.4 | 12.6 / 15.6 | 2677 / 2683 |
+| Chromium · EN | 8.4 / 8.2 | 17.9 / 14.1 | 14 / 13.9 | 2611 / 2723 |
+
 ## Reproduction
 
 Use the [same test file](../../e2e/shop-scanning.spec.ts) on both revisions, including the DOM observer and reload checks. Run the following in each prepared checkout in the order above. The measurements reused the corresponding Vite production output and menu build between runs, skipping only the rebuilds in the local fixture runner. The standard command below rebuilds before timing.
