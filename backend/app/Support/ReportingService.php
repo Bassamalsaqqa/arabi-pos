@@ -12,6 +12,9 @@ use Illuminate\Support\Facades\DB;
 
 final class ReportingService
 {
+    // At 2^46 currency units consecutive cents can collapse into the same JSON number.
+    private const CENT_PRECISION_LIMIT = (1 << 46) * 100;
+
     // Match ReturnStock::lines even for older clients that requested a restock
     // on untracked goods. Only pre-snapshot rows need original sale evidence.
     // Missing dispositions retain the separate uncertain_returns check below.
@@ -123,6 +126,10 @@ final class ReportingService
             + $sales['priorVoidCount'] && (int) $items->sales_cents === Money::cents($sales['totalSales']) ? $this->margin($items, $costs) : null;
         $profit = $margin === null ? null : Money::cents($margin) - Money::cents($activity['expenseAmount']);
         $losses = $ledger->inventoryLossCents();
+        if ($losses !== null && abs($losses) >= self::CENT_PRECISION_LIMIT) {
+            $losses = null;
+        }
+        $afterLosses = $profit === null || $losses === null ? null : $profit - $losses;
         $summary = [
             'netSales' => $sales['totalSales'], 'grossSales' => $sales['grossSales'],
             'orderCount' => $sales['orders'], 'averageOrderValue' => $sales['averageSale'],
@@ -136,7 +143,8 @@ final class ReportingService
             'grossMargin' => $margin,
             'estimatedProfit' => $profit === null ? null : Money::decimal($profit),
             'inventoryLosses' => $losses === null ? null : Money::decimal($losses),
-            'estimatedProfitAfterLosses' => $profit === null || $losses === null ? null : Money::decimal($profit - $losses),
+            'estimatedProfitAfterLosses' => $afterLosses === null || abs($afterLosses) >= self::CENT_PRECISION_LIMIT
+                ? null : Money::decimal($afterLosses),
         ];
         $payments = collect(['cash' => 'cashSales', 'card' => 'cardSales', 'debt' => 'debtSales', 'store_credit' => 'storeCreditSales'])
             ->map(fn ($key, $method) => ['method' => $method, 'amount' => $sales[$key]])->values();

@@ -33,6 +33,8 @@ for (const locale of ["ar", "en"] as const) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     }
     if (process.env.POS_EVIDENCE_DIR) await profit.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/profit-" + locale + ".png" });
+    await profit.getByText(ar ? "كيف حُسب الربح؟" : "How is profit calculated?").click();
+    await expect(profit.getByText(ar ? /دفعات الموردين/ : /Supplier payments do not/)).toBeVisible();
     await post("/expenses", { paymentMethod: "cash", category: "Utilities", amount: 2, cashSessionId: drawer.id });
     await page.reload();
     await expect(row(ar ? "المصروفات" : "Expenses")).toContainText("2.00");

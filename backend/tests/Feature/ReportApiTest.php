@@ -264,6 +264,25 @@ class ReportApiTest extends TestCase
         $this->getJson('/api/v1/reports/daily?date=2026-03-12')->assertOk()->assertJsonPath('data.inventoryLosses', 0.01);
     }
 
+    public function test_large_count_gains_cannot_overflow_the_result_after_a_sale(): void
+    {
+        [$token, $product] = $this->fixture();
+        $drawer = $this->withToken($token)->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data');
+        $this->withHeader('Idempotency-Key', 'sale')->postJson('/api/v1/orders', [
+            'cashSessionId' => $drawer['id'],
+            'items' => [['productId' => $product->id, 'quantity' => 1, 'modifiers' => []]],
+            'payments' => [['method' => 'cash', 'amount' => 10, 'tenderedAmount' => 10, 'changeAmount' => 0]],
+        ])->assertCreated();
+        // The gain fits integer cents. Adding the sale margin would overflow.
+        foreach ([[9223372, '9999999999.99'], [1, '368639991.79']] as [$delta, $cost]) {
+            StockMovement::create(['store_id' => $product->store_id, 'product_id' => $product->id,
+                'balance_after' => $delta, 'reason' => 'correction', 'reference_type' => 'manual',
+                'delta' => $delta, 'unit_cost_snapshot' => $cost]);
+        }
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 6)
+            ->assertJsonPath('data.inventoryLosses', null)->assertJsonPath('data.estimatedProfitAfterLosses', null);
+    }
+
     public function test_an_unrepresentable_stock_loss_does_not_break_the_sales_report(): void
     {
         [$token, $product] = $this->fixture();

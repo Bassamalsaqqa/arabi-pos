@@ -5,7 +5,7 @@ import { ReportRow } from "./ReportRow";
 import { badgeToneStyle } from "./reportTokens";
 
 export function ProfitStatement({ summary: s }: { summary: ReportSummary }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const money = useMoney();
   const amount = (value: number | null) =>
     value != null && Number.isFinite(value) ? money(value) : "—";
@@ -40,9 +40,13 @@ export function ProfitStatement({ summary: s }: { summary: ReportSummary }) {
           {t(Number.isFinite(s.grossMargin) ? "figures.lossIncomplete" : "figures.incomplete")}
         </p>
       )}
-      <p className="text-sm leading-relaxed text-muted-foreground">
-        {t("figures.grossNote")} {t("figures.lossNote")}
-      </p>
+      <details className="text-sm leading-relaxed">
+        <summary className="min-h-11 cursor-pointer rounded-lg py-3 font-semibold text-primary focus-visible:ring-2 focus-visible:ring-ring">
+          {locale === "ar" ? "كيف حُسب الربح؟" : "How is profit calculated?"}
+        </summary>
+        <p>{t("figures.grossNote")}</p>
+        <p className="mt-2">{t("figures.lossNote")}</p>
+      </details>
     </section>
   );
 }
