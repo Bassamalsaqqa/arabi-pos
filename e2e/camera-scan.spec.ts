@@ -20,7 +20,9 @@ for (const locale of ["ar", "en"] as const) test(`local camera reader decodes fo
   await page.addInitScript({ path: "node_modules/jsbarcode/dist/JsBarcode.all.min.js" });
   await page.addInitScript(() => {
     Object.defineProperty(window, "BarcodeDetector", { value: undefined });
-    Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async () => {
+    // Keep the fake on the navigator. WebKit can recreate the MediaDevices
+    // wrapper and discard an override attached to the previous instance.
+    Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: async () => {
       const frame = document.createElement("canvas");
       frame.width = 960;
       frame.height = 540;
@@ -54,7 +56,7 @@ for (const locale of ["ar", "en"] as const) test(`local camera reader decodes fo
       };
       draw();
       return stream;
-    } });
+    } } });
   });
   await visit(page, session.token, "/stock-counts", locale);
   await page.getByRole("button", { name: ar ? "جرد جديد" : "New count", exact: true }).click();

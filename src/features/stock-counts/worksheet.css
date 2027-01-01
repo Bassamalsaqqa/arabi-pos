@@ -22,7 +22,7 @@
   }
   .count-buttons:only-child > button:last-child {
     position: sticky;
-    bottom: 0;
+    bottom: 4px;
     z-index: 10;
   }
 }
