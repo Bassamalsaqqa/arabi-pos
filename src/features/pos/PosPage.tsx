@@ -265,7 +265,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const onProductClick = (product: Product, scan?: BarcodeScan) => {
     if (busy || modifierProduct || !session) return;
     if (cart.locked || cart.paidCash) { toast.error(t("pos.countedPayment")); return; }
-    if (!canAdd(product)) { rejectScan(t("pos.stock.out")); return; }
+    if (!canAdd(product)) { rejectScan(t("pos.stock.out")); return "excess" as const; }
     setScanError(undefined);
     if (needsOptions(product)) {
       setScannerOpen(false);
@@ -293,12 +293,14 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const choose = useRef(onProductClick);
   const canResumeSearch = !!scanSession && !cart.locked && !cart.paidCash && !cart.otherPayment && !cart.storageFailed && claims.valid;
   const canCreate = !restricted && selectedStore?.id === storeId && hasAbility(abilities, "catalog.write");
-  const committed = useRef({ catalog, canAdd, canResumeSearch });
+  const snapshot = { catalog, canAdd, canResumeSearch, addition: cart.addition, storageFailed: cart.storageFailed };
+  const committed = useRef(snapshot);
   useLayoutEffect(() => {
     active.current = true;
     return () => { active.current = false; options.current?.resolve(); acceptBarcode.current?.(); };
   }, []);
-  const handleScanCode = (text: string, expected?: Product) => {
+  type ScanResult = "accepted" | "rejected" | "ambiguous" | "excess" | "measurement" | "recognized";
+  const handleScanCode = (text: string, expected?: Product, report?: (result: ScanResult) => void) => {
     const code = toWesternDigits(text).trim();
     if (!code) return;
     // A keyboard wedge can still send F9 while the product controls are hidden.
@@ -320,9 +322,21 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     const restoreSearch = clearSearch.current?.();
     // Commit each plain scan before the next barcode checks combined stock.
     // With no lookup or choice pending there is no wait to lock the till for.
-    const addScan = (item: Product, scan: BarcodeScan) => needsOptions(item)
-      ? choose.current(item, scan)
-      : flushSync(() => choose.current(item, scan));
+    const addScan = (item: Product, scan: BarcodeScan) => {
+      const before = committed.current.addition;
+      const result = needsOptions(item) ? choose.current(item, scan) : flushSync(() => choose.current(item, scan));
+      if (result === "excess") {
+        report?.("excess");
+        return;
+      }
+      if (result) {
+        report?.(measuredUnit(item.unit) ? "measurement" : "recognized");
+        return result;
+      }
+      // Admission can still fail after lookup (another till, storage or row limit).
+      const { addition, storageFailed } = committed.current;
+      if (addition && addition !== before && addition.code === code && !storageFailed) report?.("accepted");
+    };
     if (!scanQueue.current && !options.current && matches?.length === 1 && !needsOptions(matches[0])) {
       addScan(matches[0], { code, items: matches, source: catalog });
       return;
@@ -370,9 +384,11 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         }
         // A price prompt with no available unit would block every later scan.
         if (current && !committed.current.canAdd(current)) {
+          report?.("excess");
           rejectScan(t("pos.stock.out"));
           return;
         }
+        report?.(current ? "recognized" : "ambiguous");
         selected = await new Promise<Product | undefined>(resolve => {
           acceptBarcode.current = resolve;
           setScannerOpen(false);
@@ -390,19 +406,25 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         if (active.current) setScans(n => n - 1);
       });
     scanQueue.current = pending;
+    return pending;
   };
   const scan = useRef(handleScanCode);
   const undoLastScan = !blocked && !scannerOpen && cart.addition?.code ? cart.undoScan : undefined;
   const undo = useRef(undoLastScan);
   // Keep grid callbacks stable while clicks and queued scans use the latest committed ticket and locks.
   useLayoutEffect(() => {
-    committed.current = { catalog, canAdd, canResumeSearch };
+    committed.current = snapshot;
     choose.current = onProductClick;
     scan.current = handleScanCode;
     undo.current = undoLastScan;
   });
   const chooseProduct = useCallback((product: Product) => choose.current(product), []);
-  const scanCode = useCallback((code: string) => scan.current(code), []);
+  const scanCode = useCallback((code: string) => { void scan.current(code); }, []);
+  const cameraScan = useCallback((code: string) => new Promise<ScanResult>(resolve => {
+    // Resolve on a prompt even though the queue waits for the cashier's decision.
+    const pending = scan.current(code, undefined, resolve);
+    void Promise.resolve(pending).then(() => resolve("rejected"), () => resolve("rejected"));
+  }), []);
   const undoScan = useCallback(() => {
     undo.current?.();
     setScanError(undefined);
@@ -587,7 +609,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           }}
           onClear={claims.clear} claimEnded={claims.ended} />
       </div>
-      {scannerOpen && canResumeSearch && <BarcodeScanDialog onClose={() => setScannerOpen(false)} onSubmit={scanCode}>
+      {scannerOpen && canResumeSearch && <BarcodeScanDialog onClose={() => setScannerOpen(false)} onSubmit={cameraScan}>
         <ScanFeedback cart={cart} pending={scans > 0} error={scanError}
           onUndo={cart.undoScan && (() => { cart.undoScan?.(); setScanError(undefined); })}
           onRepeat={lastCode && repeat && repeat !== "ambiguous" && repeat.id === cart.addition?.product.id

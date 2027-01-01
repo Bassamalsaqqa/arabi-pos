@@ -11,7 +11,7 @@ import { useBarcodeEntry } from "../hooks/useBarcodeEntry";
 
 interface BarcodeScanDialogProps {
   onClose: () => void;
-  onSubmit: (code: string) => void;
+  onSubmit: React.ComponentProps<typeof CameraScan>["onScan"];
   children: ReactNode;
 }
 

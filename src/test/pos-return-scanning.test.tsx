@@ -10,7 +10,7 @@ import { scanEvent, useScannerGuard } from "@/hooks/useScannerGuard";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionaries } from "@/i18n/dictionaries";
 import { api } from "@/services/api";
-import { loadDraft, ticketScope } from "@/services/ticketStorage";
+import { draftKey, loadDraft, ticketScope } from "@/services/ticketStorage";
 import type { Order, Product } from "@/types";
 
 const water: Product = {
@@ -22,9 +22,10 @@ const newCode = "00098765";
 const scope = ticketScope("shop", "cashier");
 let abilities: string[];
 let code: string;
+let outcome: unknown;
 vi.mock("@/components/CameraScan", () => ({
   CameraScan: ({ onScan, disabled, continuous, children }: React.ComponentProps<typeof import("@/components/CameraScan").CameraScan>) =>
-    <><button disabled={disabled} onClick={() => onScan(code)}>Camera</button>
+    <><button disabled={disabled} onClick={() => { outcome = onScan(code); }}>Camera</button>
       {continuous && <div data-testid="continuous">{children}</div>}</>,
 }));
 vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({
@@ -48,6 +49,7 @@ beforeEach(() => {
   vi.stubGlobal("React", React);
   abilities = ["pos.sell", "catalog.write"];
   code = water.barcode!;
+  outcome = undefined;
   vi.mocked(api.products.list).mockResolvedValue([water, milk]);
   vi.mocked(api.products.matches).mockResolvedValue([]);
   vi.mocked(api.orders.refundedByItem).mockResolvedValue({});
@@ -289,9 +291,11 @@ it("refuses another unit when the last one was scanned and allows undo of the ac
   fireEvent.click(screen.getByLabelText(dictionaries.ar["pos.scan.open"]));
   const camera = await screen.findByText("Camera");
   fireEvent.click(camera);
+  await expect(outcome).resolves.toBe("accepted");
   const panel = within(screen.getByTestId("continuous"));
   expect(panel.queryByText("+1")).toBeNull();
   fireEvent.click(camera);
+  await expect(outcome).resolves.toBe("excess");
   expect(panel.getByRole("alert")).toHaveTextContent(dictionaries.ar["pos.stock.out"]);
   expect(quantities()).toEqual([["a", 1]]);
   const ticket = loadDraft(scope)!.ticketId;
@@ -302,12 +306,54 @@ it("refuses another unit when the last one was scanned and allows undo of the ac
   expect(loadDraft(scope)!.ticketId).not.toBe(ticket);
 });
 
+it("does not signal success when the scan cannot be saved", async () => {
+  await ready();
+  fireEvent.click(screen.getByLabelText(dictionaries.en["pos.scan.open"]));
+  const camera = await screen.findByText("Camera");
+  const write = Storage.prototype.setItem;
+  const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    if (key === draftKey(scope)) throw new Error("Storage full");
+    write.call(this, key, value);
+  });
+  try {
+    fireEvent.click(camera);
+    await expect(outcome).resolves.toBe("rejected");
+    expect(quantities()).toBeUndefined();
+    expect(api.orders.checkout).not.toHaveBeenCalled();
+  } finally {
+    storage.mockRestore();
+  }
+});
+
+it("accepts a remote camera match only after the line reaches the draft", async () => {
+  vi.mocked(api.products.list).mockResolvedValue([milk]);
+  vi.mocked(api.products.matches).mockResolvedValue([water]);
+  await ready();
+  fireEvent.click(screen.getByLabelText(dictionaries.en["pos.scan.open"]));
+  fireEvent.click(await screen.findByText("Camera"));
+  expect(quantities()).toBeUndefined();
+  await act(async () => { await expect(outcome).resolves.toBe("accepted"); });
+  expect(quantities()).toEqual([["a", 1]]);
+});
+
+it.each(["ambiguous", "rejected"] as const)("reports %s without claiming a camera addition", async result => {
+  if (result === "ambiguous") vi.mocked(api.products.list).mockResolvedValue([water, { ...milk, sku: code }]);
+  else code = newCode;
+  await ready();
+  fireEvent.click(screen.getByLabelText(dictionaries.en["pos.scan.open"]));
+  fireEvent.click(await screen.findByText("Camera"));
+  await act(async () => { await expect(outcome).resolves.toBe(result); });
+  expect(quantities()).toBeUndefined();
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
 it("closes the camera for a measured item and waits for explicit quantity confirmation", async () => {
   vi.mocked(api.products.list).mockResolvedValue([{ ...water, unit: "liter" }]);
   await ready();
   fireEvent.click(screen.getByLabelText(dictionaries.en["pos.scan.open"]));
   fireEvent.click(await screen.findByText("Camera"));
   await screen.findByRole("dialog", { name: water.name });
+  await expect(outcome).resolves.toBe("measurement");
   expect(screen.queryByText("Camera")).toBeNull();
   expect(quantities()).toBeUndefined();
   expect(api.orders.checkout).not.toHaveBeenCalled();

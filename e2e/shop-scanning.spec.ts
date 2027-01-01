@@ -6,6 +6,7 @@ import { base, shop, visit } from "./shop";
 async function observe(page: Page, counting: boolean) {
   await page.addInitScript(count => {
     const samples: number[] = [];
+    const commits: number[] = [];
     let begin = 0;
     window.addEventListener("keydown", event => {
       if (event.key === "F9" && !begin) begin = performance.now();
@@ -13,13 +14,24 @@ async function observe(page: Page, counting: boolean) {
       if (!["Tab", "Enter"].includes(event.key)) return;
       const start = performance.now();
       const expected = samples.length + 1;
+      // Keep the frame metric intact. Separately time the first task checkpoint
+      // with the appended line, including synchronous cart and layout work.
+      const list = !count && document.querySelector(".till-lines");
+      if (list) {
+        const observer = new MutationObserver(() => {
+          if (list.querySelectorAll("article").length !== expected) return;
+          commits.push(performance.now() - start);
+          observer.disconnect();
+        });
+        observer.observe(list, { childList: true, subtree: true });
+      }
       const check = () => {
         const total = count
           ? [...document.querySelectorAll<HTMLInputElement>('input[id^="count-"]')].reduce((sum, el) => sum + Number(el.value), 0)
           : document.querySelectorAll(".till-lines article").length;
         if (total !== expected) return void requestAnimationFrame(check);
         samples.push(performance.now() - start);
-        performance.mark("feedback-" + expected, { detail: { samples, elapsed: performance.now() - begin } });
+        performance.mark("feedback-" + expected, { detail: { samples, commits, elapsed: performance.now() - begin } });
       };
       requestAnimationFrame(check);
     }, true);
@@ -33,11 +45,18 @@ async function series(page: Page, codes: string[], counting: boolean) {
     await page.keyboard.press(i % 2 ? "Enter" : "Tab");
     await page.waitForFunction(n => performance.getEntriesByName("feedback-" + n).length, i + 1, { timeout: 4000 });
   }
-  const { samples, elapsed } = await page.evaluate(n =>
+  const { samples, commits, elapsed } = await page.evaluate(n =>
     (performance.getEntriesByName("feedback-" + n)[0] as PerformanceMark).detail, codes.length);
-  const sorted = samples.sort((a: number, b: number) => a - b);
-  const p = (q: number) => Math.round(sorted[Math.ceil(codes.length * q) - 1] * 10) / 10;
-  console.log("SCAN", counting ? "count" : "ticket", JSON.stringify({ n: samples.length, p50: p(.5), p95: p(.95), ms: Math.round(elapsed) }));
+  function percentiles(values: number[]) {
+    const sorted = [...values].sort((a, b) => a - b);
+    const p = (q: number) => Math.round(sorted[Math.ceil(values.length * q) - 1] * 10) / 10;
+    return { p50: p(.5), p95: p(.95) };
+  }
+  if (!counting) expect(commits).toHaveLength(codes.length);
+  console.log("SCAN", counting ? "count" : "ticket", JSON.stringify({
+    n: samples.length, ...percentiles(samples), ms: Math.round(elapsed),
+    ...(counting ? {} : { dom: percentiles(commits) }),
+  }));
 }
 
 for (const locale of ["ar", "en"] as const) {
@@ -90,6 +109,11 @@ for (const locale of ["ar", "en"] as const) {
     await series(page, codes, false);
     await expect(page.locator(".till-lines article")).toHaveCount(30);
     await expect(page.locator(".till-amounts")).toContainText("60.00");
+    await page.reload();
+    await expect(page.locator(".till-lines article")).toHaveCount(codes.length);
+    await expect(page.locator(".till-amounts")).toContainText("60.00");
+    const products = (await (await request.get(base + "/products", { headers })).json()).data;
+    expect(products.map((item: { stockQty: number }) => item.stockQty)).toEqual(codes.map(() => 10));
     expect((await (await request.get(base + "/orders", { headers })).json()).data).toEqual([]);
   });
 }
