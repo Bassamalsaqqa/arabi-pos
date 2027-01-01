@@ -141,7 +141,8 @@ const emptyTender = {
   cash: "", previous: undefined, unconfirmed: undefined, payments: [], quantities: [1], journal: false, extraJournal: false,
 };
 
-async function observeCashKeys(page: Page) {
+async function observeCashKeys(page: Page, timed = false) {
+  if (timed) await page.clock.install();
   // Observe suffixes before the scanner guard consumes them with stopImmediatePropagation.
   await page.addInitScript(() => {
     const events: { time: number; cash: boolean; code: string }[] = [];
@@ -227,24 +228,25 @@ test("short zero-prefixed scans restore cash and consume Enter or Tab", async ({
 // Playwright's Numpad0 can send Insert. Use Chromium's Num Lock digit events.
 async function numpad(page: Page, digits: string, suffix?: string, pause: number | readonly number[] = 0) {
   const keypad = await page.context().newCDPSession(page);
+  // On a busy runner a 70 ms wall-clock gap can cross the 80 ms idle
+  // boundary. Advance both the DOM timestamps and the real guard's timers
+  // together. Untimed hardware-style bursts still use the browser clock.
+  if (pause) await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
   try {
     for (const [index, digit] of [...digits].entries()) {
-      // Anchor each gap to the preceding browser keydown. A slow first CDP
-      // dispatch must not shorten the next pause or shift the rest of the burst.
       if (pause && index) {
         const gap = typeof pause === "number" ? (index === 1 ? pause : 35) : pause[index - 1];
-        await page.evaluate(async interval => {
-          const [previous] = Reflect.get(window, "scanIntervals")(1);
-          const remaining = previous.time + interval - performance.now();
-          if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
-        }, gap);
+        await page.clock.runFor(gap);
       }
       const key = { key: digit, code: "Numpad" + digit, isKeypad: true, windowsVirtualKeyCode: 96 + Number(digit) };
       await keypad.send("Input.dispatchKeyEvent", { ...key, type: "keyDown", text: digit });
       await keypad.send("Input.dispatchKeyEvent", { ...key, type: "keyUp" });
     }
     if (suffix) await page.keyboard.press(suffix);
-  } finally { await keypad.detach(); }
+  } finally {
+    await keypad.detach();
+    if (pause) await page.clock.resume();
+  }
 }
 
 test("an unprefixed numpad EAN-8 cannot enter cash, discount or a split payment", async ({ page, request }) => {
@@ -297,12 +299,14 @@ test("an unprefixed numpad EAN-8 cannot enter cash, discount or a split payment"
 });
 
 test("a steady 70 ms numpad wedge never settles as cash after Tab or a reload", async ({ page, request }) => {
-  await observeCashKeys(page);
+  await observeCashKeys(page, true);
   const { stats } = await prepare(request, page);
   const cash = page.locator("#cash-received");
   const complete = page.locator(".pos-action-primary");
   await cash.focus();
   await numpad(page, "96385074", "Tab", Array(7).fill(70));
+  const keys = await keyEvidence(page, "steady EAN-8", 9);
+  expect(keys.slice(1, -1).map(key => key.gap)).toEqual(Array(7).fill(70));
   await expect(complete).toBeDisabled();
   await page.keyboard.press("F8");
   await expect(complete).toBeDisabled();
@@ -381,7 +385,7 @@ for (const [digits, suffix, partial] of [
 
 for (const [pause, suffix] of [[70, "Tab"], [120, "Tab"], [550, "Tab"], [70, "F8"]] as const) {
   test(`paused numpad cash 1000 after ${pause} ms and ${suffix}`, async ({ page, request }) => {
-    await observeCashKeys(page);
+    await observeCashKeys(page, true);
     const { stats, headers, product } = await prepare(request, page);
     const cash = page.locator("#cash-received");
     await cash.focus();
@@ -469,12 +473,18 @@ test.describe("cash amount review", () => {
     const cadence = mixed ? [70, 120, 35] : [pause, 35, 35];
     const action = keep ? "keep " + previous : "use 1000";
     test(`paused numpad cash ${cadence.join("/")} ms ${suffix} · ${locale} · ${action}`, async ({ page, request }) => {
-      await observeCashKeys(page);
+      await observeCashKeys(page, true);
       const { post, stats, product, headers } = await prepare(request, page);
       const item = await post("/products", { ...tea("Small tea", "000881", product.categoryId), price, stockQty: 1 });
       await page.reload();
+      // The saved ticket can appear before the refreshed catalog and till controls.
+      const teaButton = page.getByRole("button", { name: /^Small tea/ });
+      await expect(teaButton).toBeEnabled();
+      await expect(page.locator(".pos-canvas")).toHaveAttribute("data-scan-ready", "true");
       await page.getByRole("button", { name: /^Delete Still water/ }).click();
-      await page.getByRole("button", { name: /^Small tea/ }).click();
+      await expect(page.locator(".till-lines article")).toHaveCount(0);
+      await teaButton.click();
+      await expect(page.locator(".till-lines article")).toHaveText([/Small tea/]);
       if (split) await recordSplitCard(page);
       const { payments } = await savedCash(page);
       expect(payments).toHaveLength(split ? 1 : 0);
@@ -721,7 +731,7 @@ test("F9 isolates a scan in a PIN dialog and an intentional fast PIN still works
 
 for (const [digits, gap, split] of [["07", 56, false], ["07", 73, true], ["07", 120, false], ["70", 73, false], ["70", 73, true]] as const) {
   test(`paused numpad cash cannot promote a partial middle edit after a failed save · ${digits} at ${gap} ms${split ? " split" : ""}`, async ({ page, request }) => {
-    await observeCashKeys(page);
+    await observeCashKeys(page, true);
     const { stats } = await prepare(request, page);
     if (split) await recordSplitCard(page);
     const cash = page.locator("#cash-received");
