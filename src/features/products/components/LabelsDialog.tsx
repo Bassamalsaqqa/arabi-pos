@@ -16,7 +16,10 @@ function modules(code: string) {
 export default function LabelsDialog({ products, onClose }: { products: Product[]; onClose: () => void }) {
   const { t, locale } = useI18n();
   const money = useMoney();
-  const printable = products.filter(product => modules(product.barcode || "") <= 590);
+  const printable = products.flatMap(product => {
+    const code = product.barcode || product.sku;
+    return code && modules(code) <= 590 ? [{ product, code }] : [];
+  });
   const skipped = products.length - printable.length;
   return <Dialog open onOpenChange={next => { if (!next) onClose(); }}>
     <DialogContent className="max-w-3xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-3xl">
@@ -24,14 +27,14 @@ export default function LabelsDialog({ products, onClose }: { products: Product[
       <div className="min-h-0 overflow-y-auto scroll-soft">
         {skipped > 0 && <p className="mb-3 rounded-xl bg-[hsl(var(--warning-soft))] px-3 py-2 text-sm font-medium text-[hsl(var(--warning))]">{t("catalog.labelsSkipped")} · {skipped}</p>}
         <div id="catalog-label-sheet" className="grid gap-3 sm:grid-cols-2">
-          {printable.map(product => <div key={product.id}
-            className={"min-w-0 break-inside-avoid rounded-xl border border-dashed border-border bg-white p-3 text-center text-black " + (modules(product.barcode!) > 280 ? "col-span-full" : "")}>
+          {printable.map(({ product, code }) => <div key={product.id}
+            className={"min-w-0 break-inside-avoid rounded-xl border border-dashed border-border bg-white p-3 text-center text-black " + (modules(code) > 280 ? "col-span-full" : "")}>
             <div className="flex flex-wrap justify-between gap-2 font-semibold [overflow-wrap:anywhere]">
               <bdi>{catalogName(product, locale)}</bdi>
               <span><bdi>{money(product.price)}</bdi>{product.unit && product.unit !== "piece" && <> / {t(`products.unit.${product.unit}`)}</>}</span>
             </div>
-            <BarcodeSvg value={product.barcode!} />
-            <bdi dir="ltr" className="block font-mono text-sm [overflow-wrap:anywhere]">{product.barcode}</bdi>
+            <BarcodeSvg value={code} />
+            <bdi dir="ltr" className="block font-mono text-sm [overflow-wrap:anywhere]">{code}</bdi>
           </div>)}
         </div>
       </div>

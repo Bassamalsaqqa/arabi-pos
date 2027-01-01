@@ -19,11 +19,12 @@ interface Props {
   product: Product;
   category?: Category;
   selected: boolean;
+  canAdjust?: boolean;
   onSelect: (id: string, add: boolean) => void;
   openDialog: (dialog: { action: ProductAction; product: Product }) => void;
 }
 
-export const ProductRow = memo(function ProductRow({ product: p, category, selected, onSelect, openDialog }: Props) {
+export const ProductRow = memo(function ProductRow({ product: p, category, selected, canAdjust, onSelect, openDialog }: Props) {
   const { locale } = useI18n();
   const name = catalogName(p, locale);
   const label = stockLabel(name, p);
@@ -31,13 +32,13 @@ export const ProductRow = memo(function ProductRow({ product: p, category, selec
     {p.active ? <label className="grid min-h-11 cursor-pointer place-items-center">
       <input className="size-5 accent-primary" type="checkbox" aria-label={label} checked={selected} onChange={event => onSelect(p.id, event.target.checked)} />
     </label> : <span />}
-    <ProductDetails product={p} category={category} name={name} label={label} openDialog={openDialog} />
+    <ProductDetails product={p} category={category} name={name} label={label} canAdjust={canAdjust} openDialog={openDialog} />
   </li>;
 });
 
-type DetailsProps = Pick<Props, "product" | "category" | "openDialog"> & { name: string; label: string };
+type DetailsProps = Pick<Props, "product" | "category" | "canAdjust" | "openDialog"> & { name: string; label: string };
 
-const ProductDetails = memo(function ProductDetails({ product: p, category, name, label, openDialog }: DetailsProps) {
+const ProductDetails = memo(function ProductDetails({ product: p, category, name, label, canAdjust = true, openDialog }: DetailsProps) {
   const act = (action: ProductAction) => openDialog({ action, product: p });
   const { t, locale, dir } = useI18n();
   const photo = catalogImage(p.imageUrl);
@@ -81,7 +82,7 @@ const ProductDetails = memo(function ProductDetails({ product: p, category, name
         {p.cost != null && <div className="text-sm text-muted-foreground [@container(min-width:40rem)]:block">{t("common.cost")} {p.costBasis ? <PurchaseCost product={p} /> : <Money value={p.cost} />}</div>}
       </div>
       <div className="min-w-0 max-w-full">
-        {p.active && p.trackStock ?
+        {canAdjust && p.active && p.trackStock ?
           <Button variant="ghost" className="h-auto min-h-11 max-w-full flex-wrap justify-start gap-x-2 gap-y-1 whitespace-normal rounded-xl bg-muted/45 px-2.5 py-1.5 text-base hover:bg-primary-soft" onClick={() => act("adjust")}>
             <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">
               <Boxes aria-hidden className="size-4" />{t("products.adjustStock")}<span className="sr-only"> {label}</span>
@@ -94,7 +95,7 @@ const ProductDetails = memo(function ProductDetails({ product: p, category, name
       <DropdownMenuTrigger asChild><Button className="col-start-3 row-start-1 min-h-11 min-w-11 [@container(min-width:40rem)]:col-start-5" size="icon" variant="ghost" aria-label={t("common.actions") + " " + label}><Ellipsis /></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56 [&_[role=menuitem]]:min-h-11">
         <DropdownMenuItem onSelect={() => act("edit")}><Pencil />{t("common.edit")}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => act("history")}><History />{t("products.history")}</DropdownMenuItem>
+        {canAdjust && <DropdownMenuItem onSelect={() => act("history")}><History />{t("products.history")}</DropdownMenuItem>}
         {p.active && <DropdownMenuItem onSelect={() => act("duplicate")}><Copy />{t("products.duplicate")}</DropdownMenuItem>}
         <DropdownMenuSeparator />
         {p.active ? <DropdownMenuItem onSelect={() => act("archive")}><Archive />{t("products.archive")}</DropdownMenuItem> :

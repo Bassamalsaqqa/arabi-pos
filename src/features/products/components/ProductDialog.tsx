@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Minus, Plus } from "lucide-react";
 import { AmountInput } from "@/components/AmountInput";
+import { CameraScan } from "@/components/CameraScan";
 import { Money } from "@/components/Money";
 import { QuantityInput } from "@/components/QuantityInput";
 import { QueryState } from "@/components/QueryState";
@@ -17,8 +18,10 @@ import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import type { Category, Product, ProductType, ProductUnit } from "@/types";
 import { catalogImage, catalogName } from "@/utils/catalog";
-import { fitsUnit, formatQuantity, quantityDraft, readQuantityDraft } from "@/utils/numbers";
+import { fitsUnit, formatQuantity, quantityDraft, readQuantityDraft, toWesternDigits } from "@/utils/numbers";
 import { costPreview } from "@/utils/purchases";
+import { resolveScan } from "@/utils/resolveScan";
+import { createClientId } from "@/utils/runtime";
 import { PurchaseCost } from "./PurchaseCost";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
 import { changeProductUnit, productChanges, productDraft, readProduct, types, units } from "../utils/productDraft";
@@ -27,6 +30,8 @@ interface Props {
   product?: Product;
   copyFrom?: Product;
   categories: Category[];
+  products?: readonly Product[];
+  canAdjust?: boolean;
   onClose: () => void;
   onChanged: () => void;
 }
@@ -43,7 +48,7 @@ export function ProductDialog(props: Props) {
     onReload={product => setReload({ product, version: (reload?.version ?? 0) + 1 })} />;
 }
 
-function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onReload }: Props & { onReload: (product: Product) => void }) {
+function ProductEditor({ product, copyFrom, products, canAdjust = true, categories, onClose, onChanged, onReload }: Props & { onReload: (product: Product) => void }) {
   const { locale, t } = useI18n();
   const client = useQueryClient();
   const [opened] = useState(() => product && { ...product, costBasis: product.costBasis && { ...product.costBasis } });
@@ -97,7 +102,17 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
     ? productChanges({ ...before, cost: reviewed.cost ?? undefined, costBasis: exactCost }, data) : {};
   const sameName = copyFrom && data && !data.barcode && !data.sku &&
     (["ar", "en"] as const).some(lang => catalogName(copyFrom, lang).trim().toLowerCase() === catalogName(data, lang).trim().toLowerCase());
-  const disabled = unitConflict || !data || !!sameName || (reviewed && !Object.keys(patch).length) || invalidPhoto;
+  const conflict = useMemo(() => {
+    if (!products) return;
+    const codes = { barcode: draft.barcode, sku: draft.sku };
+    for (const key of ["barcode", "sku"] as const) {
+      if (!codes[key].trim() || codes[key] === initial[key]) continue;
+      const match = resolveScan(products, codes[key]);
+      if (match && (match === "ambiguous" || match.id !== opened?.id)) return { key, match };
+    }
+  }, [draft.barcode, draft.sku, initial, opened, products]);
+  const tooLong = draft.barcode.trim().length > 80;
+  const disabled = unitConflict || !data || !!sameName || !!conflict || tooLong || (reviewed && !Object.keys(patch).length) || invalidPhoto;
   const { submit, error, errorKey, pending, resetError } = useCatalogSave(async () => {
     if (!reviewed) return api.products.create(data!);
     const unitSensitive = "unit" in patch || "price" in patch || "cost" in patch
@@ -196,8 +211,15 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
               <Input autoFocus dir="auto" maxLength={160} autoComplete="off" {...bind("primary")} /></label>
             <div className={field}><label htmlFor="product-price">{t("common.price")}</label>
               <AmountInput explainMoneyError id="product-price" value={draft.price} onValueChange={v => change("price", v)} placeholder="0.00" /></div>
-            <label className={field}>{t("products.barcode")}
-              <Input data-barcode="" dir="ltr" autoComplete="off" maxLength={80} {...bind("barcode")} /></label>
+            <div className={field}>
+              <label htmlFor="product-barcode">{t("products.barcode")}</label>
+              <div className="flex min-w-0 items-center gap-2">
+                <Input id="product-barcode" data-barcode="" dir="ltr" autoComplete="off" className="min-w-0 flex-1"
+                  aria-invalid={tooLong || conflict?.key === "barcode"} {...bind("barcode")} />
+                {products && <CameraScan disabled={pending || unitConflict} onScan={code => change("barcode", toWesternDigits(code.trim()))} />}
+              </div>
+              {tooLong && <span role="alert" className="text-destructive">{locale === "ar" ? "الحد الأقصى 80 حرفاً." : "Use up to 80 characters."}</span>}
+            </div>
             {category}
           </div>
           {sameName && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t("catalog.copyCode")}</p>}
@@ -209,8 +231,8 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
             {draft.trackStock && <div className="space-y-2 pb-3 pt-1">
               <div className={grid + " [overflow-wrap:anywhere]"}>
                 {unit}
-                {product ? <div className={field}>{t("products.stock.current")}
-                  <bdi className="py-2 text-lg font-bold">{formatQuantity(product.stockQty ?? 0, product.unit, locale)}</bdi></div> : quantity("opening")}
+                {product || !canAdjust ? <div className={field}>{t(product ? "products.stock.current" : "catalog.opening")}
+                  <bdi className="py-2 text-lg font-bold">{formatQuantity(product?.stockQty ?? 0, draft.unit, locale)}</bdi></div> : quantity("opening")}
                 {cost}
                 {quantity("threshold")}
               </div>
@@ -229,7 +251,14 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
               <div className={grid}>
                 <label className={field}>{t(locale === "ar" ? "catalog.english" : "catalog.arabic")}
                   <Input dir="auto" maxLength={160} {...bind("secondary")} /></label>
-                <label className={field}>{t("products.sku")}<Input dir="ltr" maxLength={80} {...bind("sku")} /></label>
+                <div className={field}>
+                  <label htmlFor="product-sku">{t("products.sku")}</label>
+                  <Input id="product-sku" dir="ltr" maxLength={80} aria-invalid={conflict?.key === "sku"} {...bind("sku")} />
+                  {!draft.sku.trim() && !draft.barcode.trim() && <Button type="button" size="sm" variant="outline"
+                    onClick={() => change("sku", "P-" + createClientId().replace(/-/g, "").slice(0, 12).toUpperCase())}>
+                    {locale === "ar" ? "إنشاء رمز للملصق" : "Generate label code"}
+                  </Button>}
+                </div>
                 {!draft.trackStock && !exactCost && <>{unit}{cost}</>}
                 <label className={field}>{t("products.type")}
                   <NativeSelect value={draft.productType} onChange={event => change("productType", event.target.value as ProductType)}>
@@ -281,6 +310,11 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
         </fieldset>
       </div>
       <div className="space-y-2">
+        {conflict && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">
+          {t(conflict.key === "sku" ? "products.sku" : "products.barcode")} · {t("catalog.duplicate")}
+          {conflict.match !== "ambiguous" && <> <bdi>{catalogName(conflict.match, locale)}</bdi>
+            {!conflict.match.active && " · " + t("common.inactive")}</>}
+        </p>}
         {unitConflict ? <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">
           {refresh.isError && (locale === "ar" ? "تعذّر تحميل المنتج. " : "Couldn’t reload the product. ")}
           {locale === "ar" ? "تغيّرت وحدة البيع. أعد تحميل المنتج وأدخل تعديلاتك من جديد." :

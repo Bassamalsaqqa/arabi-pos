@@ -12,6 +12,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import { documentScope } from "@/services/preferences";
 import type { Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
 import { catalogName } from "@/utils/catalog";
@@ -60,12 +61,17 @@ export function ChangeDirection({ label, text, decrease, onChange }: {
   </div>;
 }
 
-export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onChanged: () => void }) {
+export function AdjustStockDialog({ product, expectedScanCode, onClose, onChanged }: Props & {
+  expectedScanCode?: string;
+  onChanged: () => void;
+}) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
   const [scope] = useState(documentScope);
   const [retry, setRetry] = useState(() => api.products.pendingAdjustment(product.id));
+  const [scanChanged, setScanChanged] = useState(false);
   const original = retry === "unavailable" ? null : retry?.body;
+  const scanCode = original ? original.expectedScanCode : expectedScanCode;
   const unit = original?.expectedSaleUnit ?? product.unit ?? "piece";
   const [reason, setReason] = useState<(typeof manual)[number]>(() => manual.find(key => key === original?.reason) ?? "restock");
   const [quantity, setQuantity] = useState(() => original
@@ -83,9 +89,13 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
   const { submit, error, pending } = useCatalogSave(async () => {
     if (retry === "unavailable" || scope !== documentScope()) throw new Error("Session changed");
     try {
-      return await api.products.adjustStock(product.id, original ?? { delta, reason, expectedSaleUnit: unit, note: note.trim() || undefined }, retry?.key);
+      return await api.products.adjustStock(product.id, original ?? {
+        delta, reason, expectedSaleUnit: unit, note: note.trim() || undefined,
+        ...(expectedScanCode && { expectedScanCode }),
+      }, retry?.key);
     } catch (cause) {
       if (scope === documentScope()) {
+        if (cause instanceof ApiError && cause.fields?.expectedScanCode) setScanChanged(true);
         void client.invalidateQueries({ queryKey: ["products"] });
         const saved = api.products.pendingAdjustment(product.id);
         setRetry(saved);
@@ -103,12 +113,14 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
   return <Dialog open onOpenChange={next => { if (!next && !pending) onClose(); }}>
     <DialogContent aria-busy={pending} className="max-w-xl rounded-3xl [overflow-wrap:anywhere]">
       <DialogHeader><DialogTitle>{t("products.adjustStock")}</DialogTitle>
-        <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
+        <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi>
+        {scanCode && <bdi dir="ltr" className="text-sm text-muted-foreground">{scanCode}</bdi>}
+      </DialogHeader>
       <div className="grid grid-cols-2 gap-3 rounded-2xl bg-muted/60 p-3.5 text-sm">
         <div>{t("products.stock.current")}<bdi className="mt-0.5 block text-xl font-bold tabular-nums">{formatQuantity(current, product.unit, locale)}</bdi></div>
         <div aria-live="polite">{t("products.stock.preview")}<bdi className="mt-0.5 block text-xl font-bold tabular-nums">{valid && !retry ? formatQuantity(after, product.unit, locale) : "—"}</bdi></div>
       </div>
-      <fieldset disabled={pending || !!retry} className={`grid min-w-0 gap-3 text-sm font-medium ${correction ? "" : "sm:grid-cols-2"}`}>
+      <fieldset disabled={pending || !!retry || scanChanged} className={`grid min-w-0 gap-3 text-sm font-medium ${correction ? "" : "sm:grid-cols-2"}`}>
         <label className="grid min-w-0 content-start gap-1">{t("products.adjust.reason")}
           <NativeSelect value={reason} onChange={event => {
             setReason(event.target.value as typeof reason);
@@ -128,11 +140,13 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
         <label className="col-span-full grid gap-1">{t("common.note")}<Input dir="auto" value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label>
       </fieldset>
       {(retry || error) && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">
-        {retry === "unavailable" ? t("tender.cannotSave") : retry ? t("catalog.noSave") : error}
+        {scanChanged ? (locale === "ar" ? "تغيّر المنتج المرتبط بالرمز. لم يتغيّر المخزون. أغلق النافذة وامسح الرمز من جديد."
+          : "This code no longer identifies the product. Stock was not changed. Close and scan again.")
+          : retry === "unavailable" ? t("tender.cannotSave") : retry ? t("catalog.noSave") : error}
       </p>}
       <DialogFooter className="flex-row [&>button]:w-auto">
         <Button variant="outline" onClick={onClose} disabled={pending}>{t(retry ? "common.close" : "common.cancel")}</Button>
-        <Button disabled={pending || retry === "unavailable" || error === t("catalog.stale") || (!original && !valid)} className="flex-1 sm:flex-none" onClick={() => submit()}>{t(pending ? "common.loading" : retry ? "common.retry" : "common.save")}</Button>
+        <Button disabled={pending || scanChanged || retry === "unavailable" || error === t("catalog.stale") || (!original && !valid)} className="flex-1 sm:flex-none" onClick={() => submit()}>{t(pending ? "common.loading" : retry ? "common.retry" : "common.save")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;
