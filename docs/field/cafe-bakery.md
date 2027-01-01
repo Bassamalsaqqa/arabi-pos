@@ -11,7 +11,9 @@
 
 **Bakery.** Internal SKU `KAAK-01` resolved without a barcode. Posting 18 finished pieces at a catalog cost of 1.25 via `restock` and replaying the same key produced one movement, no purchase receipt and no bill. History showed 18 → 12 after sale → 13 after returning one to stock → 12 after `damage` → 10 after `waste`. The Arabic notes distinguished breakage from expiry. History linked the sale and refund to their receipts and showed each change, balance, branch, unit and actor. Movement costs were checked in storage.
 
-Damage of 1.25 and expiry of 2.50 reduced inventory. Neither posted an expense. Reported estimated profit stayed at 11.25. Deducting those losses separately gives 7.50.
+Damage of 1.25 and expiry recorded as waste of 2.50 reduced inventory. Neither posted a cash expense. Gross margin and the legacy estimate stay at 11.25. Net inventory losses are 3.75. The estimate after losses and expenses is 7.50. A [separate browser case](../../e2e/inventory-profit.spec.ts) uses five sold pieces to match the net quantity, then adds a 2.00 expense for a final 5.50.
+
+صافي خسائر المخزون ٣٫٧٥ ₪، منها ١٫٢٥ ₪ تلف و٢٫٥٠ ₪ بضاعة منتهية الصلاحية. يبقى من مجمل الربح ٧٫٥٠ ₪. لا تسجّل الخسارة نفسها كمصروف مرة أخرى.
 
 **Corrected API reporting discrepancy.** At `474d7dbf`, we repeated the café quote and refund with `restock` on the untracked cup. The [till](../../src/features/pos/components/RefundDialog.tsx#L80) excludes that choice. In a separate API check Laravel accepted it, [skipped stock](../../backend/app/Support/ReturnStock.php#L34) and [recovered cost](../../backend/app/Support/ReportingService.php#L16). Cash stayed at 15.00 while daily margin rose to 10.50, overstating it by 2.25. Both new tests reproduced that discrepancy. Reports now retain the cost of all three cups, including when the tracking flag is missing and the original sale has no stock movement. A legacy bakery sale with a matching movement still recovers one unit of cost. The fix leaves quote IDs, terminal reservations, posted receipts, payments and stock history unchanged. Recomputed margins can change on affected historical returns.
 

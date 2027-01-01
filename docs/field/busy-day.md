@@ -12,6 +12,7 @@ The operator reloads each draft and checks its supplier, quantities, units and p
 | --- | --- |
 | Supplier balances | Three bills of ₪1,423.75 less three payments of ₪50.25 leave ₪1,373.50 each and ₪4,120.50 outstanding. |
 | Sales | Four baskets at ₪14.15 each yield ₪56.60 sales. Each basket costs ₪9.10, leaving ₪20.20 total gross margin. |
+| Inventory result | Two missing cartons at ₪6.25 less two extra pieces at ₪0.75 give ₪11.00 net loss. ₪20.20 gross margin less ₪11.00 leaves ₪9.20. No expense was posted. |
 | Drawer | ₪200.00 + ₪56.60 − ₪150.75 = ₪105.85. Supplier payments do not count as expenses. Closing difference is zero. |
 | Stock | 408 cartons and 1,887 pieces received. Four baskets remove four cartons and 12 pieces. Two counts each remove one carton and add one piece. Final stock is 402 cartons and 1,877 pieces. |
 | Valuation | ₪4,271.25 received − ₪36.40 sold − ₪11.00 net count loss = ₪4,223.85 at fixture costs. |

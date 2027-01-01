@@ -21,5 +21,5 @@ In Products → History, select **Show more** until the branch history is comple
 ## Unsupported or separate decisions
 
 - [Roles](../../backend/app/Support/RoleAbilities.php) have no dedicated stock clerk. [Approval](../../backend/app/Support/StockCountService.php#L75) requires a complete scope. Select shelf items explicitly. There is no shelf ledger or partial posting.
-- [Prepared food and bakery](cafe-bakery.md) use entered costs and manual adjustments. No automatic ingredient consumption, production batches, lot or expiry tracking. Damage and waste reduce stock without expensing the loss. Bakery margin of ₪11.25 leaves ₪7.50 after those losses.
+- [Prepared food and bakery](cafe-bakery.md) use entered costs and manual adjustments. No automatic ingredient consumption, production batches, lot or expiry tracking. Damage and waste reduce the after-loss estimate without posting a cash expense. Bakery margin of ₪11.25 leaves ₪7.50 after those losses.
 - No sample-reset preview, expiring invitation grant or proven offline posting. Use separate practice companies. Keep [operational gates](README.md#before-real-use) separate, including delivered alerts, off-site restore, credential and Figma confirmations, merchant setup, local approvals and seven reconciled pilot days.

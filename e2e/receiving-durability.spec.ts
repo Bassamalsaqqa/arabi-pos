@@ -118,3 +118,43 @@ test("150 clean delivery lines survive interruptions before the first exception"
   await expect(quantities()).toHaveCount(0);
   await expect(vendor()).not.toHaveValue(supplier.id);
 });
+
+test("Arabic receiving warns on denied storage and deliberate discard survives reopening", async ({ page, request }) => {
+  const { headers, session } = await shop(request, "blank");
+  const response = await request.post(base + "/suppliers", {
+    headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { name: "نابلس" },
+  });
+  const supplier = (await response.json()).data;
+  await visit(page, session.token, "/purchase-orders", "ar");
+  const main = page.getByRole("main");
+  const start = main.getByRole("button", { name: "استلام بلا طلب سابق", exact: true });
+  const vendor = main.getByRole("combobox").first();
+  await start.click();
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("pos.receiving.v2:")) throw new DOMException("Full", "QuotaExceededError");
+      save.call(this, key, value);
+    };
+  });
+  await vendor.selectOption(supplier.id);
+  await expect(main.getByText(/أبقِ الصفحة مفتوحة/)).toBeVisible();
+  await expect(vendor).toHaveValue(supplier.id);
+  // The warning explicitly says to keep the page open. Simulate a fresh session
+  // with working storage and verify that no unsaved supplier was claimed.
+  await page.reload();
+  await start.click();
+  await expect(vendor).toBeEnabled();
+  await expect(vendor).toHaveValue("");
+  await vendor.selectOption(supplier.id);
+  await page.reload();
+  await start.click();
+  await expect(vendor).toHaveValue(supplier.id);
+  await main.getByRole("button", { name: /احذف العدّ المحفوظ/ }).click();
+  await expect(vendor).toHaveValue("");
+  await page.reload();
+  await start.click();
+  await expect(vendor).toBeEnabled();
+  await expect(vendor).toHaveValue("");
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("pos.receiving.v2:")))).toEqual([]);
+});
