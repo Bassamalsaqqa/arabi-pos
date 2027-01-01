@@ -4,7 +4,7 @@
 
 This draft builds on [5976a169](https://github.com/Bassamalsaqqa/arabi-pos/commit/5976a169a90247eb19338ec3573d3df9445dda72). No accounts, company records, menus, subscriptions or balances were changed on the hosted installation. All new posting evidence uses disposable fixtures. Results for the installed release are recorded separately in the [production checklist](../PRODUCTION_CHECKLIST.md).
 
-Application revision [f6c7e122](https://github.com/Bassamalsaqqa/arabi-pos/commit/f6c7e1229a70be804c3f74985a462dfa56497426). Check the draft PR for CI on the evidence revision. [Checkout timing](scan-profile.md) · [Remaining acceptance checks](acceptance-gaps.md)
+Application revision [c07d9842](https://github.com/Bassamalsaqqa/arabi-pos/commit/c07d9842a099786e291fa4b7bc2ddd09424bcbd2). Check the draft PR for CI on the evidence revision. [Checkout timing](scan-profile.md) · [Remaining acceptance checks](acceptance-gaps.md)
 
 [Workflow matrix](coverage.md) · [Control index](surfaces.md) · [Measured actions](actions.md) · [Short successful paths](short-paths.md) · [153-product day](busy-day.md) · [Delivery and scanning](store-workflows.md) · [Physical worksheet](../studio/field-trial.md)
 

@@ -29,6 +29,10 @@ Saving starts with the first meaningful edit, including a successful scan. Reope
 
 يبدأ الحفظ من أول تعديل، حتى لو نجحت كل المسحات. ارجع من المتصفح نفسه بالحساب والفرع ونقطة البيع نفسها. إذا أنشأت مسودة طلب شراء، افتح الطلب واختر **مراجعة الاستلام**. راجع المورد والكميات والتكاليف ورقم الفاتورة. إذا تعذّر الحفظ، أبقِ الصفحة مفتوحة. إذا انقطع الاتصال أثناء التأكيد، تحقّق من العملية السابقة قبل بدء استلام جديد.
 
+If another tab changes the same delivery, stop and compare the physical count. **Reload current count** replaces unsaved local edits with the current saved copy. If the original request is still unconfirmed, **Try again** sends its exact details with the same key. Do not enter a second delivery. To abandon an editable count, use **Discard saved count and start over**. Leaving the page preserves the draft.
+
+إذا تغيّر الاستلام في نافذة أخرى، راجع البضاعة قبل تحميل العدّ المحفوظ. سيحلّ محل التعديلات غير المحفوظة. عند انقطاع الردّ اختر **حاول مرة أخرى** لإعادة الطلب نفسه. لا تُدخل الاستلام من جديد.
+
 When enabled and supported, one short pulse means an addition and two pulses mean rejection. Reading a code, locating a line and asking for a weight do not confirm a quantity. Check the displayed count before posting. A UPC-A label has the same bars as the corresponding EAN-13 beginning with zero. The bundled decoder can return 12 digits for both. Code 128 can encode all 13 literally. Compare readers during setup and keep one owner for a physical label.
 
 ## Evidence by task

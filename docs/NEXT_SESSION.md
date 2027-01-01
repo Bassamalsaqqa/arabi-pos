@@ -6,7 +6,7 @@
 
 ## Field audit · draft only
 
-The [field review](field/README.md) and [store workflows](field/store-workflows.md) at code revision `f6c7e1229a70be804c3f74985a462dfa56497426` follow the installed practice build below. Review the [financial cases](field/financial.md), [classification and label proposal](field/legacy.md) and [operator refresh](field/admin.md) before considering any rollout. No hosted records were inspected or changed in this pass. The [search trial](field/profile.md) did not reproduce the isolated five-second stall. Preserve the field measurement requirement. Keep commercial use and changes to existing companies on hold.
+The [field review](field/README.md) and [store workflows](field/store-workflows.md) at code revision `c07d9842a099786e291fa4b7bc2ddd09424bcbd2` follow the installed practice build below. Review the [financial cases](field/financial.md), [classification and label proposal](field/legacy.md) and [operator refresh](field/admin.md) before considering any rollout. No hosted records were inspected or changed in this pass. The [search trial](field/profile.md) did not reproduce the isolated five-second stall. Preserve the field measurement requirement. Keep commercial use and changes to existing companies on hold.
 
 See the [public menu tile measurements](performance/menu-cues.md) for the local 960-item comparison.
 

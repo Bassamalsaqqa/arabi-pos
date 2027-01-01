@@ -19,6 +19,10 @@ The Chromium fixture uses a 390 × 844 viewport, local Laravel, SQLite and a syn
 
 The expected bill is 147 × ₪2.00 + 2 × 0.5 × ₪2.00 + 3 × ₪2.25 = **₪302.75**. A separate Arabic check denies storage writes, checks the visible warning, restores storage, saves a supplier selection, discards it and reopens the form. Storage failure requires keeping the page open. The test deliberately reloads to verify the failed save is never presented as successful.
 
+The two-tab case drops the purchase draft creation response before stock posting. A second tab must reload the reserved count and cannot change its scan mode or quantity. Its retry must preserve the original key and body, return the original order ID and leave exactly one draft. This is distinct from losing the later confirmation reply.
+
+Independent review identified competing tab writes, ambiguous creation, changed price quotes and a failed storage reservation that could bypass revalidation. [Regression tests](../../src/test/draft-purchase-scanning.test.tsx) cover automatic costs changing from ₪5 to ₪8 or unknown, explicit supplier prices, failed reservation before sending and interrupted cleanup after success. A corrupt pending request stays blocked. Reconcile purchase history with the manager before any replacement. Browser storage cannot prove the server outcome by itself.
+
 This is a browser simulation. It does not test process eviction, a complete device restart, a physical lens, actual handheld scanner timing or offline financial posting. Use the [field worksheet](../studio/field-trial.md) on real equipment.
 
 ## Owner result
@@ -39,3 +43,7 @@ npx vitest run --maxWorkers=1 src/test/receiving-checkpoint.test.ts src/test/rep
 cd backend
 APP_ENV=testing DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL='' php artisan test --filter='ReportApiTest|BusyDayTest|CafeBakeryTest|InventoryTransferApiTest'
 ```
+
+## Local verification
+
+At application revision `c07d9842`, all three Chromium recovery cases passed with retries disabled. The earlier integrated seven-case run at `ffe2dc8d` covered those flows, both owner report languages and both direct-delivery exception journeys. After the quota follow-up, the direct draft suite passed 21 cases. SQLite passed 620 tests with 19,868 assertions and skipped 79 MySQL-only cases on the same backend. Hosted verification is recorded on the draft PR. No installation or live record was changed.
