@@ -16,8 +16,8 @@ export function productDraft(product: Product | undefined, locale: StoreLocale) 
     barcode: product?.barcode ?? "", sku: product?.sku ?? "", imageUrl: product?.imageUrl ?? "",
     modifierGroupIds: product?.modifierGroupIds ?? [],
     soldOut: product?.soldOut ?? false, active: product?.active ?? true,
-    trackStock: product?.trackStock ?? false, opening: quantityDraft(product?.unit),
-    threshold: quantityDraft(product?.unit, product?.lowStockThreshold),
+    trackStock: product?.trackStock ?? false, opening: quantityDraft(),
+    threshold: product?.lowStockThreshold == null ? quantityDraft() : quantityDraft(product.unit, product.lowStockThreshold),
     reenter: { opening: false, threshold: false },
     unit: product?.unit ?? "piece", productType: product?.productType ?? "retail_item",
     menuVisible: product?.menuVisible ?? true, menuSortOrder: String(product?.menuSortOrder ?? 0),
@@ -32,7 +32,7 @@ export function changeProductUnit(draft: Draft, unit: ProductUnit): Draft {
   const needsEntry = (key: keyof Draft["reenter"]) => draft[key].text
     ? readQuantityDraft(draft[key]) !== 0 : draft.reenter[key];
   return {
-    ...draft, unit, newUnitCost: "", opening: quantityDraft(unit), threshold: quantityDraft(unit),
+    ...draft, unit, newUnitCost: "", opening: quantityDraft(), threshold: quantityDraft(),
     reenter: { opening: needsEntry("opening"), threshold: needsEntry("threshold") },
   };
 }

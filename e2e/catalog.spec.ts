@@ -666,8 +666,8 @@ for (const locale of ["ar", "en"] as const) {
     await dialog.getByRole("combobox", { name: ar ? "وحدة البيع" : "Sale unit", exact: true }).selectOption("kg");
     await expect(opening).toBeEmpty();
     await expect(save).toBeDisabled();
-    await expect(opening).toHaveAccessibleName(ar ? / غ$/ : / g$/);
-    await opening.fill(ar ? "٢٥٠" : "250");
+    await expect(opening).toHaveAccessibleName(ar ? / كغ$/ : / kg$/);
+    await opening.fill(ar ? "٠٫٢٥٠" : "0.250");
     await expect(save).toBeEnabled();
     expect(await accessibilityFailures(page)).toEqual([]);
     await capture("product-tracked");
@@ -695,7 +695,7 @@ for (const locale of ["ar", "en"] as const) {
     await expect(search).toHaveValue("٠٠٠٩٠٠٠");
     await page.getByRole("button", { name: new RegExp(ar ? "تعديل المخزون" : "Adjust stock") }).click();
     await dialog.getByRole("combobox", { name: ar ? "السبب" : "Reason", exact: true }).selectOption("waste");
-    await dialog.getByRole("textbox", { name: ar ? / غ$/ : / g$/ }).fill("125");
+    await dialog.getByRole("textbox", { name: ar ? / كغ$/ : / kg$/ }).fill("0.125");
     await save.click();
     await expect(dialog).toBeHidden();
     expect((await lookup()).stockQty).toBe(0);

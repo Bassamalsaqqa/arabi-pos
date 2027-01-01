@@ -33,6 +33,18 @@ for (const locale of ["ar", "en"] as const) {
       await dialog.locator("#product-price").fill("10");
       await dialog.getByRole("switch", { name: ar ? "تتبع المخزون" : "Track stock" }).tap();
       await unit.selectOption(baseUnit);
+      const alertUnit = dialog.getByRole("combobox", { name: ar ? /حد التنبيه/ : /Low-stock threshold/ });
+      await expect(entryUnit).toHaveValue("base");
+      await expect(alertUnit).toHaveValue("base");
+      const amount = baseUnit === "liter" ? "12" : "15";
+      await opening.fill(amount);
+      await threshold.fill("3");
+      await expect(opening).toHaveAccessibleDescription(amount + "000 " + suffix);
+      await expect(threshold).toHaveAccessibleDescription("3000 " + suffix);
+      await entryUnit.selectOption("small");
+      await expect(opening).toHaveValue(amount + "000");
+      await alertUnit.selectOption("small");
+      await expect(threshold).toHaveValue("3000");
       await expect(opening).toHaveAccessibleName(new RegExp(" " + suffix + "$"));
       await expect(threshold).toHaveAccessibleName(new RegExp(" " + suffix + "$"));
       await opening.fill(ar ? "٢٥٠" : "250");
@@ -65,6 +77,9 @@ for (const locale of ["ar", "en"] as const) {
       await dialog.getByRole("combobox", { name: ar ? "السبب" : "Reason", exact: true }).selectOption("correction");
       const qty = dialog.locator("#adjust-quantity");
       const preview = dialog.locator('[aria-live="polite"]');
+      const correctionUnit = dialog.locator('select:has(option[value="small"])');
+      await expect(correctionUnit).toHaveValue("base");
+      await correctionUnit.selectOption("small");
       await button(decrease).tap();
       await qty.fill("251");
       await expect(save).toBeDisabled();

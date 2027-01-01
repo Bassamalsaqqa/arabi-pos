@@ -66,7 +66,8 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
   const [retry, setRetry] = useState(() => api.products.pendingAdjustment(product.id));
   const original = retry === "unavailable" ? null : retry?.body;
   const [reason, setReason] = useState<(typeof manual)[number]>(() => manual.find(key => key === original?.reason) ?? "restock");
-  const [quantity, setQuantity] = useState(() => quantityDraft(product.unit, original ? (reason === "correction" ? original.delta : Math.abs(original.delta)) : undefined));
+  const [quantity, setQuantity] = useState(() => original
+    ? quantityDraft(product.unit, reason === "correction" ? original.delta : Math.abs(original.delta)) : quantityDraft());
   const [note, setNote] = useState(original?.note ?? "");
   const [decrease, setDecrease] = useState(false);
   const correction = reason === "correction";
@@ -116,7 +117,7 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
         {correction && <ChangeDirection label={t("products.adjust.delta")} text={quantity.text} decrease={decrease}
           onChange={(subtract, text) => { setDecrease(subtract); setQuantity({ ...quantity, text }); }} />}
         <div className="grid min-w-0 gap-1">
-          <QuantityInput id="adjust-quantity" autoFocus unit={product.unit ?? "piece"} signed={correction}
+          <QuantityInput showConversion id="adjust-quantity" autoFocus unit={product.unit ?? "piece"} signed={correction}
             label={t(correction ? "products.adjust.delta" : "products.stockQty")} value={quantity} onValueChange={setQuantity} />
           {!retry && after < 0 && <span role="alert" className="text-destructive">{t("products.stock.negativeInvalid")}</span>}
           {!fitsUnit(delta, product.unit) && <span role="alert" className="text-destructive">{t("catalog.whole")}</span>}

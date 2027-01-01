@@ -131,8 +131,8 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
   </label>;
   const costKey = replaceBasis ? "newUnitCost" : "cost";
   const cost = <div className={field}><label htmlFor="product-cost">{t("common.cost")}
-    {replaceBasis && " / " + t(`products.unit.${draft.unit}`)}</label>
-    <AmountInput id="product-cost" value={draft[costKey] ?? ""} onValueChange={v => change(costKey, v)}
+    {" / " + t(`products.unit.${draft.unit}`)}</label>
+    <AmountInput explainMoneyError id="product-cost" value={draft[costKey] ?? ""} onValueChange={v => change(costKey, v)}
       placeholder={replaceBasis ? undefined : "0.00"} disabled={draft[costKey] === null}
       aria-describedby={replaceBasis ? "product-cost-review" : undefined} aria-invalid={replaceBasis && draft.newUnitCost === ""} />
     {replaceBasis && <>
@@ -166,7 +166,7 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
     const whole = amount != null && !fitsUnit(amount, draft.unit);
     const id = "product-" + key;
     return <div className={field}>
-      <QuantityInput id={id} label={t(key === "opening" ? "catalog.opening" : "products.lowStockThreshold")}
+      <QuantityInput showConversion id={id} label={t(key === "opening" ? "catalog.opening" : "products.lowStockThreshold")}
         unit={draft.unit} value={value} onValueChange={v => change(key, v)} placeholder="0"
         aria-invalid={missing || whole} aria-describedby={missing || whole ? id + "-error" : undefined} />
       {(missing || whole) && <span role="alert" id={id + "-error"} className="text-destructive">
@@ -191,7 +191,7 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
             <label className={field}>{t("common.name")}
               <Input autoFocus dir="auto" maxLength={160} autoComplete="off" {...bind("primary")} /></label>
             <div className={field}><label htmlFor="product-price">{t("common.price")}</label>
-              <AmountInput id="product-price" value={draft.price} onValueChange={v => change("price", v)} placeholder="0.00" /></div>
+              <AmountInput explainMoneyError id="product-price" value={draft.price} onValueChange={v => change("price", v)} placeholder="0.00" /></div>
             <label className={field}>{t("products.barcode")}
               <Input data-barcode="" dir="ltr" autoComplete="off" maxLength={80} {...bind("barcode")} /></label>
             {category}

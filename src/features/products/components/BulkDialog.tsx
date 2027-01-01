@@ -103,7 +103,7 @@ export function BulkDialog({ selected, onClose, onChanged }: {
             </NativeSelect>
           </label> : <div className="grid content-start gap-1.5">
             <label htmlFor="bulk-value">{t(percent ? "catalog.percent" : price ? "common.price" : "common.cost")}</label>
-            <AmountInput id="bulk-value" signed={percent} value={draft} onValueChange={setDraft} />
+            <AmountInput explainMoneyError id="bulk-value" signed={percent} value={draft} onValueChange={setDraft} />
           </div>}
         </fieldset>
         <div className="divide-y rounded-2xl bg-muted/40 px-3">

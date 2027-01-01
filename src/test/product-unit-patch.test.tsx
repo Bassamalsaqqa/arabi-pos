@@ -47,6 +47,51 @@ describe.each(["en", "ar"])("serialized product edits in %s", locale => {
     return { patches, onChanged };
   }
 
+  it.each(["liter", "kg"] as const)("starts in %s and converts each entry independently", unit => {
+    vi.stubGlobal("React", React);
+    localStorage.setItem("pos.locale", locale);
+    vi.stubGlobal("fetch", async () => Response.json({ data: [] }));
+    render(<QueryClientProvider client={new QueryClient()}><I18nProvider>
+      <ProductDialog categories={[]} onChanged={vi.fn()} onClose={vi.fn()} />
+    </I18nProvider></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("switch", { name: ar ? "تتبع المخزون" : "Track stock" }));
+    fireEvent.change(screen.getByRole("combobox", { name: ar ? "وحدة البيع" : "Sale unit" }), { target: { value: unit } });
+    const opening = screen.getByRole("combobox", { name: ar ? /الكمية الافتتاحية/ : /Opening quantity/ });
+    const alert = screen.getByRole("combobox", { name: ar ? /حد التنبيه/ : /Low-stock threshold/ });
+    const amount = unit === "liter" ? "12" : "15";
+    const saleUnit = unit === "liter" ? (ar ? "لتر" : "Liter") : (ar ? "كغ" : "kg");
+    expect(document.getElementById("product-cost")).toHaveAccessibleName((ar ? "التكلفة" : "Cost") + " / " + saleUnit);
+    const suffix = unit === "liter" ? (ar ? "مل" : "ml") : (ar ? "غ" : "g");
+    enter("product-opening", amount);
+    enter("product-threshold", ar ? "٣" : "3");
+    fireEvent.change(opening, { target: { value: "base" } });
+    expect(document.getElementById("product-opening")).toHaveValue(amount);
+    expect(alert).toHaveValue("base");
+    expect(document.getElementById("product-opening")).toHaveAccessibleDescription(amount + "000 " + suffix);
+    expect(document.getElementById("product-threshold")).toHaveAccessibleDescription("3000 " + suffix);
+    fireEvent.change(opening, { target: { value: "small" } });
+    expect(document.getElementById("product-opening")).toHaveValue(amount + "000");
+    expect(document.getElementById("product-threshold")).toHaveValue("3");
+  });
+
+  it("explains invalid prices and accepts corrected Arabic decimals", async () => {
+    const { patches, onChanged } = open(tea);
+    for (const value of ["-1", "−1"]) {
+      enter("product-price", value);
+      expect(screen.getByRole("alert")).toHaveTextContent(ar ? "سالب" : "negative");
+      expect(save()).toBeDisabled();
+    }
+    enter("product-price", "12.345");
+    expect(screen.getByRole("alert")).toHaveTextContent(ar ? "منزلتين" : "two decimal");
+    expect(save()).toBeDisabled();
+    enter("product-price", "١٢٫٥٠");
+    expect(document.getElementById("product-price")).toHaveValue("12.50");
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(save());
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(patches).toStrictEqual([{ price: 12.5, expectedSaleUnit: "kg" }]);
+  });
+
   it("blocks an old kg price after another editor switches to pieces, then reloads the new price", async () => {
     const { patches, onChanged } = open(tea, { ...tea, unit: "piece", price: 1 });
     enter("product-price", ar ? "٩" : "9");

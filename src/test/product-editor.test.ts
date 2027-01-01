@@ -32,13 +32,26 @@ describe("catalog editing", () => {
       expect(readProduct({ ...draft, [key]: quantityDraft(unit, 0.5) }, "en")).toBeNull();
     }
     const changed = changeProductUnit(changeProductUnit(draft, "kg"), "liter");
-    expect(changed.opening).toEqual({ text: "", small: true });
-    expect(changed.threshold).toEqual({ text: "", small: true });
+    expect(changed.opening).toEqual({ text: "", small: false });
+    expect(changed.threshold).toEqual({ text: "", small: false });
     const entered = { ...changed, opening: { text: "٢٥٠", small: true } };
     expect(readProduct(entered, "en")).toBeNull();
     expect(readProduct({ ...entered, threshold: { text: "0.125", small: false } }, "en"))
       .toMatchObject({ unit: "liter", stockQty: 0.25, lowStockThreshold: 0.125 });
     expect(readProduct({ ...entered, threshold: { text: "0", small: true } }, "en")?.lowStockThreshold).toBe(0);
+  });
+
+  it.each([["liter", 12], ["kg", 15]] as const)("saves and reopens %s with a three-unit alert", (unit, stockQty) => {
+    const draft = changeProductUnit(productDraft(undefined, "en"), unit);
+    const saved = readProduct({ ...draft, primary: "Test", price: "12.50", cost: "4.25", trackStock: true,
+      opening: { ...draft.opening, text: String(stockQty) }, threshold: { ...draft.threshold, text: "3" } }, "en")!;
+    expect(saved).toMatchObject({ unit, price: 12.5, cost: 4.25, stockQty, lowStockThreshold: 3 });
+    const edit = productDraft({ ...saved, id: "test", storeId: "s" }, "en");
+    expect(edit.threshold).toEqual({ text: "3", small: false });
+    expect(edit.cost).toBe("4.25");
+    expect(edit.price).toBe("12.50");
+    const converted = readProduct({ ...edit, threshold: quantityDraft(unit, 3, true) }, "en")!;
+    expect(productChanges(readProduct(edit, "en")!, converted)).toStrictEqual({});
   });
 
   it("resets a hidden threshold in the same update as a sale unit change", () => {
