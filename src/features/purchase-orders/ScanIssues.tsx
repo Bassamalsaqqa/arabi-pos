@@ -100,16 +100,24 @@ function IssueRow({ issue, title, messages, retry, leaveOut, register }: Props &
   </li>;
 }
 
-export function RecoveryNotice({ failed, unreadable, restored, clear }: {
-  failed: boolean; unreadable: boolean; restored: boolean; clear: () => boolean;
+export function RecoveryNotice({ failed, unreadable, restored, active, clear, retry, reset, locked }: {
+  failed: boolean; unreadable: boolean; restored: boolean; active: boolean; locked: boolean;
+  clear: () => boolean; retry: () => boolean; reset: () => void;
 }) {
-  const ar = useI18n().locale === "ar";
-  if (unreadable) return <div className="space-y-2">
-    <p role="alert">{ar ? "تعذّر فتح العدّ المحفوظ. أعد العدّ من البداية." : "The saved count could not be opened. Count again from the beginning."}</p>
-    <Button type="button" className="whitespace-normal" onClick={clear}>{ar ? "احذف العدّ المحفوظ وابدأ من جديد" : "Discard saved count and start over"}</Button>
+  const { locale, t } = useI18n();
+  const ar = locale === "ar";
+  if (locked || !(active || failed || unreadable)) return null;
+  return <div className="flex flex-wrap items-center gap-2">
+    {failed ? <>
+      <p role="alert" className="text-destructive">{ar ? "تعذّر تحديث العدّ المحفوظ. أبقِ الصفحة مفتوحة وراجع الكميات." :
+        "Could not update the saved count. Keep this page open and check quantities."}</p>
+      <Button type="button" variant="outline" onClick={() => unreadable ? reset() : retry()}>{t("common.retry")}</Button>
+    </> : unreadable ? <p role="alert">{ar ? "تعذّر فتح العدّ المحفوظ. أعد العدّ من البداية." :
+      "The saved count could not be opened. Count again from the beginning."}</p> :
+      <p role="status">{restored ? (ar ? "استُعيد العدّ السابق. راجع الكميات قبل التأكيد." :
+        "Previous count restored. Check quantities before confirming.") : (ar ? "العدّ محفوظ على هذا الجهاز" : "Count saved on this device")}</p>}
+    <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => clear() && reset()}>
+      {ar ? "احذف العدّ المحفوظ وابدأ من جديد" : "Discard saved count and start over"}
+    </Button>
   </div>;
-  if (failed) return <p role="alert" className="text-destructive">{ar ? "تعذّر تحديث العدّ المحفوظ. أبقِ الصفحة مفتوحة وراجع الكميات." :
-    "Could not update the saved count. Keep this page open and check quantities."}</p>;
-  return restored ? <p role="status">{ar ? "استُعيد العدّ السابق. راجع الكميات قبل التأكيد." :
-    "Previous count restored. Check quantities before confirming."}</p> : null;
 }

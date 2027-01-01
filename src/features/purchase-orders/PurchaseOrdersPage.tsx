@@ -42,8 +42,13 @@ function PendingNotice({ id }: { id: string }) {
 }
 
 export default function PurchaseOrdersPage() {
-  const { t, locale } = useI18n();
   const { tenant, selectedStore, user, register } = useAuth();
+  return <Orders key={JSON.stringify([tenant?.id, selectedStore?.id, user?.id, register?.id])} />;
+}
+
+function Orders() {
+  const { t, locale } = useI18n();
+  const { selectedStore } = useAuth();
   const { store } = useStore();
   const client = useQueryClient();
   const money = useMoney();
@@ -75,7 +80,7 @@ export default function PurchaseOrdersPage() {
   const rows = history.data?.pages.flatMap(page => page.rows);
   if (delivery) return <PageContainer><ReceivePurchase order={delivery} reviewed={reviewed}
     onSaved={save} onCancel={() => save(delivery, reviewed)} /></PageContainer>;
-  if (adding) return <PageContainer><DraftPurchase key={register?.id} direct={adding === "delivery"} onSaved={(order, ids) => {
+  if (adding) return <PageContainer><DraftPurchase direct={adding === "delivery"} onSaved={(order, ids) => {
     // A replay can return a newer order. Show its current state for review.
     if (adding !== "delivery" || order.status !== "draft" || order.revision !== 1 || recovery(order)) return save(order, ids);
     setReviewed(ids);
@@ -89,7 +94,7 @@ export default function PurchaseOrdersPage() {
   // replace them or overwrite the result of the POST.
   const checkingReceipt = id && query.data && query.isFetching && !query.isFetchedAfterMount && api.purchaseOrders.pendingReceipt(id);
   if (id) return <PageContainer>{query.data && !checkingReceipt
-    ? <PurchaseDetail key={[tenant?.id, selectedStore?.id, user?.id, register?.id, id].join(":")} order={query.data} reviewed={reviewed} onSaved={save} refresh={() => void query.refetch()} onCancel={() => select()} />
+    ? <PurchaseDetail key={id} order={query.data} reviewed={reviewed} onSaved={save} refresh={() => void query.refetch()} onCancel={() => select()} />
     : <><Button variant="ghost" onClick={() => select()}>{t("purchase.back")}</Button><QueryState query={query} /></>}
   </PageContainer>;
   return <PageContainer>

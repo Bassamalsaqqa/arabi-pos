@@ -1,3 +1,4 @@
+import { runtimeConfig } from "@/config/env";
 import { useDocumentSave } from "@/hooks/useDocumentSave";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -33,10 +34,17 @@ import { SupplierCostHint } from "./SupplierCostHint";
 import { usePurchaseCatalog } from "./usePurchaseCatalog";
 import { returnToScanner, useQuantityFocus } from "@/hooks/useQuantityFocus";
 
-export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
+type Props = {
   direct?: boolean;
   order?: PurchaseOrder; onSaved: (o: PurchaseOrder, reviewedItemIds?: string[]) => void; onCancel: () => void; review?: boolean;
-}) {
+};
+
+export function DraftPurchase(props: Props) {
+  const [version, reset] = useState(0);
+  return <Form key={version} {...props} reset={() => reset(version + 1)} />;
+}
+
+function Form({ order, onSaved, onCancel, review, direct, reset }: Props & { reset: () => void }) {
   const { locale, t } = useI18n();
   const ar = locale === "ar";
   const { abilities, restricted, selectedStore } = useAuth();
@@ -63,7 +71,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
   })) ?? [] }));
   const checkpoint = useCheckpoint(recovery, { issues, lines, each, supplier, date, note });
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: api.supplierBills.listSuppliers });
-  const { catalog, products, byId, costText, remember } = usePurchaseCatalog();
+  const { catalog, products, byId, costText, remember, ownsCodes } = usePurchaseCatalog();
   const lastLine = last && lines.find(line => line.productId === last.productId);
   const lastProduct = lastLine && byId.get(lastLine.productId);
   const costs = lines.map(line => costText(line.productId, line.unitCost, line.estimate));
@@ -73,7 +81,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
     const product = byId.get(line.productId);
     const quantity = countOf(line.quantity, line.unit);
     const unitCost = readMoney(costs[i]);
-    return currentProduct(line, product) && quantity && unitCost != null ? {
+    return currentProduct(line, product) && ownsCodes(line.productId, line.scannedCodes) && quantity && unitCost != null ? {
       productId: product.id, quantity, unitCost, expectedSaleUnit: line.unit,
       ...(line.scannedCodes && { scannedCodes: line.scannedCodes }),
       ...(line.unitCost !== undefined ? { supplierCostEntered: true as const } : {}),
@@ -86,15 +94,18 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
     supplierValid && !!lines.length && items.length === lines.length && total < 1e12 && lines.length <= 200;
   const [submitted, setSubmitted] = useState<{ costs: string[]; items: typeof items; total: number }>();
   const save = useDocumentSave(async () => {
+    if (!checkpoint.prepare()) throw new Error("Count changed");
     setSubmitted({ costs, items, total });
     const data = { supplierId: supplier, expectedDate: date || undefined, note: note.trim() || undefined, items };
-    const saved = order ? await api.purchaseOrders.update(order.id, { ...data, expectedRevision: order.revision }) : await api.purchaseOrders.create(data);
+    const saved = order ? await api.purchaseOrders.update(order.id, { ...data, expectedRevision: order.revision }) :
+      direct && runtimeConfig.apiMode === "remote" && checkpoint.attempt()
+        ? await api.purchaseOrders.create(data, checkpoint.attempt()) : await api.purchaseOrders.create(data);
     // A replay may return a later version. Carry only the lines just entered on this revision into Send.
     const entered = new Map(items.filter(item => item.supplierCostEntered).map(item => [item.productId, item.unitCost]));
     const reviewed = entered.size && saved.revision === (order?.revision ?? 0) + 1
       ? saved.items.filter(item => entered.get(item.productId) === item.estimatedUnitCost).map(item => item.id) : undefined;
     return { saved, reviewed };
-  }, ({ saved, reviewed }) => onSaved(saved, reviewed));
+  }, ({ saved, reviewed }) => { checkpoint.clear(); onSaved(saved, reviewed); });
   // The retry closure owns the original command. Keep its prices visible across catalog refetches.
   const locked = save.locked ? submitted : undefined;
   function pick(product: Product, code?: string, locate = false) {
@@ -161,7 +172,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
   </>;
   return <>
     <PageHeader title={direct ? t("purchase.direct") : order?.orderNumber ?? t("purchase.new")} subtitle={direct ? t("purchase.deliveryHint") : undefined} divider={false} />
-    <RecoveryNotice {...checkpoint} />
+    <RecoveryNotice {...checkpoint} reset={reset} locked={save.locked} />
     <fieldset className="min-w-0 space-y-4" disabled={save.locked || checkpoint.unreadable}>
       <div className="space-y-3 rounded-2xl bg-card p-3.5 sm:p-4">
         <div className="grid min-w-0 grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_12rem] sm:gap-3">
@@ -173,6 +184,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
           </label>
           <Button variant="secondary" className="min-h-11 whitespace-normal" onClick={() => setAdding(true)}><Plus />{t("suppliers.add")}</Button>
         </div>
+        {saved && supplier && suppliers.isSuccess && !supplierValid && <p role="alert" className="text-destructive">{t("bills.supplierSelected")}</p>}
         {suppliers.isError && <QueryState query={suppliers} />}
         {direct && catalog.isSuccess && <div role="group" aria-label={ar ? "طريقة الاستلام" : "Receiving mode"} className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
           {[false, true].map(value => <Button type="button" variant="choice" size="sm" key={String(value)} aria-pressed={each === value}
@@ -190,7 +202,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
             onCode={direct ? code => process(code).result : undefined}
             cameraFeedback={direct ? <>{reviewCodes(true)}{feedback}</> : undefined}
             continuous={each} inputRef={scanner}
-            disabled={save.locked || !!registerCode || adding}
+            disabled={checkpoint.unreadable || save.locked || !!registerCode || adding}
             onRegister={canCreate && lines.length < 200 ? code => setRegistration({ code }) : undefined}>
             {reviewCodes()}{feedback}
           </StockPicker>
@@ -232,7 +244,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
                   onValueChange={unitCost => update(line, { unitCost })} aria-label={costLabel + " " + label} />
               </label>
             </div>
-            {(!currentProduct(line, product) && catalog.isSuccess) ? <p role="alert" className="text-sm text-destructive">{t("purchase.changedProduct")}</p> :
+            {((!currentProduct(line, product) || !ownsCodes(line.productId, line.scannedCodes)) && catalog.isSuccess) ? <p role="alert" className="text-sm text-destructive">{t("purchase.changedProduct")}</p> :
               invalid ? <span role="alert" className="text-sm text-destructive">{t(measuredUnit(unit) ? "purchase.invalid" : "catalog.whole")}</span>
               : <bdi className="num text-end font-semibold">{item ? money(lineAmount(item.quantity, item.unitCost) / 100) : "—"}</bdi>}
           </li>;
@@ -249,9 +261,9 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
         </div>}
       </div>
     </fieldset>
-    <DocumentBar label={t(direct ? "purchase.checkDelivery" : "purchase.save")} disabled={!save.retryOnly && !valid} busy={save.isPending} onConfirm={() => checkpoint.clear() && save.mutate(undefined, {
-      onError: error => { if (purchaseError(error) === "purchase.costChanged") void catalog.refetch(); },
-    })} onCancel={() => { if (issues?.length || checkpoint.unreadable || checkpoint.clear()) onCancel(); }}
+    <DocumentBar label={t(direct ? "purchase.checkDelivery" : "purchase.save")} disabled={!save.retryOnly && !valid} busy={save.isPending} onConfirm={() => (save.retryOnly || checkpoint.prepare()) && save.mutate(undefined, {
+      onError: error => { if (purchaseError(error) === "purchase.costChanged" || items.some(item => item.scannedCodes)) void catalog.refetch(); },
+    })} onCancel={() => { if (save.retryOnly || checkpoint.unreadable || checkpoint.prepare()) onCancel(); }}
       error={save.error ? t(purchaseError(save.error)) : total >= 1e12 ? t("purchase.invalid") : review ? t("purchase.reviewDraft") : undefined}>
       <span className="text-sm">{t("purchase.estimate")}</span>
       <bdi className="num text-xl font-bold">{locked || (items.length === lines.length && total < 1e12) ? money((locked?.total ?? total) / 100) : "—"}</bdi>

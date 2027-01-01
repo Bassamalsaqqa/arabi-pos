@@ -4,6 +4,7 @@ let owner: Readonly<{ tenantId: string; storeId: string; userId: string }> | und
 let register: string | undefined;
 const scope = () => owner ? `${owner.tenantId}:${owner.storeId}:${owner.userId}` : "anonymous";
 
+export const documentRegister = () => register;
 export const documentOwner = () => owner;
 export const documentScope = () => scope() + ":" + (register ?? "shared");
 

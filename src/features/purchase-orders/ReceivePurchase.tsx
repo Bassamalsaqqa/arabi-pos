@@ -18,7 +18,7 @@ import { RecoveryNotice } from "./ScanIssues";
 import { useScanDraft } from "./scanIssues";
 import { ReceiptLine } from "./ReceiptLine";
 import { ReceiptScanner } from "./ReceiptScanner";
-import { fillOutstanding, matchReceipt, quantities, type ReceiptDraft, type ReceiptRow } from "./receiptDraft";
+import { fillOutstanding, quantities, type ReceiptDraft, type ReceiptRow } from "./receiptDraft";
 import { usePurchaseCatalog } from "./usePurchaseCatalog";
 import { usePurchaseSave } from "./usePurchaseSave";
 import { useQuantityFocus } from "@/hooks/useQuantityFocus";
@@ -45,14 +45,21 @@ function calculate(row: ReceiptRow, costText: string): PurchaseReceiptInput["ite
     rejectedQuantity: rejected, backorderedQuantity: backordered };
 }
 
-export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }: PurchaseEdit & { initial?: Pending<PurchaseReceiptInput>; reviewed?: string[] }) {
+type Props = PurchaseEdit & { initial?: Pending<PurchaseReceiptInput>; reviewed?: string[] };
+
+export function ReceivePurchase(props: Props) {
+  const [version, reset] = useState(0);
+  return <Form key={version} {...props} initial={version ? undefined : props.initial} reset={() => reset(version + 1)} />;
+}
+
+function Form({ order, onCancel, onSaved, initial, reviewed, reset }: Props & { reset: () => void }) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const original = initial?.body;
   const direct = original ? original.directDelivery === true : order.status === "draft";
-  const { catalog, products, byId, costText } = usePurchaseCatalog(!initial);
+  const { catalog, products, byId, costText, ownsCodes } = usePurchaseCatalog(!initial, order.items);
   const quantity = useQuantityFocus();
-  const [recovery] = useState(() => readReceipt(order, direct, !!initial));
+  const [recovery] = useState(() => readReceipt(order, original?.expectedRevision));
   const { saved } = recovery;
   const [each, setEach] = useState(saved?.each ?? false);
   const [draft, setDraft] = useScanDraft<ReceiptDraft>(() => ({ issues: saved?.issues, rows: saved?.rows ?? order.items.flatMap(item => {
@@ -85,17 +92,18 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
     ...(direct && { directDelivery: true }), items, createBill, expectedRevision: order.revision, discountAmount: reduction ?? 0,
     billTotal: amount?.total, supplierInvoiceNumber: invoice.trim() || undefined,
     billDueDate: createBill && dueDate ? dueDate : undefined, note: note.trim() || undefined,
-  }, initial, api.purchaseOrders.pendingReceipt, api.purchaseOrders.receive, onSaved);
+  }, initial, api.purchaseOrders.pendingReceipt, api.purchaseOrders.receive, updated => { checkpoint.clear(); onSaved(updated); });
   // Laravel rejects the whole items list. Identify the affected lines only after
   // the reservation is released, without changing the exact retry payload.
   const changedScans = new Set<string>();
-  if ((save.error || saved) && !save.locked && catalog.isSuccess && !catalog.isFetching) {
+  if (!save.locked && catalog.isSuccess && !catalog.isFetching) {
     for (const row of rows) {
-      if (row.scannedCodes?.some(code => {
-        const match = matchReceipt(order.items, products, code);
-        return typeof match === "string" || match.id !== row.item.id;
-      })) {
-        changedScans.add(row.item.id);
+      const { id, productId, unit } = row.item;
+      const product = byId.get(productId);
+      if (!ownsCodes(productId, row.scannedCodes) ||
+        ((row.scannedCodes?.length || row.accepted.text || row.damaged.text || row.rejected.text || row.backordered.text) &&
+          (!product?.trackStock || (product.unit ?? "piece") !== unit))) {
+        changedScans.add(id);
       }
     }
   }
@@ -109,7 +117,7 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
   return <>
     <PageHeader title={t("purchase.receive")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi></>} divider={false} />
     {!save.retryOnly && !catalog.isSuccess && <QueryState query={catalog} />}
-    <RecoveryNotice {...checkpoint} />
+    <RecoveryNotice {...checkpoint} reset={reset} locked={save.locked} />
     <fieldset disabled={checkpoint.unreadable || save.locked || !catalog.isSuccess} className="min-w-0 space-y-4">
       {!direct && !save.retryOnly && <ReceiptScanner items={order.items} products={products} draft={draft} setDraft={setDraft}
         each={each} setEach={setEach} focus={quantity.focus} disabled={checkpoint.unreadable || save.locked || !catalog.isSuccess} />}
@@ -144,9 +152,9 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
     </fieldset>
     <DocumentBar label={t(initial && save.retryOnly ? "common.retry" : "purchase.receiving")}
       disabled={save.unavailable || save.stale || (!save.retryOnly && (!valid || changedScans.size > 0))}
-      onConfirm={() => checkpoint.clear() && save.mutate(undefined, { onError: error => {
+      onConfirm={() => (save.retryOnly || checkpoint.prepare()) && save.mutate(undefined, { onError: error => {
         if (initial || items.some(line => line.scannedCodes) || purchaseError(error) === "purchase.costChanged") void catalog.refetch();
-      } })} busy={save.isPending} onCancel={() => { if (draft.issues?.length || checkpoint.unreadable || checkpoint.clear()) onCancel(); }} error={warning}>
+      } })} busy={save.isPending} onCancel={() => { if (save.retryOnly || checkpoint.unreadable || checkpoint.prepare()) onCancel(); }} error={warning}>
       <span className="text-sm">{t(createBill && !save.retryOnly ? "bills.remaining" : "purchase.net")}</span>
       <bdi className="num text-xl font-bold">{total !== undefined ? money(total) : "—"}</bdi>
     </DocumentBar>
