@@ -26,7 +26,7 @@ import { draftNeedsQuote, lineAmount, qtyUnits } from "@/utils/purchases";
 import { countOf, productName, purchaseError } from "./purchase";
 import { SupplierCostHint } from "./SupplierCostHint";
 import { usePurchaseCatalog } from "./usePurchaseCatalog";
-import { returnToScanner, useQuantityFocus } from "./useQuantityFocus";
+import { returnToScanner, useQuantityFocus } from "@/hooks/useQuantityFocus";
 
 type Draft = { productId: string; quantity: QuantityDraft; unit: ProductUnit; estimate?: number; unitCost?: string };
 

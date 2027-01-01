@@ -6,6 +6,9 @@ import { QuantityInput } from "@/components/QuantityInput";
 import { DocumentBar } from "@/components/DocumentBar";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
+import { CameraScan } from "@/components/CameraScan";
+import { returnToScanner, useQuantityFocus } from "@/hooks/useQuantityFocus";
+import { resolveScan } from "@/utils/resolveScan";
 import { StockPicker } from "@/components/StockPicker";
 import { TransferUnitCost } from "@/components/TransferUnitCost";
 import { Button } from "@/components/ui/button";
@@ -24,6 +27,7 @@ type Draft = Omit<EditTransfer, "transfer"> & { transfer?: InventoryTransfer; st
 export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
   const { locale, t } = useI18n();
   const { selectedStore } = useAuth();
+  const focus = useQuantityFocus();
   const products = useQuery({
     queryKey: ["products", "transfers", selectedStore?.id], queryFn: () => api.products.list({ active: "active" }),
   });
@@ -60,8 +64,8 @@ export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
         </div>
         {!stores.length && <p role="status" className="rounded-xl bg-[hsl(var(--warning-soft))] px-3 py-2 text-sm text-[hsl(var(--warning))]">{t("transfer.branches")}</p>}
         {products.isPending || products.isError ? <QueryState query={products} /> :
-          rows.length < 200 ? <StockPicker products={products.data} chosen={lines.map(line => line.id)}
-            onPick={p => setLines(list => [...list, { id: p.id, draft: quantityDraft(p.unit, measuredUnit(p.unit) ? undefined : 1), unit: p.unit ?? "piece", label: catalogName(p, locale) }])} />
+          rows.length < 200 ? <StockPicker products={products.data} disabled={save.locked} limit={200} onRepeat={p => focus.focus(p.id)} chosen={lines.map(line => line.id)}
+            onPick={p => setLines(list => list.some(line => line.id === p.id) ? list : [...list, { id: p.id, draft: quantityDraft(p.unit, measuredUnit(p.unit) ? undefined : 1), unit: p.unit ?? "piece", label: catalogName(p, locale) }])} />
             : <p role="status" className="rounded-xl bg-[hsl(var(--warning-soft))] px-3 py-2 text-sm text-[hsl(var(--warning))]">{t("transfer.max")}</p>}
       </div>
       {products.isSuccess && <ul className="divide-y rounded-2xl bg-card">{rows.map(row => <li key={row.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_44px] items-center gap-3 p-3.5 sm:grid-cols-[minmax(0,1fr)_12rem_44px] sm:px-4">
@@ -71,7 +75,7 @@ export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
           <span className="text-sm text-muted-foreground">{t("transfer.available")} <bdi>{formatQuantity(row.available, row.product?.unit, locale)}</bdi></span>
           <TransferUnitCost unit={row.product?.unit} cost={row.product?.cost ?? null} rounded={!!row.product?.costBasis} />
         </div>
-        <QuantityInput unit={row.unit} wrapperClassName="col-span-full text-sm sm:col-span-1" value={row.draft}
+        <QuantityInput id={focus.id(row.id)} onKeyDown={returnToScanner} unit={row.unit} wrapperClassName="col-span-full text-sm sm:col-span-1" value={row.draft}
           label={t("common.quantity")} nameDetail={stockLabel(row.name, row.product)}
           onValueChange={draft => setLines(list => list.map(line => line.id === row.id ? { ...line, draft } : line))} aria-invalid={!!row.draft.text && !row.quantity} />
         <Button size="icon" variant="ghost" className="col-start-2 row-start-1 min-h-11 min-w-11 sm:col-start-3" aria-label={t("stock.remove") + " " + stockLabel(row.name, row.product)}
@@ -86,6 +90,8 @@ export function DraftTransfer({ transfer, stores, onCancel, onSaved }: Draft) {
 
 export function ReceiveTransfer({ transfer, onSaved, onCancel }: EditTransfer) {
   const { t, locale } = useI18n();
+  const focus = useQuantityFocus();
+  const [scanIssue, setScanIssue] = useState("");
   const [amounts, setAmounts] = useState<Record<string, QuantityDraft>>({});
   const [note, setNote] = useState("");
   const rows = transfer.items.filter(item => item.receivableQuantity > 0).map(item => {
@@ -111,11 +117,20 @@ export function ReceiveTransfer({ transfer, onSaved, onCancel }: EditTransfer) {
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">{t("transfer.counted")}</p>
+        <p className="flex-1 text-sm text-muted-foreground">{t("transfer.counted")}</p>
+        <CameraScan disabled={save.locked} onScan={code => {
+          // Locate a dispatch line. Only the receiver can enter the physical quantity.
+          const item = resolveScan(transfer.items, code);
+          if (item === "ambiguous") return setScanIssue(t("count.several"));
+          if (!item || item.receivableQuantity <= 0) return setScanIssue(ar ? "الرمز ليس ضمن الأصناف المتبقية." : "This code is not on a remaining line.");
+          setScanIssue("");
+          focus.focus(item.id);
+        }} />
         <Button variant="secondary" className="min-h-11 whitespace-normal" onClick={() => setAmounts(Object.fromEntries(rows.map(({ item, draft }) => [item.id, quantityDraft(item.unit, item.receivableQuantity, draft.small)])))}>
           {t("purchase.fill")}
         </Button>
       </div>
+      {scanIssue && <p role="alert" className="text-destructive">{scanIssue}</p>}
       <ul className="divide-y rounded-2xl bg-card">
         {rows.map(({ item, draft, name, quantity }) => <li key={item.id} className="grid grid-cols-1 items-center gap-3 p-3.5 sm:grid-cols-[minmax(0,1fr)_12rem] sm:px-4">
           <div className="min-w-0 [overflow-wrap:anywhere]">
@@ -124,7 +139,7 @@ export function ReceiveTransfer({ transfer, onSaved, onCancel }: EditTransfer) {
             <span className="text-sm text-muted-foreground">{t("transfer.remaining")} <bdi>{formatQuantity(item.receivableQuantity, item.unit, locale)}</bdi></span>
             <TransferUnitCost unit={item.unit} cost={item.unitCostSnapshot} rounded={item.costRounded} />
           </div>
-          <QuantityInput unit={item.unit} wrapperClassName="text-sm" placeholder="0" value={draft}
+          <QuantityInput id={focus.id(item.id)} unit={item.unit} wrapperClassName="text-sm" placeholder="0" value={draft}
             label={t("transfer.received")} nameDetail={stockLabel(name, item)}
             onValueChange={value => setAmounts(current => ({ ...current, [item.id]: value }))} aria-invalid={quantity == null} />
           {quantity == null && <p role="alert" className="col-span-full rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t("transfer.invalid")}</p>}

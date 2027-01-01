@@ -9,7 +9,7 @@ import { formatQuantity, measuredUnit, metricLabel, readMoney } from "@/utils/nu
 import { countOf, productName } from "./purchase";
 import { differences, editRow, piecesPerScan, quantities, type ReceiptDraft, type ReceiptRow } from "./receiptDraft";
 import { SupplierCostHint } from "./SupplierCostHint";
-import { returnToScanner } from "./useQuantityFocus";
+import { returnToScanner } from "@/hooks/useQuantityFocus";
 
 type Props = {
   direct: boolean;

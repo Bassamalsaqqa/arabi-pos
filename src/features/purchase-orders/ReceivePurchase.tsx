@@ -18,7 +18,7 @@ import { ReceiptScanner } from "./ReceiptScanner";
 import { fillOutstanding, quantities, type ReceiptDraft, type ReceiptRow } from "./receiptDraft";
 import { usePurchaseCatalog } from "./usePurchaseCatalog";
 import { usePurchaseSave } from "./usePurchaseSave";
-import { useQuantityFocus } from "./useQuantityFocus";
+import { useQuantityFocus } from "@/hooks/useQuantityFocus";
 
 function recoveredCost(item: PurchaseOrderItem, row?: PurchaseReceiptInput["items"][number]) {
   if (!row) return;

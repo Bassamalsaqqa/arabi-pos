@@ -30,7 +30,15 @@ for (const locale of ["ar", "en"] as const) {
     await main.getByRole("combobox").selectOption(target.id);
     await main.getByRole("searchbox").fill("001106");
     await main.getByRole("button", { name: ar ? /ليمون/ : /Lemon/ }).first().click();
-    await main.getByRole("textbox", { name: ar ? /الكمية.*ليمون/ : /Qty.*Lemon/ }).fill("٥");
+    const qty = main.getByRole("textbox", { name: ar ? /الكمية.*ليمون/ : /Qty.*Lemon/ });
+    const scanner = main.getByRole("searchbox");
+    await scanner.fill("001106");
+    await scanner.press("Tab");
+    await expect(qty).toBeFocused();
+    await expect(qty).toHaveValue("1");
+    await qty.fill("٥");
+    await qty.press("Enter");
+    await expect(scanner).toBeFocused();
     await check("draft");
     await button(ar ? "حفظ المسودة" : "Save draft").click();
     const send = ar ? "إرسال المخزون" : "Dispatch stock";
@@ -41,6 +49,18 @@ for (const locale of ["ar", "en"] as const) {
     await visit(page, destination.token, path, locale);
     await button(ar ? "استلام المخزون" : "Receive stock").click();
     const amount = main.getByRole("textbox", { name: ar ? /المستلم.*ليمون/ : /Received.*Lemon/ });
+    if (!ar) {
+      await page.evaluate(() => Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+        value: () => Promise.reject(new DOMException("Denied in fixture", "NotAllowedError")),
+      }));
+      const camera = main.getByRole("button", { name: "Scan with camera" });
+      const original = await amount.inputValue();
+      await camera.click();
+      await expect(dialog).toContainText("Allow camera access");
+      await page.keyboard.press("Escape");
+      await expect(camera).toBeFocused();
+      await expect(amount).toHaveValue(original);
+    }
     await amount.fill("6");
     const receive = button(ar ? "تأكيد الاستلام" : "Confirm delivery");
     await expect(receive).toBeDisabled();
