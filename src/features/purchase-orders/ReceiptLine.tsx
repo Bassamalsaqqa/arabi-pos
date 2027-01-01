@@ -40,7 +40,7 @@ export const ReceiptLine = memo(function ReceiptLine({ direct, row, product, qua
       <bdi className="block font-semibold">{name}</bdi>
       <bdi className="block text-sm text-muted-foreground">{stockCodes(item)}</bdi>
       {!replay && <span className="text-sm text-muted-foreground">
-        {t("purchase.ordered")} <bdi>{formatQuantity(item.orderedQuantity, item.unit, locale)}</bdi> · {t("purchase.left")} <bdi>
+        {direct ? (locale === "ar" ? "الكمية التي وصلت" : "Delivered") : t("purchase.ordered")} <bdi>{formatQuantity(item.orderedQuantity, item.unit, locale)}</bdi> · {direct ? (locale === "ar" ? "للمراجعة" : "To review") : t("purchase.left")} <bdi>
           {remaining == null || remaining < 0 ? "—" : formatQuantity(remaining / 1000, item.unit, locale)}
         </bdi>
       </span>}
@@ -66,7 +66,7 @@ export const ReceiptLine = memo(function ReceiptLine({ direct, row, product, qua
         <DisclosureIndicator />
         <span>{differences.some(key => row[key].text) ? differences.filter(key => row[key].text).map(key =>
           [t(`purchase.${key}`), row[key].text, metricLabel(item.unit, row[key].small, locale)].filter(Boolean).join(" ")
-        ).join(" · ") : t("purchase.differences")}</span>
+        ).join(" · ") : direct ? (locale === "ar" ? "تالف أو مرفوض" : "Damaged or rejected") : t("purchase.differences")}</span>
       </summary>
       <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2.5 rounded-xl bg-muted/35 p-3 text-sm">
         {differences.filter(key => !direct || key !== "backordered").map(key => <QuantityInput key={key} unit={item.unit} label={t(`purchase.${key}`)} nameDetail={stockLabel(name, item)}

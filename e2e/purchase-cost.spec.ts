@@ -477,8 +477,6 @@ for (const locale of ["ar", "en"] as const) {
     const { headers, session } = await shop(request, "blank");
     const { post, get } = purchaseClient(request, headers);
     const supplier = await post("/suppliers", { name: "Ramallah" });
-    const product = await post("/products", { name: "Water", nameAr: "مياه", barcode: "001204", price: 3.5,
-      unit: "piece", trackStock: true, stockQty: 0 });
     await visit(page, session.token, "/purchase-orders", locale);
     const main = page.getByRole("main");
     const button = (name: string) => main.getByRole("button", { name, exact: true });
@@ -487,6 +485,17 @@ for (const locale of ["ar", "en"] as const) {
     const picker = main.getByRole("searchbox");
     await picker.fill("001204");
     await picker.press("Enter");
+    await button(ar ? "إضافة منتج" : "Add product").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("001204");
+    await dialog.getByLabel(ar ? "الاسم" : "Name", { exact: true }).fill(ar ? "مياه" : "Water");
+    await dialog.locator("#quick-price").fill("3.50");
+    await dialog.getByRole("button", { name: ar ? "حفظ" : "Save", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(main.getByRole("combobox").first()).toHaveValue(supplier.id);
+    const [product] = await get("/products");
+    expect(product).toMatchObject({ barcode: "001204", price: 3.5, stockQty: 0, trackStock: true, unit: "piece" });
+    expect(product.cost == null).toBe(true);
     const quantity = main.getByRole("textbox", { name: ar ? /الكمية.*مياه/ : /Qty.*Water/ });
     await quantity.fill("12");
     const review = button(ar ? "مراجعة الاستلام" : "Review delivery");
@@ -518,5 +527,70 @@ for (const locale of ["ar", "en"] as const) {
     await page.reload();
     await expect(main).toContainText("24.00");
     expect(await get("/products")).toMatchObject([{ id: product.id, stockQty: 12 }]);
+  });
+}
+
+for (const locale of ["ar", "en"] as const) {
+  test("repeat order scan locates quantity and receiving counts pieces or cases · " + locale, async ({ page, request }) => {
+    const ar = locale === "ar";
+    const { session, headers } = await shop(request, "blank");
+    const { post, get } = purchaseClient(request, headers);
+    const supplier = await post("/suppliers", { name: "Ramallah" });
+    const product = await post("/products", { name: "Water", nameAr: "مياه", barcode: "001204", price: 3.5,
+      cost: 2, unit: "piece", trackStock: true, stockQty: 0 });
+    await page.setViewportSize(ar ? { width: 390, height: 844 } : { width: 1024, height: 600 });
+    await visit(page, session.token, "/purchase-orders", locale);
+    const main = page.getByRole("main");
+    const button = (name: string) => main.getByRole("button", { name, exact: true });
+    const scan = async () => {
+      await page.keyboard.press("F9");
+      await page.keyboard.type("001204");
+      await page.keyboard.press("Enter");
+    };
+    await button(ar ? "طلب شراء جديد" : "New purchase").click();
+    await main.getByRole("combobox").first().selectOption(supplier.id);
+    const picker = main.getByRole("searchbox");
+    await picker.focus();
+    await scan();
+    const quantity = main.getByRole("textbox", { name: ar ? /الكمية.*مياه/ : /Qty.*Water/ });
+    await expect(quantity).toHaveValue("1");
+    await scan();
+    await expect(quantity).toBeFocused();
+    await expect(quantity).toHaveValue("1");
+    await quantity.fill("24");
+    await button(ar ? "حفظ المسودة" : "Save draft").click();
+    await button(ar ? "تحديد كطلب مُرسل" : "Mark as sent").click();
+    await button(ar ? "استلام شحنة" : "Receive delivery").click();
+    const accepted = main.getByRole("textbox", { name: ar ? /المقبول.*مياه/ : /Accepted.*Water/ });
+    await expect(accepted).toHaveValue("");
+    const receiver = main.getByRole("searchbox");
+    await receiver.focus();
+    await scan();
+    await expect(accepted).toBeFocused();
+    await accepted.fill("12");
+    await accepted.press("Enter");
+    await expect(receiver).toBeFocused();
+    await accepted.clear();
+    await button(ar ? "امسح كل قطعة" : "Scan each item").click();
+    for (let i = 0; i < 12; i++) await scan();
+    await expect(accepted).toHaveValue("12");
+    await button(ar ? "تراجع" : "Undo").click();
+    await expect(accepted).toHaveValue("11");
+    await expect(receiver).toBeFocused();
+    await scan();
+    const pack = main.getByRole("textbox", { name: ar ? /عدد القطع لكل مسحة/ : /Pieces per scan/ });
+    await pack.fill("12");
+    await pack.press("Enter");
+    await scan();
+    await expect(accepted).toHaveValue("24");
+    await scan();
+    await expect(main.getByRole("alert")).toContainText(ar ? "تتجاوز" : "exceeds");
+    await expect(accepted).toHaveValue("24");
+    expect(await get("/products")).toMatchObject([{ id: product.id, stockQty: 0 }]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/receiving-" + locale + ".png" });
+    await button(ar ? "تأكيد الاستلام" : "Confirm delivery").click();
+    await expect(button(ar ? "إرجاع للمورد" : "Return to supplier")).toBeVisible();
+    expect(await get("/products")).toMatchObject([{ id: product.id, stockQty: 24 }]);
   });
 }
