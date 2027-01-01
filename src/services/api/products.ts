@@ -217,6 +217,12 @@ export const productsApi = {
   pendingAdjustment: () => null,
   adjustStock: (id: string, data: StockAdjustment & { userId?: string }, _retryKey?: string) => {
     catalogAccess("inventory.adjust");
+    if (data.expectedScanCode !== undefined) {
+      const owners = codeMatches(data.expectedScanCode);
+      if (owners.length !== 1 || owners[0].id !== id) {
+        throw new ApiError(422, "validation_failed", "Scan the product again.", { expectedScanCode: ["Changed"] });
+      }
+    }
     if (data.expectedSaleUnit && data.expectedSaleUnit !== (item(id).unit ?? "piece")) stalePreview();
     const allowed = data.reason === "correction" || (data.reason === "restock" && data.delta > 0) ||
       (["damage", "waste"].includes(data.reason) && data.delta < 0);

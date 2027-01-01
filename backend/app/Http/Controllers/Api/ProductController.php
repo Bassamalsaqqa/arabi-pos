@@ -387,6 +387,7 @@ class ProductController extends Controller
     ): JsonResponse {
         $data = $request->validate([
             'delta' => ['required', 'numeric', StockQuantity::SIGNED, 'not_in:0'],
+            'expectedScanCode' => ['sometimes', 'required', 'string', 'max:80'],
             'expectedSaleUnit' => ['sometimes', Rule::in(self::UNITS)],
             'reason' => ['required', Rule::in(['restock', 'correction', 'damage', 'waste'])],
             'note' => ['nullable', 'string', 'max:500'],
@@ -401,6 +402,11 @@ class ProductController extends Controller
             $product = $store->products()->whereKey($productId)->lockForUpdate()->firstOrFail();
             if (isset($data['expectedSaleUnit']) && $data['expectedSaleUnit'] !== $product->unit) {
                 throw ValidationException::withMessages(['expectedSaleUnit' => ['Review the current sale unit.']]);
+            }
+            if (isset($data['expectedScanCode'])) {
+                ProductCode::verifyScans($store, [[
+                    'productId' => $product->id, 'scannedCodes' => [$data['expectedScanCode']],
+                ]], 'expectedScanCode');
             }
             $movement = $stock->adjust($product, $delta / 1000, $data['reason'], $data['note'] ?? null, $request->user(), 'manual', $product->id);
 

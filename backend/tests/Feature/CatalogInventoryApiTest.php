@@ -375,6 +375,25 @@ class CatalogInventoryApiTest extends TestCase
         $this->assertDatabaseCount('products', 2);
     }
 
+    public function test_stock_adjustment_rechecks_the_scanned_identifier_but_replays_the_original_movement(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $category = $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $product = $store->products()->create([
+            'category_id' => $category->id, 'name' => 'Water', 'price' => 3, 'cost' => 1, 'barcode' => '000123',
+            'unit' => 'piece', 'track_stock' => true, 'stock_qty' => 1, 'active' => true,
+        ]);
+        $path = '/api/v1/products/'.$product->id.'/stock-movements';
+        $body = ['delta' => -1, 'reason' => 'damage', 'expectedScanCode' => '٠٠٠١٢٣'];
+        $this->withToken($token)->withHeader('Idempotency-Key', 'damaged')->postJson($path, $body)->assertCreated();
+        $product->update(['barcode' => '123']);
+        $this->postJson($path, $body)->assertOk();
+        $this->withHeader('Idempotency-Key', 'outdated')->postJson($path, ['delta' => 1, 'reason' => 'restock'] + $body)
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['expectedScanCode']]]);
+        $this->assertSame(0.0, $product->refresh()->stock_qty);
+        $this->assertSame(1, $product->stockMovements()->count());
+    }
+
     public function test_stock_and_bulk_edits_reject_changed_sale_units_under_the_write_lock(): void
     {
         [$store, , $token] = $this->merchant('owner');
