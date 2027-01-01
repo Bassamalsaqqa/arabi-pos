@@ -11,6 +11,7 @@ use App\Models\Tenant;
 use App\Support\PlatformBillingService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -146,6 +147,43 @@ class PlatformInvoiceTest extends TestCase
         $this->terms = app(PlatformBillingService::class)->initialSubscription($this->shop);
         $this->invoice(['rate' => 0, 'amount' => 10, 'overrideReason' => 'Should still be free'])->assertUnprocessable();
         $this->assertDatabaseCount('platform_invoices', 0);
+    }
+
+    public function test_impact_counts_unconfirmed_commercial_terms_without_guessing_a_rate(): void
+    {
+        $this->terms->update(['rate' => null]);
+        $this->assertSame(0, Artisan::call('tenant:impact', ['id' => $this->shop->id]));
+        $report = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(1, $report['overview']['unconfirmedSubscriptions']);
+        $this->assertSame(0, $report['overview']['monthlyEstimate']);
+        $this->assertArrayNotHasKey('attention', $report['overview']);
+    }
+
+    public function test_impact_requires_exact_id_and_separates_history_from_commercial_totals(): void
+    {
+        $this->shop->update(['name' => 'Demo Test']);
+        $this->pay($this->invoice()->assertCreated()->json('data.id'))->assertOk();
+        $other = $this->company('basic');
+        $terms = app(PlatformBillingService::class)->initialSubscription($other);
+        $this->invoice(['tenantId' => $other->id, 'subscriptionId' => $terms->id, 'rate' => 49, 'amount' => 49], 'other')->assertCreated();
+        foreach (['Demo Test', $this->shop->company_code, (string) Str::ulid()] as $invalid) {
+            $this->artisan('tenant:impact', ['id' => $invalid])->assertFailed();
+        }
+        foreach ([false, true] as $practice) {
+            $this->shop->update(['is_practice' => $practice]);
+            DB::enableQueryLog();
+            DB::flushQueryLog();
+            $this->assertSame(0, Artisan::call('tenant:impact', ['id' => $this->shop->id]));
+            $report = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+            $this->assertSame($practice, $report['practice']);
+            $this->assertSame(1, $report['invoices']);
+            $this->assertSame($practice ? 0 : 99, $report['overview']['issued']);
+            $this->assertSame($practice ? 0 : 99, $report['overview']['collected']);
+            foreach (DB::getQueryLog() as $query) {
+                $this->assertStringStartsWith('select', strtolower($query['query']));
+            }
+            DB::disableQueryLog();
+        }
     }
 
     public function test_practice_manual_invoices_remain_auditable_without_contributing_to_revenue_or_collections(): void

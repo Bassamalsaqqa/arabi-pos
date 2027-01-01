@@ -474,6 +474,33 @@ class ReportApiTest extends TestCase
         }
     }
 
+    public function test_arabic_and_literal_question_marks_survive_storage_json_and_csv(): void
+    {
+        [$token, $product] = $this->fixture();
+        $product->category->update(['name_ar' => 'مشروبات نابلس']);
+        $product->update(['name_ar' => 'قهوة بالهيل', 'sku' => 'ACCEPTANCE-001']);
+        $this->assertSame('مشروبات نابلس', $product->fresh()->category->name_ar);
+        $this->assertSame('قهوة بالهيل', $product->fresh()->name_ar);
+        $copy = $product->replicate()->fill(['name_ar' => '?????', 'sku' => 'OTHER']);
+        $copy->save();
+        $session = $this->withToken($token)->withHeader('Idempotency-Key', 'open')->postJson('/api/v1/cash-sessions', ['openingFloat' => 0])->assertCreated()->json('data.id');
+        $this->withHeader('Idempotency-Key', 'unicode')->postJson('/api/v1/orders', [
+            'cashSessionId' => $session,
+            'items' => [['productId' => $product->id, 'quantity' => 1], ['productId' => $copy->id, 'quantity' => 1]],
+            'payments' => [['method' => 'cash', 'amount' => 20, 'tenderedAmount' => 20, 'changeAmount' => 0]],
+        ])->assertCreated();
+        $url = '/api/v1/reports/range.csv';
+        $csv = $this->getJson($url)->assertOk()->json('data.content');
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
+        foreach (['مشروبات نابلس', 'قهوة بالهيل', '?????'] as $label) {
+            $this->assertStringContainsString($label, $csv);
+        }
+        $this->assertSame($csv, $this->get($url.'?download=1')->assertOk()->streamedContent());
+        $copy->update(['name_ar' => 'مياه']);
+        $this->assertDatabaseHas('order_items', ['product_id' => $copy->id, 'name_ar' => '?????']);
+        $this->assertSame('مياه', $copy->fresh()->name_ar);
+    }
+
     public function test_practice_reports_mark_json_and_streamed_filenames_without_changing_rows(): void
     {
         [$token, $product] = $this->fixture();
