@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type ReactNode } from "react";
+import { Suspense, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
@@ -16,6 +16,7 @@ import { SunMoonSwitch } from "@/components/SunMoonSwitch";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useAuth } from "@/app/AuthProvider";
+import { BranchSelection } from "@/app/BranchSelection";
 import { useStore } from "@/app/StoreProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
@@ -25,7 +26,6 @@ import { AccessNotice } from "@/components/AccessNotice";
 import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
 import { ScanFeedbackContext, useScannerGuard } from "@/hooks/useScannerGuard";
 import { OpenSessionDialog } from "@/features/pos/components/OpenSessionDialog";
-import { catalogName } from "@/utils/catalog";
 import { StaffSwitchDialog } from "@/features/auth/StaffSwitchDialog";
 
 import { useOperatorTextSize } from "@/hooks/useOperatorTextSize";
@@ -141,8 +141,9 @@ function ShopLinks({ onClose, children }: { onClose: () => void; children: React
 function Workspace({ children }: { children: ReactNode }) {
   useOperatorTextSize();
   const { warning, warn, onFocus } = useScannerGuard();
-  const { t, locale } = useI18n();
-  const { logout, abilities, user, register, selectedStore } = useAuth();
+  const { t } = useI18n();
+  const { pathname } = useLocation();
+  const { logout, abilities, user, register, selectedStore, stores } = useAuth();
   const { failed, refresh } = useStore();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -175,18 +176,27 @@ function Workspace({ children }: { children: ReactNode }) {
         <PaymentNotice />
         <div data-testid="counter-identity" className="shrink-0">
           <AppTopBar onStaff={() => show("staff")} onRegister={() => show("register")} onLogout={signOut} />
-          {selectedStore && <header
-          className="mobile-identity shrink-0 items-center gap-1.5 bg-card px-3 py-1 text-sm text-muted-foreground">
-          <bdi className="truncate font-bold text-foreground">{catalogName(selectedStore, locale)}</bdi>
-          {register && <>· <bdi className="max-w-24 truncate">{register.code}</bdi></>}
-          · <bdi className="truncate">{user?.name}</bdi>
+          {selectedStore && <header className="mobile-identity shrink-0 items-center gap-1.5 bg-card px-3 py-1 text-sm text-muted-foreground">
+            <HeaderBranchSwitcher compact />
+            {stores.length > 1 ? <span className="grid min-w-0 max-w-[42%]">
+              {register && <bdi className="truncate">{register.code}</bdi>}
+              <bdi className="truncate">{user?.name}</bdi>
+            </span> : <>
+              {register && <>· <bdi className="max-w-24 truncate">{register.code}</bdi></>}
+              · <bdi className="truncate">{user?.name}</bdi>
+            </>}
           </header>}
         </div>
         <main className="min-h-0 min-w-0 flex-1 overflow-auto">
           {failed ? <div role="alert" className="grid h-full place-content-center justify-items-center gap-3 p-5 text-center">
             {t("auth.unavailable")}
             <Button onClick={() => void refresh().catch(() => undefined)}>{t("common.retry")}</Button>
-          </div> : <ScanFeedbackContext.Provider value={warn}>{children}</ScanFeedbackContext.Provider>}
+          </div> : <ScanFeedbackContext.Provider value={warn}>
+            {/* Retire the previous till immediately, even if the destination chunk is slow. */}
+            <Suspense key={pathname} fallback={<p role="status" className="p-4 text-center">{t("common.loading")}</p>}>
+              {children}
+            </Suspense>
+          </ScanFeedbackContext.Provider>}
         </main>
         {warning?.host ? createPortal(feedback, warning.host) : feedback}
       </div>
@@ -200,7 +210,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <SidebarVisibilityProvider>
       <TopBarSlotProvider>
-        <Workspace>{children}</Workspace>
+        <BranchSelection><Workspace>{children}</Workspace></BranchSelection>
       </TopBarSlotProvider>
     </SidebarVisibilityProvider>
   );

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { useMatch, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   BarChart3,
@@ -150,7 +150,7 @@ export function DrawerReadinessCard({ zone }: { zone?: string }) {
   const ar = locale === "ar";
   const navigate = useNavigate();
   const money = useMoney();
-  const { abilities } = useAuth();
+  const { abilities, restricted } = useAuth();
   const canOpenDrawer = hasAbility(abilities, "pos.sell");
   const { shift, session, stats } = useDrawerReadiness(true);
 
@@ -229,10 +229,9 @@ export function DrawerReadinessCard({ zone }: { zone?: string }) {
           </span>
           <div className="min-w-0">
             <p className="text-base font-bold">{t("history.closed")}</p>
-            <p className="text-sm text-muted-foreground">{t("dashboard.startSession")}</p>
           </div>
         </div>
-        {canOpenDrawer && (
+        {canOpenDrawer && !restricted && (
           <Button
             className="min-h-11 font-semibold"
             onClick={() => navigate("/cash-sessions")}
@@ -309,14 +308,16 @@ export function ReportSummaryGrid({
   const { t, locale } = useI18n();
   const navigate = useNavigate();
   const money = useMoney();
-  const { abilities } = useAuth();
+  const { abilities, restricted } = useAuth();
   const canSell = hasAbility(abilities, "pos.sell");
+  const dashboard = useMatch("/");
   const { shift, session, stats } = useDrawerReadiness(live);
   const receipts = (filters: ReceiptFilters) =>
     canSell ? () => navigate(receiptLink({ ...period, ...filters })) : undefined;
 
   let fourthCard: KpiCardProps;
-  if (!live) {
+  // The dashboard already has a dedicated drawer control above the figures.
+  if (!live || (shift.isSuccess && !session && (dashboard || restricted || !canSell))) {
     fourthCard = {
       label: t("figures.beforeReturns"),
       value: money(summary.grossSales),

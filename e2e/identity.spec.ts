@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { base, shop, visit } from "./shop";
+import { dictionaries } from "../src/i18n/dictionaries";
 
 async function proof(page: Page, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
@@ -94,3 +95,37 @@ test("a temporary session lookup failure offers retry without erasing the sessio
   await page.getByRole("link", { name: /sale|sell|point of sale|POS/i }).click();
   await expect(page).toHaveURL(/\/pos$/);
 });
+
+for (const locale of ["en", "ar"] as const) {
+  test("two actions switch the catalog without visiting Sell · " + locale, async ({ page, request }) => {
+    const { session, tenant, adminHeaders } = await shop(request);
+    const branch = await request.post(base + "/admin/tenants/" + tenant.id + "/stores", {
+      headers: adminHeaders, data: { name: "Jericho", nameAr: "أريحا" },
+    });
+    expect(branch.ok()).toBeTruthy();
+    const words = dictionaries[locale];
+    const drawer: string[] = [];
+    page.on("request", request => {
+      if (new URL(request.url()).pathname.endsWith("/cash-sessions/current")) drawer.push(request.method());
+    });
+    await page.setViewportSize(locale === "en" ? { width: 1366, height: 768 } : { width: 320, height: 568 });
+    await visit(page, session.token, "/products", locale);
+    const selectAll = page.getByRole("checkbox", { name: words["catalog.selectPage"] });
+    await selectAll.check();
+    const switcher = page.getByTestId("counter-identity").getByRole("button", { name: new RegExp(words["branch.switch"]) });
+    await switcher.click();
+    await page.getByRole("menuitem", { name: /Jericho|أريحا/ }).click();
+    await expect(page.getByText(words["catalog.first"])).toBeVisible();
+    await expect(switcher).toContainText(locale === "ar" ? "أريحا" : "Jericho");
+    await expect(page).toHaveURL(/\/products$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(drawer).toEqual([]);
+    await page.reload();
+    await expect(page.getByText(words["catalog.first"])).toBeVisible();
+    await switcher.press("Enter");
+    await page.getByRole("menuitem", { name: /Ramallah|رام الله/ }).press("Enter");
+    await expect(selectAll).not.toBeChecked();
+    await expect(selectAll).toBeVisible();
+    expect(drawer).toEqual([]);
+  });
+}

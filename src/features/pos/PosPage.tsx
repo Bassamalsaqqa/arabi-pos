@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ReceiptText, Wallet, PauseCircle } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
+import { useTillBranchGuard } from "@/app/useBranchSelection";
 import { useStore } from "@/app/StoreProvider";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
@@ -188,7 +189,9 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   });
 
   const reconcileClaim = needsRegister && claims.ended && !!cart.snapshot.heldOrderId;
-  const busy = restricted || (!ready && !reconcileClaim) || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval.review || !claims.exclusive;
+  const switching = useTillBranchGuard(cart.storageFailed || checkout.corrupt || hold.corrupt
+    ? t("pos.storageFailed") : scans ? t("pos.scan.lookup") : undefined);
+  const busy = switching || restricted || (!ready && !reconcileClaim) || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval.review || !claims.exclusive;
   const discountIssue = invalidDiscount(cart.lines, cart.orderDiscount);
   const groupStatus = modifiers.fetchStatus !== "idle" || modifiers.isPending ? "loading" : modifiers.isError ? "error" : undefined;
   const waitingForOptions = !!groupStatus
@@ -596,9 +599,9 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           else if (approval.review?.kind === "hold") hold.submit(grant.token);
           else if (cart.canComplete && claims.valid && !cart.storageFailed) checkout.submit(cart.snapshot, grant.token);
         }} />}
-      {!lastReceipt && needsRegister && !reconcileClaim && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
+      {!switching && !lastReceipt && needsRegister && !reconcileClaim && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
         assign={!register && cart.lines.length ? cart.snapshot : undefined} />}
-      {!lastReceipt && shift.isSuccess && !session && !checkout.pending && !hold.unresolved && !shift.isFetching && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
+      {!switching && !lastReceipt && shift.isSuccess && !session && !checkout.pending && !hold.unresolved && !shift.isFetching && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
         submitting={openSession.isPending} onSubmit={(openingFloat, note) => openSession.mutate({ openingFloat, note })} />}
       {lastReceipt && store && <ReceiptDialog key={lastReceipt.id} order={lastReceipt} autoPrint={store?.settings?.receipt.autoPrint ?? false}
         onClose={() => { setLastReceipt(null); focusSearch(); }} />}
