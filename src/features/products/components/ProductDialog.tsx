@@ -181,7 +181,7 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
           : t(product ? "common.edit" : "products.add")}</DialogTitle>
         {copyFrom && <p className="text-sm text-muted-foreground">{t("catalog.copyDraft")}</p>}
       </DialogHeader>
-      <div className="scroll-soft min-w-0 scroll-py-10 p-1 [@media(min-height:32rem)]:overflow-y-auto"
+      <div className="scroll-soft min-w-0 p-1 [&_input]:scroll-my-10 [@media(min-height:32rem)]:overflow-y-auto"
         onFocusCapture={event => {
           // Leave the focused field and its conversion above the fixed action row.
           if (event.target instanceof HTMLInputElement) event.target.scrollIntoView?.({ block: "nearest" });

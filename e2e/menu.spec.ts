@@ -150,6 +150,7 @@ for (const locale of ["ar", "en"] as const) {
 
   test("public menu checks modifiers, table, locale, total and request only · " + locale, async ({ page, request }) => {
     const ar = locale === "ar";
+    test.setTimeout(90_000); // Three independent accessibility scans, plus the intercepted handoff.
     const { address, slug, ledger } = await menuFixture(request, locale);
     const initial = await ledger();
     const { urls, publicCalls } = await intercept(page);

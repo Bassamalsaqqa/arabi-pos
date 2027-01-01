@@ -47,6 +47,15 @@ for (const locale of ["ar", "en"] as const) {
       if (process.env.POS_EVIDENCE_DIR && baseUnit === "liter") {
         await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/opening-" + locale + ".png", animations: "disabled" });
       }
+      if (baseUnit === "liter") {
+        // Short viewports scroll the full dialog instead of its inner fieldset.
+        await page.setViewportSize({ width: 683, height: 384 });
+        await opening.focus();
+        await threshold.focus();
+        await expect(threshold).toBeInViewport({ ratio: 1 });
+        await expect(dialog.getByText("3000 " + suffix, { exact: true })).toBeInViewport({ ratio: 1 });
+        await page.setViewportSize({ width: 320, height: 568 });
+      }
       await entryUnit.selectOption("small");
       await expect(opening).toHaveValue(amount + "000");
       await alertUnit.selectOption("small");
