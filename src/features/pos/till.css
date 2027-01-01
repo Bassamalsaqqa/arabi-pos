@@ -242,6 +242,10 @@
   .till-line-actions button { padding-inline: 4px; }
   .till-methods button svg, .till-tools button:not([aria-label], .pos-action-secondary) svg { display: none; }
 }
+/* Keep two touch targets and a short line total beside one another at 320px. */
+@container ticket (19rem <= width < 24rem) {
+  .till-line { grid-template-columns: minmax(0, 1fr) minmax(148px, 46%); }
+}
 @container ticket (width < 19rem) {
   .till-line { grid-template-columns: minmax(0, 1fr); }
   .till-line-actions { justify-content: space-between; }

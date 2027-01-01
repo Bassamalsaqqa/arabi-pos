@@ -109,6 +109,7 @@ for (const locale of ["ar", "en"] as const) {
         const change = page.getByTestId("change-due");
         await expect(change).toContainText("7.00");
         await expect(change).toBeInViewport({ ratio: 1 });
+        await expect(page.locator(".till-line-actions > div > bdi")).toBeInViewport({ ratio: 1 });
         await expect(page.locator(".pos-action-primary")).toBeEnabled();
         expect(await page.locator(".till-payment").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
         if (process.env.POS_EVIDENCE_DIR) {
