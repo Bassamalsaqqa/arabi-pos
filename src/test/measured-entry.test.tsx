@@ -478,6 +478,6 @@ it("edits a transfer request in grams with the source limit in base units", asyn
   fill(input, "1");
   fireEvent.click(button("Save draft"));
   await waitFor(() => expect(api.inventoryTransfers.update).toHaveBeenCalledWith("x", expect.objectContaining({
-    items: [{ productId: "p", quantity: 0.001 }],
+    items: [{ productId: "p", quantity: 0.001, expectedSaleUnit: "kg" }],
   })));
 });

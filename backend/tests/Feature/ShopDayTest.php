@@ -169,7 +169,7 @@ final class ShopDayTest extends TestCase
         $count = $this->startCount($water, 10);
         $path = "/api/v1/stock-counts/{$count['id']}";
         $line = $count['items'][0];
-        $stale = ['revision' => 0, 'stockVersion' => $line['stockVersion'], 'countedQuantity' => 9];
+        $stale = ['reviewVersion' => $count['reviewVersion'], 'revision' => 0, 'stockVersion' => $line['stockVersion'], 'countedQuantity' => 9];
         $this->cashierSellsOne($water);
         $this->login('owner');
         $this->patchJson("$path/items/{$line['id']}", $stale, ['Idempotency-Key' => 'expired'])
@@ -212,7 +212,7 @@ final class ShopDayTest extends TestCase
     {
         $line = $count['items'][0];
         $path = "/api/v1/stock-counts/{$count['id']}";
-        $body = ['countedQuantity' => $observed, 'stockVersion' => $line['stockVersion'], 'revision' => $line['revision']];
+        $body = ['reviewVersion' => $count['reviewVersion'], 'countedQuantity' => $observed, 'stockVersion' => $line['stockVersion'], 'revision' => $line['revision']];
         $key = ['Idempotency-Key' => 'observe'];
         $this->patchJson("$path/items/{$line['id']}", $body, $key)->assertOk()->assertJsonPath('data.items.0.variance', -1);
         $this->patchJson("$path/items/{$line['id']}", $body, $key)->assertOk()->assertJsonPath('data.items.0.revision', 1);
