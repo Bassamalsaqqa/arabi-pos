@@ -1,6 +1,6 @@
 # Café and bakery close
 
-[CafeBakeryTest](../../backend/tests/Feature/CafeBakeryTest.php) passed both cases with 170 assertions against Laravel at `474d7dbf`. Each synthetic shop started with a zero float on 12 March 2026. All amounts are ILS, with no tax or fees. Reopened receipts, stored costs, daily and range reports, the product CSV and closed drawers matched these fixed expectations. Both cash differences were 0.00.
+[CafeBakeryTest](../../backend/tests/Feature/CafeBakeryTest.php) covers the two original closeouts and two additional recovery cases. Each synthetic shop started with a zero float on 12 March 2026. All amounts are ILS, with no tax or fees. Reopened receipts, stored costs, daily and range reports, the product CSV and closed drawers matched these fixed expectations. Both cash differences were 0.00.
 
 | Shop | Cash sale | Refund | Net sales and drawer | Cost retained | Gross margin | Closing stock |
 |---|---:|---:|---:|---:|---:|---|
@@ -13,7 +13,7 @@
 
 Damage of 1.25 and expiry of 2.50 reduced inventory. Neither posted an expense. Reported estimated profit stayed at 11.25. Deducting those losses separately gives 7.50.
 
-**Separate API finding at `474d7dbf`.** Repeat the café quote and refund with `restock` on the untracked cup. The [till](../../src/features/pos/components/RefundDialog.tsx#L80) excludes that choice. In a separate API check Laravel accepted it, [skipped stock](../../backend/app/Support/ReturnStock.php#L34) and [recovered cost](../../backend/app/Support/ReportingService.php#L16). Cash stayed at 15.00 while daily margin rose to 10.50, overstating it by 2.25. This discrepancy needs a separate fix.
+**Corrected API reporting discrepancy.** At `474d7dbf`, we repeated the café quote and refund with `restock` on the untracked cup. The [till](../../src/features/pos/components/RefundDialog.tsx#L80) excludes that choice. In a separate API check Laravel accepted it, [skipped stock](../../backend/app/Support/ReturnStock.php#L34) and [recovered cost](../../backend/app/Support/ReportingService.php#L16). Cash stayed at 15.00 while daily margin rose to 10.50, overstating it by 2.25. Both new tests reproduced that discrepancy. Reports now retain the cost of all three cups, including when the tracking flag is missing and the original sale has no stock movement. A legacy bakery sale with a matching movement still recovers one unit of cost. The fix leaves quote IDs, terminal reservations, posted receipts, payments and stock history unchanged. Recomputed margins can change on affected historical returns.
 
 | Observed live | Automated fixture | Real hardware | Outside this run | Unsupported in these flows |
 |---|---|---|---|---|

@@ -7,6 +7,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 final class CafeBakeryTest extends TestCase
@@ -35,7 +36,15 @@ final class CafeBakeryTest extends TestCase
             ['Idempotency-Key' => 'open'])->assertCreated()->json('data.id');
     }
 
-    public function test_prepared_drink_refund_keeps_the_cost_of_all_three_cups_without_moving_stock(): void
+    public static function cupDispositions(): iterable
+    {
+        yield 'ordinary till refund' => ['no_restock', false];
+        yield 'restock requested for an untracked sale' => ['restock', false];
+        yield 'legacy sale without tracking evidence' => ['restock', true];
+    }
+
+    #[DataProvider('cupDispositions')]
+    public function test_prepared_drink_refund_keeps_the_cost_of_all_three_cups_without_moving_stock(string $disposition, bool $legacy): void
     {
         $this->openShop('ramallah-cafe', 'مقهى التجربة في رام الله');
         $drink = $this->postJson('/api/v1/products', [
@@ -44,7 +53,10 @@ final class CafeBakeryTest extends TestCase
         ], ['Idempotency-Key' => 'drink'])->assertCreated()->assertJsonPath('data.productType', 'prepared_item')
             ->assertJsonPath('data.trackStock', false)->assertJsonPath('data.stockQty', 0)->json('data');
 
-        $this->sellAndRefundOne($drink, 3, 22.50, 'no_restock', 'quality');
+        $this->sellAndRefundOne($drink, 3, 22.50, $disposition, 'quality');
+        if ($legacy) {
+            DB::table('order_items')->where('product_id', $drink['id'])->update(['stock_tracked' => null]);
+        }
         $path = "/api/v1/products/{$drink['id']}";
         $this->postJson("$path/stock-movements", ['delta' => 1, 'reason' => 'restock'], ['Idempotency-Key' => 'cup'])
             ->assertUnprocessable()->assertJsonValidationErrors('productId', 'error.fields');
@@ -104,6 +116,8 @@ final class CafeBakeryTest extends TestCase
             ->assertJsonPath('data.0.stockQty', 10)->json('data.0');
         $this->assertSame(12.50, $shelf['stockQty'] * $shelf['cost']);
         $this->reconcile($bread, sold: 5, gross: 21, refund: 3.50, net: 17.50, cost: 6.25, margin: 11.25);
+        DB::table('order_items')->where('product_id', $id)->update(['stock_tracked' => null]);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.summary.grossMargin', 11.25);
     }
 
     private function sellAndRefundOne(array $product, int $quantity, int|float $gross, string $disposition, string $reason): array
@@ -142,7 +156,7 @@ final class CafeBakeryTest extends TestCase
         foreach ($items as $item) {
             $this->assertSame($product['cost'], (float) $item->unit_cost_snapshot);
         }
-        $this->assertSame($cost, $items->reject(fn ($item) => $item->return_disposition === 'no_restock')
+        $this->assertSame($cost, $items->reject(fn ($item) => $item->quantity < 0 && ! $product['trackStock'])
             ->sum(fn ($item) => $item->quantity * $item->unit_cost_snapshot));
 
         $daily = $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.totalCash', $net);

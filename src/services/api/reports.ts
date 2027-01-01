@@ -76,7 +76,8 @@ function period(from: string, to: string) {
   const expenseAmount = sum(expensesPosted.map(e => e.amount));
   const lines = entries.flatMap(({ o, sign }) => o.items.map(item => {
     const units = sign * Math.round(item.quantity * 1000);
-    const cost = lineCost(item, o.refundOfOrderId && item.returnDisposition !== "restock" ? 0 : units);
+    const recover = !o.refundOfOrderId || (item.returnDisposition === "restock" && item.stockTracked === true);
+    const cost = lineCost(item, recover ? units : 0);
     return { item, units, cost, amount: sign * (cents(item.lineTotal) - cents(item.discountShare ?? 0)) };
   }));
   const grossMargin = margin(lines);

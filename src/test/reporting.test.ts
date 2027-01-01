@@ -55,6 +55,11 @@ it("uses the Hebron day and signed snapshot amounts for both reports and history
     }
     returned.items[0] = { ...returned.items[0], id: "Z1", name: "Apple", nameAr: undefined };
     expect((await reportsApi.range(date, date)).products[0]).toMatchObject({ name: "Apple", nameAr: undefined, sales: 9 });
+    // A legacy API can request restock even when nothing went back on the shelf.
+    Object.assign(returned.items[0], { returnDisposition: "restock", stockTracked: false });
+    expect((await reportsApi.daily(date)).summary.grossMargin).toBe(1);
+    returned.items[0].stockTracked = true;
+    expect((await reportsApi.daily(date)).summary.grossMargin).toBe(5);
     sale.items[0].unitCostSnapshot = null;
     expect((await reportsApi.daily(date)).estimatedProfit).toBeNull();
   } finally {

@@ -12,8 +12,14 @@ use Illuminate\Support\Facades\DB;
 
 final class ReportingService
 {
-    // Damaged or discarded returns give the buyer money but restore no asset.
-    public const RECOVERS_COST = "o.refund_of_order_id IS NULL OR i.return_disposition = 'restock' OR i.return_disposition IS NULL";
+    // Match ReturnStock::lines even for older clients that requested a restock
+    // on untracked goods. Only pre-snapshot rows need original sale evidence.
+    // Missing dispositions retain the separate uncertain_returns check below.
+    public const RECOVERS_COST = "o.refund_of_order_id IS NULL OR i.return_disposition IS NULL OR
+        (i.return_disposition = 'restock' AND (i.stock_tracked = 1 OR
+            (i.stock_tracked IS NULL AND EXISTS (SELECT 1 FROM stock_movements sm
+                WHERE sm.store_id = o.store_id AND sm.product_id = i.product_id
+                AND sm.reference_id = o.refund_of_order_id AND sm.reference_type = 'order' AND sm.reason = 'sale'))))";
 
     private const ITEM_TOTALS = 'COUNT(*) AS line_count,
         COUNT(CASE WHEN (i.cost_basis_units IS NULL AND i.cost_basis_cents IS NULL)
