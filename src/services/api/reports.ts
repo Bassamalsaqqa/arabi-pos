@@ -147,7 +147,7 @@ function period(from: string, to: string) {
   };
 }
 
-function rangeReport(from: string, to: string): SalesRangeReport {
+function rangeReport(from: string, to: string, dashboard = false): SalesRangeReport {
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
   if (!Number.isInteger(days) || days < 1 || days > 366) throw new Error("Invalid report period");
   const previous = { from: addDays(from, -days), to: addDays(from, -1), days };
@@ -166,6 +166,7 @@ function rangeReport(from: string, to: string): SalesRangeReport {
   }
   for (const o of orders.filter(o => o.storeId === sid && postingSign(o,from,to) > 0)) {
     const percent = 100 * o.discount / o.subtotal;
+    if (dashboard && o.refundOfOrderId) continue;
     if (o.refundOfOrderId) flag("refund", o.id, o.receiptNumber, -o.total, false, o.createdAt);
     else if (percent > (getCurrentStore()?.settings?.discounts.cashierMaxPercent ?? 10)) flag("high_discount",o.id,o.receiptNumber,percent,false,o.createdAt);
   }
@@ -222,7 +223,7 @@ export const reportsApi = {
     });
   },
   csv: (date = branchDay()) => summaryCsv(date, date, true),
-  exceptions: (date: string) => ok(rangeReport(date, date).exceptions),
+  exceptions: (date: string) => ok(rangeReport(date, date, true).exceptions),
   range: (from: string, to: string) => ok(rangeReport(from,to)),
   entries: (from: string, to: string, type: ReportEntryType, cursor?: string) => {
     const offset = Number(cursor) || 0;

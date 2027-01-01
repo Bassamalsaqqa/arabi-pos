@@ -10,7 +10,7 @@ final class ReportExceptions
 {
     private const PREVIEW = 100;
 
-    public static function for(PeriodLedger $ledger, bool $live, bool $export): array
+    public static function for(PeriodLedger $ledger, bool $live, bool $export, bool $dashboard = false): array
     {
         $store = $ledger->store;
         $threshold = (float) data_get($store->settings, 'discounts.cashierMaxPercent', 10);
@@ -25,6 +25,10 @@ final class ReportExceptions
             CASE WHEN o.refund_of_order_id IS NULL THEN 'high_discount' ELSE 'refund' END AS kind,
             CASE WHEN o.refund_of_order_id IS NULL THEN o.discount * 100.0 / NULLIF(o.subtotal, 0) ELSE ABS(o.total) END AS amount,
             o.created_at AS stamp, 0 AS urgent, 0 AS live, NULL, NULL");
+        // Exclude routine postings before counting and limiting the dashboard preview.
+        if ($dashboard) {
+            $orders->whereNull('o.refund_of_order_id');
+        }
         $sources = $variances->unionAll($orders);
         if ($live) {
             $sources->unionAll($store->products()->where('track_stock', true)->where('stock_qty', '<', 0)

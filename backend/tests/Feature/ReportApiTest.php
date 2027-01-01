@@ -48,6 +48,11 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('data.totalDiscount', 2)->assertJsonPath('data.totalExpenses', 3)
             ->assertJsonPath('data.estimatedProfit', 2)->assertJsonPath('data.topProducts.0.quantity', 1)
             ->assertJsonPath('data.topProducts.0.total', 9);
+        // A completed refund stays in activity and the audit trail without crowding out alerts.
+        $this->getJson('/api/v1/reports/exceptions?date='.$date)->assertOk()
+            ->assertJsonFragment(['type' => 'refund']);
+        $this->getJson('/api/v1/reports/exceptions?dashboard=1&date='.$date)->assertOk()
+            ->assertJsonMissing(['type' => 'refund'])->assertJsonPath('data.counts.total', 0);
         $range = $this->withToken($token)->getJson('/api/v1/reports/range?from='.$date.'&to='.$date)
             ->assertOk()
             ->assertJsonPath('data.summary.netSales', 9)

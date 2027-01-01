@@ -53,12 +53,12 @@ final class ReportingService
         });
     }
 
-    public function exceptions(Store $store, CarbonImmutable $date): array
+    public function exceptions(Store $store, CarbonImmutable $date, bool $dashboard = false): array
     {
-        return DB::transaction(function () use ($store, $date) {
+        return DB::transaction(function () use ($store, $date, $dashboard) {
             $ledger = new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $date, $date));
 
-            return ReportExceptions::for($ledger, $date->toDateString() === StoreTime::today($store), false);
+            return ReportExceptions::for($ledger, $date->toDateString() === StoreTime::today($store), false, $dashboard);
         });
     }
 
