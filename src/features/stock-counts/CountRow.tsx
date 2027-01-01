@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import type { StockCountItem, StockCountStatus } from "@/types";
 import { stockLabel } from "@/utils/catalog";
-import { fitsUnit, formatQuantity, measuredUnit, quantityDraft, readQuantity, type QuantityDraft } from "@/utils/numbers";
+import { fitsUnit, formatQuantity, measuredUnit, metricLabel, quantityDraft, readQuantity, type QuantityDraft } from "@/utils/numbers";
 import { blank, blocked, changed, type Draft, invalidScan, itemName, needsCount, postedBalance } from "./counts";
 
 export function CountStatus({ status }: { status: StockCountStatus }) {
@@ -31,7 +31,8 @@ export const CountRow = memo(function CountRow({ row, status, draft, onChange, o
   const quantity = (n: number | null | undefined) => n == null ? "—" : formatQuantity(n, row.unit, locale);
   const valid = base != null && fitsUnit(base, row.unit);
   const ar = locale === "ar";
-  const variance = draft && valid ? (Math.round(base * 1000) - Math.round(row.currentQuantity * 1000)) / 1000 : row.variance;
+  const variance = editing && draft && valid && !changedLine
+    ? (Math.round(base * 1000) - Math.round(row.currentQuantity * 1000)) / 1000 : row.variance;
   const delta = variance != null && variance > 0 ? "+" + quantity(variance) : quantity(variance);
   const explicitZero = !needsCount(row) && row.countedQuantity === 0 && !draft;
   return <li className="grid min-w-0 grid-cols-1 items-center gap-3 p-3.5 [overflow-wrap:anywhere] sm:px-4 [@container(min-width:39rem)]:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)_minmax(10rem,1fr)]">
@@ -71,12 +72,17 @@ export const CountRow = memo(function CountRow({ row, status, draft, onChange, o
         <p className="mt-1 text-sm text-destructive">{t("catalog.whole")}</p>}
     </div> : <dl className="flex flex-wrap justify-between gap-2 rounded-xl bg-muted/40 p-2.5 text-sm tabular-nums text-muted-foreground [overflow-wrap:anywhere]">
       <div><dt>{t("count.actual")}</dt><dd className="mt-1 text-base font-bold text-foreground"><bdi>{quantity(row.countedQuantity)}</bdi></dd></div>
+      {draft && <div className="text-warning"><dt>{ar ? "مسودتك" : "Your draft"}</dt>
+        <dd className="mt-1 text-base font-bold"><bdi dir="ltr">{entry.text || "—"} {metricLabel(row.unit, entry.small, locale)}</bdi></dd></div>}
       {status === "approved" && row.approvedQuantity != null && <div><dt>{t("count.after")}</dt><dd className="mt-1 text-base font-bold text-foreground"><bdi>{quantity(row.approvedQuantity)}</bdi></dd></div>}
       {status === "review" && <div><dt>{t("count.after")}</dt><dd className="mt-1 text-base font-bold text-foreground"><bdi>{blocked(row) ? "—" : quantity(postedBalance(row))}</bdi></dd></div>}
     </dl>}
     {editing && !row.available && <p className="col-span-full rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t("count.unavailable")}</p>}
     {editing && changedLine && <div className="col-span-full flex flex-wrap items-center gap-3 rounded-xl bg-[hsl(var(--warning-soft))] px-3 py-2">
-      <p role="alert" className="min-w-0 flex-1 text-sm font-medium text-[hsl(var(--warning))]">{t(invalidScan(row, draft) ? "count.codeChanged" : "count.changed")}</p>
+      <p role="alert" className="min-w-0 flex-1 text-sm font-medium text-[hsl(var(--warning))]">
+        {!needsCount(row) && <span className="block">{ar ? "العد المحفوظ" : "Saved count"} · <bdi>{quantity(row.countedQuantity)}</bdi></span>}
+        {t(invalidScan(row, draft) ? "count.codeChanged" : "count.changed")}
+      </p>
       <Button id={"recount-" + row.id} variant="outline" disabled={busy} onClick={() => onRecount(row.id)}>{t("count.recount")}</Button></div>}
     {status === "review" && blocked(row) && <p className="col-span-full rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t(row.available ? "count.recheck" : "count.unavailable")}</p>}
   </li>;

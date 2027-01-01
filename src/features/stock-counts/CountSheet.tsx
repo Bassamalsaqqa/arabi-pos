@@ -16,17 +16,28 @@ import { api } from "@/services/api";
 import type { StockCount } from "@/types";
 import { stockLabel } from "@/utils/catalog";
 import { formatQuantity } from "@/utils/numbers";
-import { blank, countError, countPage, hasEdit, indexCount, itemName, needsCount } from "./counts";
+import { blank, countError, countPage, type Drafts, hasEdit, indexCount, itemName, needsCount } from "./counts";
+import type { DraftBuffer } from "./draftStorage";
 import { CountRow, CountStatus } from "./CountRow";
 import { useCountDrafts } from "./useCountDrafts";
 import { useCountProducts } from "./useCountProducts";
 import { CountScanner } from "./CountScanner";
+import { CountDraftNotice } from "./CountDraftNotice";
 
 type Action = "submit" | "cancel" | "approve" | "reopen";
 
-export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
+type SheetProps = {
   count: StockCount; canAdjust: boolean; onSaved: (c: StockCount) => void; onClose: () => void; refresh: () => Promise<void>;
-}) {
+};
+
+export function CountSheet(props: SheetProps) {
+  // Reset filters, scanner and dialogs between rounds. Keep the latest local
+  // edits even if storage was full when the worksheet changed state.
+  const [fallback, setFallback] = useState<Drafts>();
+  return <Worksheet key={props.count.status + props.count.reviewVersion} {...props} buffer={{ fallback, setFallback }} />;
+}
+
+function Worksheet({ count, canAdjust, onSaved, onClose, refresh, buffer }: SheetProps & { buffer: DraftBuffer }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
   const network = useNetworkStatus();
@@ -43,13 +54,14 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
   const sync = async () => {
     await Promise.all([refresh(), editing && products.refetch({ throwOnError: true })]);
   };
-  const edits = useCountDrafts(count, onSaved, sync);
+  const edits = useCountDrafts(count, onSaved, sync, buffer);
   const { save, drafts, dirty, conflict, clear, draftCount } = edits;
   const resetSave = save.reset;
   const searchLabel = locale === "ar" ? "ابحث عن صنف" : "Find an item";
   const reviewing = count.status === "review";
   const action = useMutation({
     mutationFn: async (next: Action) => {
+      if (dirty && next !== "reopen") throw new Error("Resolve count drafts first");
       if (network.status === "offline") await network.retry();
       if (!edits.inScope()) throw new Error("Session changed");
       const result = await api.stockCounts.transition(count.id, next, count.reviewVersion);
@@ -125,7 +137,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
     onChange={event => { setFilter(event.target.value); setLimit(40); }}>
     <option value="all">{t("common.all")}</option>
     {editing && <option value="pending">{t("count.onlyPending")}</option>}
-    {editing && <option value="dirty">{t("count.waiting")}</option>}
+    {(editing || dirty) && <option value="dirty">{editing ? t("count.waiting") : locale === "ar" ? "مسوداتك" : "Your drafts"}</option>}
     <option value="delta">{t("count.onlyChanged")}</option>
   </NativeSelect>;
   const status = <CountStatus status={count.status} />;
@@ -154,6 +166,12 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
       </div>
     </div>
     {count.notes && <p className="mb-3 rounded-xl bg-muted/50 px-3.5 py-2.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">{count.notes}</p>}
+    {buffer.fallback && <p role="alert" className="mb-3 rounded-xl bg-[hsl(var(--destructive-soft))] p-3 text-destructive">
+      {locale === "ar" ? "تعذّر حفظ المسودات على هذا الجهاز. دوّن الكميات قبل مغادرة الصفحة أو إعادة تحميلها."
+        : "Could not store drafts on this device. Note the quantities before leaving or reloading this page."}
+    </p>}
+    {!editing && dirty && <CountDraftNotice draftCount={draftCount} reviewing={reviewing} canAdjust={canAdjust}
+      pending={edits.pending} busy={busy} onDiscard={() => { clear(); setFilter("all"); }} />}
     {editing ? <CountScanner scanner={scanner} focus={focusScanner} search={search} onSearch={onSearch} hasResults={!!rows.length} products={products} codes={codes}
       edits={edits} busy={busy} onMatch={(id, manual) => {
         setFirst(id);
@@ -169,7 +187,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
         {filterSelect}
       </div>}
     <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">
-      {rows.map(({ item }) => <CountRow key={item.id} row={item} draft={editing ? drafts[item.id] : undefined}
+      {rows.map(({ item }) => <CountRow key={item.id} row={item} draft={drafts[item.id]}
         busy={busy} status={count.status} onChange={edits.update} onRecount={recount} onEntered={returnToScan} />)}
       {!rows.length && <li className="p-6 text-center text-muted-foreground">{t("catalog.none")}</li>}
     </ul>
@@ -197,7 +215,7 @@ export function CountSheet({ count, canAdjust, onSaved, onClose, refresh }: {
         </>}
         {reviewing && canAdjust && <>
           <Button variant="outline" size="sm" disabled={busy} onClick={() => { action.reset(); setConfirm("reopen"); }}>{t("count.reopen")}</Button>
-          <Button disabled={busy || errors} onClick={() => { action.reset(); setConfirm("approve"); }}><Check />{t("count.approve")}</Button>
+          <Button disabled={busy || dirty || errors} onClick={() => { action.reset(); setConfirm("approve"); }}><Check />{t("count.approve")}</Button>
         </>}
       </div>
     </div>}

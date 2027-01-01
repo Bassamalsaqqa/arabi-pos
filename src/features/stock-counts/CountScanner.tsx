@@ -67,8 +67,8 @@ export function CountScanner({ scanner, focus, search, onSearch, hasResults, pro
     if (!match || match.id !== target.productId) return reject(t("count.codeChanged"));
     if (!target.available || !match.active || !match.trackStock || (match.unit ?? "piece") !== target.unit) return reject(t("count.unavailable"));
     const existing = drafts[target.id];
-    if (existing?.pending) return reject(t("catalog.noSave"));
     if (existing && changed(target, existing)) return reject(t("count.changed"));
+    if (existing?.pending) return reject(t("catalog.noSave"));
     const moved = !existing && !needsCount(target) && target.countedVersion !== target.stockVersion;
     const measured = measuredUnit(target.unit);
     const manual = !each || measured || moved;

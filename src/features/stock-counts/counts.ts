@@ -9,6 +9,7 @@ export { code };
 
 export interface Draft {
   text: string;
+  reviewVersion?: number;
   entry?: QuantityDraft;
   scannedCodes?: string[];
   scanInvalid?: boolean;

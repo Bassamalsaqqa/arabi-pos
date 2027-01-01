@@ -1,26 +1,29 @@
 import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionQueries } from "@/app/SessionQueries";
 import { watchCamera } from "@/components/camera/session";
 import { CountSheet } from "@/features/stock-counts/CountSheet";
 import { draftSlot } from "@/features/stock-counts/draftStorage";
 import { NewCountDialog } from "@/features/stock-counts/NewCountDialog";
+import StockCountsPage from "@/features/stock-counts/StockCountsPage";
 import { scanEvent, useScannerGuard } from "@/hooks/useScannerGuard";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { remoteStockCountsApi } from "@/services/api/stockCounts.remote";
 import { ApiError } from "@/services/http";
-import type { Product, ProductUnit, StockCount, StockCountItem } from "@/types";
+import { setPreferenceScope } from "@/services/preferences";
+import type { AuthSession, Product, ProductUnit, StockCount, StockCountItem } from "@/types";
 
 vi.mock("@/components/camera/session", () => ({ watchCamera: vi.fn() }));
-vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ selectedStore: { id: "shop" } }) }));
+vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ selectedStore: { id: "shop" }, abilities: ["inventory.adjust"] }) }));
 vi.mock("@/app/StoreProvider", () => ({ useStore: () => ({ store: { id: "shop", settings: { localization: { timezone: "UTC" } } } }) }));
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online" }) }));
 vi.mock("@/services/api", () => ({ api: {
   products: { list: vi.fn() },
   categories: { list: async () => [{ id: "drinks", name: "Drinks", nameAr: "مشروبات" }, { id: "food", name: "Food" }] },
-  stockCounts: { pendingCreate: () => null, create: vi.fn(), updateItems: vi.fn(), updateItem: vi.fn(), transition: vi.fn() },
+  stockCounts: { pendingCreate: () => null, get: vi.fn(), create: vi.fn(), updateItems: vi.fn(), updateItem: vi.fn(), transition: vi.fn() },
 } }));
 
 function item(id: string, name: string, barcode: string, unit: ProductUnit = "piece"): Product {
@@ -61,6 +64,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  setPreferenceScope(null);
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.resetAllMocks();
   localStorage.clear();
@@ -122,6 +127,169 @@ function scan(raw: string, key = "Enter") {
   fill(scanner(), raw);
   fireEvent.keyDown(scanner(), { key });
 }
+
+const review: StockCount = { ...count, status: "review", reviewVersion: 1, countedLines: count.totalLines,
+  items: count.items.map(row => ({ ...row, countedQuantity: 8, variance: -2, atCount: 10, countedVersion: 1, revision: 1 })) };
+function openSheet() {
+  return show(<MemoryRouter initialEntries={["/stock-counts?count=sheet"]}><StockCountsPage /></MemoryRouter>);
+}
+
+it.each(["refresh", "rejected save"])("keeps local evidence separate from a submitted count after %s", async trigger => {
+  vi.mocked(api.stockCounts.get).mockResolvedValueOnce(count).mockResolvedValue(review);
+  const ui = openSheet();
+  await screen.findByText("Water");
+  await ready();
+  scan("000510");
+  fill(field("a"), "5");
+  if (trigger === "rejected save") {
+    vi.mocked<typeof remoteStockCountsApi.updateItem>(api.stockCounts.updateItem).mockImplementationOnce(async (_id, _line, _input, checkpoint) => {
+      checkpoint!(["key"]);
+      throw new ApiError(409, "CLOSED", "Submitted");
+    });
+    fireEvent.click(button("Save counts"));
+  } else fireEvent.click(button("Refresh count"));
+  await screen.findByText("In review");
+  expect(drafts().a).toMatchObject({ text: "5", scannedCodes: ["000510"], revision: 0, stockVersion: 1 });
+  expect(drafts().a.pending).toBeUndefined();
+  expect(button("Approve count")).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Save counts" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Cancel count" })).toBeNull();
+  ui.unmount();
+  openSheet();
+  await screen.findByText("In review");
+  const row = within(screen.getByText("Water").closest("li")!);
+  expect(row.getByText("Your draft").nextElementSibling).toHaveTextContent("5");
+  expect(row.getByText("Counted").nextElementSibling).toHaveTextContent("8");
+  expect(row.getByText("Difference").nextElementSibling).toHaveTextContent("-2");
+  expect(row.getByText("After approval").nextElementSibling).toHaveTextContent("8");
+  expect(button("Approve count")).toBeDisabled();
+  fireEvent.click(button("Clear drafts"));
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(drafts().a.text).toBe("5");
+  fireEvent.click(button("Clear drafts"));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Clear drafts" }));
+  expect(drafts()).toEqual({});
+  expect(button("Approve count")).toBeEnabled();
+  expect(button("Cancel count")).toBeEnabled();
+  expect(api.stockCounts.transition).not.toHaveBeenCalled();
+  expect(api.stockCounts.updateItem).toHaveBeenCalledTimes(trigger === "refresh" ? 0 : 1);
+});
+
+it("requires a recount after reopening even if the saved line and stock did not change", async () => {
+  const before = { ...review, status: "counting" as const, reviewVersion: 0 };
+  const reopened = { ...before, reviewVersion: 1 };
+  vi.mocked(api.stockCounts.get).mockResolvedValueOnce(before).mockResolvedValueOnce(review).mockResolvedValue(reopened);
+  vi.mocked(api.stockCounts.transition).mockResolvedValueOnce(reopened);
+  const ui = openSheet();
+  await screen.findByText("Water");
+  await ready();
+  fireEvent.click(button("Enter total"));
+  scan("000510");
+  fill(field("a"), "0");
+  fireEvent.click(button("Refresh count"));
+  await screen.findByText("In review");
+  expect(screen.getByText("Your draft").nextElementSibling).toHaveTextContent("0");
+  fireEvent.click(button("Reopen count"));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reopen count" }));
+  await screen.findByRole("button", { name: "Recount" });
+  expect(api.stockCounts.transition).toHaveBeenCalledWith("sheet", "reopen", 1);
+  expect(button("Enter total")).toHaveAttribute("aria-pressed", "true");
+  expect(field("a")).toBeDisabled();
+  expect(field("a")).toHaveValue("0");
+  expect(screen.getByText(/Saved count/)).toHaveTextContent("8");
+  expect(button("Save counts")).toBeDisabled();
+  expect(button("Submit for review")).toBeDisabled();
+  fireEvent.click(button("Recount"));
+  expect(field("a")).toHaveValue("8");
+  fill(field("a"), "7");
+  ui.unmount();
+  openSheet();
+  await screen.findByText("Water");
+  expect(button("Save counts")).toBeEnabled();
+  vi.mocked(api.stockCounts.updateItem).mockResolvedValueOnce({ ...review.items[0], countedQuantity: 7, variance: -3, revision: 2 });
+  fireEvent.click(button("Save counts"));
+  await waitFor(() => expect(api.stockCounts.updateItem).toHaveBeenCalledWith("sheet", "a",
+    { countedQuantity: 7, revision: 1, stockVersion: 1, scannedCodes: undefined }, expect.any(Function)));
+  await waitFor(() => expect(drafts()).toEqual({}));
+  expect(button("Submit for review")).toBeEnabled();
+});
+
+it("keeps the latest input on refresh if storage filled after an earlier edit", async () => {
+  vi.mocked(api.stockCounts.get).mockResolvedValueOnce(count).mockResolvedValue(review);
+  openSheet();
+  await screen.findByText("Water");
+  fill(field("a"), "5");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Full", "QuotaExceededError"); });
+  fill(field("a"), "6");
+  expect(drafts().a.text).toBe("5");
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not store drafts");
+  fireEvent.click(button("Refresh count"));
+  await screen.findByText("In review");
+  expect(screen.getByText("Your draft").nextElementSibling).toHaveTextContent("6");
+  expect(button("Approve count")).toBeDisabled();
+});
+
+it.each(["cancelled", "approved"] as const)("keeps a measured draft available for comparison on a %s sheet in Arabic", async status => {
+  localStorage.setItem("pos.locale", "ar");
+  const ui = show();
+  await ready();
+  scan("000530");
+  fill(field("c"), "٠٫٧٥");
+  ui.unmount();
+  show(<CountSheet count={{ ...review, status }} onClose={vi.fn()} onSaved={vi.fn()} canAdjust={false} refresh={vi.fn()} />);
+  expect(document.documentElement.dir).toBe("rtl");
+  expect(screen.getByText("مسودتك").nextElementSibling).toHaveTextContent("0.75 كغ");
+  expect(screen.getByRole("alert")).toHaveTextContent("انتهى الجرد");
+  expect(screen.queryByRole("button", { name: /اعتماد الجرد|إعادة فتح الجرد|حفظ العد/ })).toBeNull();
+  fireEvent.click(button("مسح المسودات"));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "مسح المسودات" }));
+  expect(drafts()).toEqual({});
+  expect(api.stockCounts.transition).not.toHaveBeenCalled();
+  expect(api.stockCounts.updateItem).not.toHaveBeenCalled();
+});
+
+it("shows an unconfirmed save only to its clerk in its original tenant, branch and register", async () => {
+  const scope = (tenant = "t", branch = "shop", user = "a", register = "r") =>
+    setPreferenceScope({ tenant: { id: tenant }, selectedStore: { id: branch }, user: { id: user }, register: { id: register } } as AuthSession);
+  const submitted = <CountSheet count={review} onClose={vi.fn()} onSaved={vi.fn()} canAdjust={false} refresh={vi.fn()} />;
+  scope();
+  vi.mocked<typeof remoteStockCountsApi.updateItem>(api.stockCounts.updateItem).mockImplementationOnce(async (_id, _line, _input, checkpoint) => {
+    checkpoint!(["pending-key"]);
+    throw new ApiError(0, "LOST", "Lost response");
+  });
+  const ui = show();
+  await ready();
+  scan("000510");
+  fireEvent.click(button("Save counts"));
+  await screen.findByRole("alert");
+  ui.unmount();
+  for (const other of [["t2"], ["t", "shop2"], ["t", "shop", "b"], ["t", "shop", "a", "r2"]]) {
+    scope(...other);
+    const otherUi = show(submitted);
+    expect(screen.queryByText("Your draft")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear drafts" })).toBeNull();
+    otherUi.unmount();
+  }
+  scope();
+  const original = show(submitted);
+  expect(screen.getByRole("alert")).toHaveTextContent("Save unconfirmed");
+  expect(screen.getByRole("alert")).toHaveTextContent("Ask a manager");
+  expect(screen.queryByRole("button", { name: /Reopen count|Save counts|Approve count/ })).toBeNull();
+  expect(drafts().a).toMatchObject({ text: "1", scannedCodes: ["000510"], pending: { key: "pending-key" } });
+  original.unmount();
+
+  show(<CountSheet count={{ ...review, status: "counting" }} onClose={vi.fn()} onSaved={vi.fn()} canAdjust={false} refresh={vi.fn()} />);
+  await ready();
+  fill(field("b"), "6");
+  expect(drafts().a.pending.key).toBe("pending-key");
+  expect(button("Save counts")).toBeDisabled();
+  expect(field("a")).toBeDisabled();
+  fireEvent.click(button("Recount"));
+  expect(field("a")).toHaveValue("8");
+  expect(button("Save counts")).toBeEnabled();
+  expect(drafts().a).toBeUndefined();
+  expect(api.stockCounts.updateItem).toHaveBeenCalledOnce();
+});
 
 it("takes an explicit replacement total and undoes a correction without losing scan evidence or zero", async () => {
   show();

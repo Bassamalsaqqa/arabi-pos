@@ -212,7 +212,7 @@ test("a returned item remains visible after tracking was disabled at zero", asyn
 });
 
 for (const locale of ["ar", "en"] as const) {
-  test("a manager reviews only the cashier’s submitted count after a refresh · " + locale, async ({ request, page, browser }) => {
+  test("a manager resolves a local draft before approving the cashier’s submitted count · " + locale, async ({ request, page, browser }) => {
     const ar = locale === "ar";
     const { post, headers, product, owner } = await stock(request);
     async function employee(username: string, role: "manager" | "cashier") {
@@ -241,11 +241,22 @@ for (const locale of ["ar", "en"] as const) {
       await expect(counter.getByRole("main")).toContainText(ar ? "للمراجعة" : "In review");
       await expect(counter.getByRole("button", approve)).toHaveCount(0);
       await page.getByRole("button", { name: ar ? "تحديث الجرد" : "Refresh count" }).click();
-      await expect(page.getByRole("button", approve)).toBeEnabled();
+      await expect(page.getByRole("button", approve)).toBeDisabled();
+      const discard = { name: ar ? "مسح المسودات" : "Clear drafts", exact: true };
       const line = page.getByRole("main").getByRole("listitem").filter({ hasText: "000510" });
       await expect(line).toBeVisible();
+      const draft = line.getByText(ar ? "مسودتك" : "Your draft", { exact: true }).locator("..").locator("dd");
+      await expect(draft).toHaveText("5");
+      await page.reload();
+      await expect(draft).toHaveText("5");
+      await expect(page.getByRole("button", approve)).toBeDisabled();
+      await expect(page.getByRole("button", cancel)).toHaveCount(0);
       await expect(line.getByText(ar ? "الفرق" : "Difference", { exact: true }).locator("..").locator("dd")).toHaveText("-2");
       await expect(line.getByText(ar ? "الفعلي" : "Counted", { exact: true }).locator("..").locator("dd")).toHaveText("8");
+      await page.getByRole("button", discard).click();
+      await page.getByRole("dialog").getByRole("button", discard).click();
+      await expect(draft).toHaveCount(0);
+      await expect(page.getByRole("button", approve)).toBeEnabled();
       await expect(page.getByRole("button", cancel)).toBeEnabled();
       expect(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.includes("pos.count.")))).toEqual([]);
       if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/manager-review-" + locale + ".png" });
