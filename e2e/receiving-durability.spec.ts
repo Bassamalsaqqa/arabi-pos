@@ -159,3 +159,60 @@ test("Arabic receiving warns on denied storage and deliberate discard survives r
   await expect(vendor).toHaveValue("");
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("pos.receiving.v2:")))).toEqual([]);
 });
+
+test("a second tab can only replay the original direct draft after a lost creation response", async ({ page, context, request }) => {
+  const { headers, session } = await shop(request, "blank");
+  const create = async (path: string, data: object) => {
+    const res = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+    expect(res.status()).toBe(201);
+    return (await res.json()).data;
+  };
+  const supplier = await create("/suppliers", { name: "Market" });
+  await create("/products", { name: "Milk", barcode: "009988", price: 4, cost: 2, unit: "piece", trackStock: true, stockQty: 0 });
+  const open = async (tab: Page) => {
+    await visit(tab, session.token, "/purchase-orders");
+    await tab.getByRole("button", { name: "Receive without an order" }).click();
+  };
+  await open(page);
+  await page.getByRole("main").getByRole("combobox").first().selectOption(supplier.id);
+  const input = page.getByRole("searchbox");
+  await input.fill("009988");
+  await input.press("Enter");
+  const qty = (tab: Page) => tab.getByRole("textbox", { name: /Qty.*Milk/ });
+  await expect(qty(page)).toHaveValue("1");
+  // Trigger the same drain as switching to a second browser tab.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const peer = await context.newPage();
+  await open(peer);
+  await expect(qty(peer)).toHaveValue("1");
+  let key: string | null = null;
+  let body: string | null = null;
+  let orderId = "";
+  await page.route("**/purchase-orders", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    key = await route.request().headerValue("idempotency-key");
+    body = route.request().postData();
+    const res = await route.fetch();
+    expect(res.status()).toBe(201);
+    orderId = (await res.json()).data.id;
+    await route.abort("failed");
+  });
+  await page.getByRole("button", { name: "Review delivery" }).click();
+  await expect(peer.getByRole("button", { name: "Reload current count" })).toBeVisible();
+  await expect(qty(peer)).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Try again", exact: true })).toBeEnabled();
+  await page.close();
+  await peer.getByRole("button", { name: "Reload current count" }).click();
+  await expect(qty(peer)).toBeDisabled();
+  await expect(peer.getByRole("button", { name: "Scan each item" })).toBeDisabled();
+  const reply = peer.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/purchase-orders"));
+  await peer.getByRole("button", { name: "Try again", exact: true }).click();
+  const replay = await reply;
+  expect(key).toBeTruthy();
+  expect(await replay.request().headerValue("idempotency-key")).toBe(key);
+  expect(replay.request().postData()).toBe(body);
+  expect((await replay.json()).data.id).toBe(orderId);
+  await expect(peer.getByRole("button", { name: "Confirm delivery" })).toBeEnabled();
+  const orders = (await (await request.get(base + "/purchase-orders?summary=1", { headers })).json()).data;
+  expect(orders.rows).toMatchObject([{ id: orderId, status: "draft" }]);
+});
