@@ -247,6 +247,55 @@ async function numpad(page: Page, digits: string, suffix?: string, pause: number
   } finally { await keypad.detach(); }
 }
 
+test("an unprefixed numpad EAN-8 cannot enter cash, discount or a split payment", async ({ page, request }) => {
+  await observeCashKeys(page);
+  const { stats } = await prepare(request, page);
+  const digits = "96385074";
+  const cash = page.locator("#cash-received");
+  const complete = page.locator(".pos-action-primary");
+  const dialog = page.getByRole("dialog");
+  const warning = "Scan in product search. No payment was recorded.";
+  let posts = 0;
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().endsWith("/api/v1/orders")) posts++;
+  });
+  for (const suffix of ["Enter", "Tab"]) {
+    await cash.focus();
+    await numpad(page, digits, suffix);
+    const keys = await keyEvidence(page, digits + " " + suffix, digits.length + 1);
+    expect(keys.map(k => k.code)).toEqual([...digits].map(d => "Numpad" + d).concat(suffix));
+    await expect(cash).toBeFocused();
+    await expect(cash).toHaveValue("");
+    await expect(page.getByText(warning)).toBeVisible();
+    await expect(complete).toBeDisabled();
+    await page.keyboard.press("F8");
+    expect(await savedCash(page)).toEqual(emptyTender);
+  }
+  for (const [name, selector, value, suffix] of [
+    ["Discount", "#controlled-discount-value", "1.05", "Enter"],
+    ["Other methods", "#split-amount", "3.00", "Tab"],
+  ] as const) {
+    const actions = name === "Discount" ? page.locator(".till-head") : page;
+    await actions.getByRole("button", { name, exact: true }).click();
+    const field = dialog.locator(selector);
+    await expect(field).toBeEnabled();
+    if (name === "Discount") await field.fill(value);
+    await field.selectText();
+    await numpad(page, digits, suffix);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(value);
+    await expect(dialog.getByText(warning)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  }
+  await page.reload();
+  await expect(cash).toBeEnabled();
+  await expect(complete).toBeDisabled();
+  expect(await savedCash(page)).toEqual(emptyTender);
+  expect(posts).toBe(0);
+  expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+});
+
 for (const [digits, suffix, partial] of [
   ["007", "Tab", false], ["000003", "Enter", false], ["007", "F8", false],
   ["007", "Tab", true], ["000003", "Enter", true], ["007", "F8", true],

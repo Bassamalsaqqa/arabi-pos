@@ -552,6 +552,7 @@ it.each([
   ["007", "Enter", 1, 1, true, 5], ["007", "Tab", 1, 2, false, 5], ["007", "F8", 0, 1, false, 5],
   ["07", "Tab", 2, 2, false, 5], ["07", "Enter", 1, 2, true, 5], ["007", "Tab", 2, 2, true, 73],
   ["007", "F8", 1, 2, false, 73], ["000003", "Enter", 0, 0, true, 120],
+  ["96385074", "Enter", 0, 2, false, 5], ["96385074", "Tab", 1, 1, true, 70],
 ] as const)("guards numpad scan %s before %s over confirmed 10 at %i..%i (split %s, gap %i) through reopen", async (digits, end, start, stop, split, gap) => {
   const payments = split ? [{ method: "cash" as const, amount: 1, tenderedAmount: 1, changeAmount: 0 }] : [];
   saveDraft(scope, {
@@ -784,6 +785,48 @@ async function cashOnOneUnitSale(split: boolean, locale: "en" | "ar") {
   await waitFor(() => expect(field).toBeEnabled());
   return { ...view, field, payments };
 }
+
+it.each([
+  ["Enter", false, {}, undefined], ["Tab", true, { 4: 70 }, undefined],
+  ["F8", false, {}, undefined], ["idle", true, {}, undefined],
+  ["Enter", true, { 4: 120 }, "9638"], ["Tab", false, { 5: 120, 6: 180 }, "96385"],
+] as const)("keeps a numpad EAN-8 out of cash on %s and reopen (split %s, delays %j)", async (end, split, gaps, prior) => {
+  const { field, container, payments } = await cashOnOneUnitSale(split, "en");
+  const digits = "96385074";
+  vi.useFakeTimers();
+  try {
+    const key = typeScan(field, "", {}, "Numpad");
+    for (const [index, digit] of [...digits].entries()) {
+      const delay = (gaps as Record<number, number>)[index] ?? 5;
+      act(() => { vi.advanceTimersByTime(delay); });
+      key(digit, delay);
+    }
+    expect(loadDraft(scope)).toMatchObject({ cashText: "", unconfirmedCashText: digits, payments });
+    if (end === "idle") act(() => { vi.advanceTimersByTime(550); });
+    else expect(key(end)).toBe(false);
+    key("F8");
+  } finally {
+    vi.useRealTimers();
+  }
+  const check = (root: HTMLElement) => {
+    const saved = loadDraft(scope)!;
+    expect(saved).toMatchObject({ cashText: "", cashReceived: 0, changeDue: 0, payments });
+    expect(saved.unconfirmedCashText).toBe(end === "idle" || end === "F8" || prior ? digits : undefined);
+    expect(saved.priorCashText).toBe(prior);
+    expect(root.querySelector(".pos-action-primary")).toBeDisabled();
+    if (prior) expect(root.querySelector(".till-amounts")).toHaveTextContent("Previous entry");
+    else if (split) {
+      expect(screen.getByText(dictionaries.en["pos.stillDue"])).toBeVisible();
+      expect(screen.getByTestId("change-due")).toHaveTextContent("1.00");
+    } else expect(screen.queryByTestId("change-due")).toBeNull();
+    expect(api.orders.checkout).not.toHaveBeenCalled();
+  };
+  check(container);
+  cleanup();
+  const reopened = openTill("en");
+  await waitFor(() => expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeEnabled());
+  check(reopened.container);
+});
 
 it.each([
   // Chromium posted 10 with 9 change for the first sequence. Last gap is to Tab.
