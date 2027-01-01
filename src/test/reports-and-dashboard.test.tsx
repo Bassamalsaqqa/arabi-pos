@@ -1,3 +1,4 @@
+import { refreshMerchantReads } from "@/hooks/merchantReads";
 import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -192,7 +193,7 @@ function mount(node: React.ReactNode, route = "/", locale: "en" | "ar" = "en") {
     defaultOptions: { queries: { retry: false } },
   });
   vi.mocked(api.store.getCurrentStore).mockResolvedValue(makeStore(locale));
-  return render(
+  const view = render(
     <MemoryRouter initialEntries={[route]}>
       <QueryClientProvider client={queryClient}>
         <I18nProvider>
@@ -201,6 +202,7 @@ function mount(node: React.ReactNode, route = "/", locale: "en" | "ar" = "en") {
       </QueryClientProvider>
     </MemoryRouter>,
   );
+  return { ...view, queryClient };
 }
 
 beforeEach(() => {
@@ -469,4 +471,28 @@ describe("DashboardPage", () => {
     mount(<DashboardPage />, "/", "en");
     await waitFor(() => expect(screen.getByLabelText("Drawer readiness")).toHaveTextContent("Revealed after closing"));
   });
+});
+
+it.each(["write", "return"])("hides cached figures after a %s and ignores a superseded read", async mode => {
+  const range = vi.mocked(api.reports.range);
+  range.mockResolvedValue(makeReport());
+  const { queryClient } = mount(<ReportsPage />, `/reports?from=${DAY}&to=${DAY}`);
+  await screen.findByText("Al Balad Mills");
+  const refresh = () => {
+    if (mode === "write") refreshMerchantReads(queryClient);
+    else fireEvent(document, new Event("visibilitychange"));
+  };
+  let finish!: (report: SalesRangeReport) => void;
+  range.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  refresh();
+  await waitFor(() => expect(screen.queryByText("Al Balad Mills")).toBeNull());
+  expect(screen.getByText("Loading…")).toBeVisible();
+  const fresh = makeReport();
+  fresh.exceptions.items[1].label = "Updated supplier";
+  range.mockResolvedValue(fresh);
+  refresh();
+  await screen.findByText("Updated supplier");
+  finish(makeReport());
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(screen.queryByText("Al Balad Mills")).toBeNull();
 });

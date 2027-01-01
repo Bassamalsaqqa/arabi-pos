@@ -1,3 +1,4 @@
+import { merchantSnapshot } from "@/hooks/merchantReads";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -119,9 +120,12 @@ export function ReceiptActions({ selection, sessionId, onClose }: {
       if (!currentSession()) return;
       tender.finish();
       setUnconfirmedPost(undefined);
+      void client.cancelQueries({ predicate: merchantSnapshot });
       void ledger.refresh();
       void client.invalidateQueries({ queryKey: ["session", "card-returns"] });
-      for (const key of ["products", "receipt", "inventory"]) void client.invalidateQueries({ queryKey: [key], refetchType: "none" });
+      for (const key of ["receipt", "inventory"]) void client.invalidateQueries({ queryKey: [key], refetchType: "none" });
+      void client.invalidateQueries({ queryKey: ["products"] });
+      void client.invalidateQueries({ queryKey: ["stockMovements"] });
       if (command.action === "pos.void") {
         toast.success(t("orders.void.success"));
         onClose();

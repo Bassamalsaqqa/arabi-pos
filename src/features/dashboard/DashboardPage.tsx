@@ -1,3 +1,4 @@
+import { useMerchantReturn } from "@/hooks/merchantReads";
 import { lazy, Suspense, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -39,6 +40,7 @@ export default function DashboardPage() {
   const { user, abilities } = useAuth();
   const { store } = useStore();
   const { day, zone } = useBusinessDay();
+  useMerchantReturn(day, zone);
   const period = { from: day, to: day };
   const money = useMoney();
   const canSell = hasAbility(abilities, "pos.sell");
@@ -46,7 +48,7 @@ export default function DashboardPage() {
 
   const daily = useQuery({
     queryKey: ["report", day],
-    queryFn: () => api.reports.daily(day),
+    queryFn: ({ signal }) => api.reports.daily(day, signal),
     enabled: !!day,
     staleTime: 0,
   });
@@ -63,8 +65,8 @@ export default function DashboardPage() {
     staleTime: 0,
   });
 
-  const report = daily.isSuccess && daily.data;
-  const exceptions = alerts.isSuccess ? alerts.data : null;
+  const report = daily.isSuccess && daily.fetchStatus === "idle" && daily.data;
+  const exceptions = alerts.isSuccess && alerts.fetchStatus === "idle" ? alerts.data : null;
   const refreshAll = () => {
     void daily.refetch();
     void recent.refetch();
@@ -91,7 +93,7 @@ export default function DashboardPage() {
         {/* Layer 1: Register readiness & open exceptions first per ROUTES.csv */}
         <DrawerReadinessCard zone={zone} />
 
-        {alerts.isError ? (
+        {alerts.fetchStatus !== "idle" ? <QueryState query={alerts} /> : alerts.isError ? (
           <section
             aria-label={t("figures.needsReview")}
             className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-4 sm:p-5"
@@ -139,15 +141,12 @@ export default function DashboardPage() {
               <ReportSummaryGrid summary={report.summary} period={period} live zone={zone} />
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-sm text-muted-foreground">
                 <span role="status">
-                  {daily.isFetching
-                    ? t("common.loading")
-                    : t("figures.updated", { at: formatDateTime(report.asOf, locale, zone) })}
+                  {t("figures.updated", { at: formatDateTime(report.asOf, locale, zone) })}
                 </span>
                 <Button
                   variant="ghost"
                   size="sm"
                   className="min-h-11 rounded-xl font-semibold"
-                  disabled={daily.isFetching}
                   onClick={refreshAll}
                 >
                   <RefreshCw aria-hidden />
@@ -192,7 +191,7 @@ export default function DashboardPage() {
                 </Button>
               )}
             </div>
-            {!recent.isSuccess ? (
+            {!recent.isSuccess || recent.fetchStatus !== "idle" ? (
               <QueryState query={recent} />
             ) : !recent.data.rows.length ? (
               <p className="pb-3 text-sm text-muted-foreground">

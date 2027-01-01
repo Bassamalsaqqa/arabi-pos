@@ -1,3 +1,4 @@
+import { refreshMerchantReads } from "@/hooks/merchantReads";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -142,6 +143,7 @@ export function usePosCheckout(scope: string, userId: string, sessionId: string 
     setState(original ? { pending: null, corrupt: false } : readState());
     setRecovery(undefined);
     setReviewPrice(false);
+    refreshMerchantReads(qc);
     if (original) completed.current(order, clear);
     const queryKey = ["products", "pos", order.storeId];
     // A peer may already have recovered this ticket while our POST was delayed.

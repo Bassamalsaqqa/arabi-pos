@@ -1,3 +1,4 @@
+import { useMerchantReturn } from "@/hooks/merchantReads";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
@@ -59,6 +60,7 @@ export default function ReportsPage() {
   const { t, locale } = useI18n();
   const ar = locale === "ar";
   const client = useQueryClient();
+  useMerchantReturn();
   const [params, update] = useSearchParams();
   const { zone, day } = useBusinessDay();
   const period = params.get("period");
@@ -83,7 +85,7 @@ export default function ReportsPage() {
     retry: false,
   });
 
-  const report = valid && query.isSuccess ? query.data : null;
+  const report = valid && query.isSuccess && query.fetchStatus === "idle" ? query.data : null;
   const s = report?.summary;
   const empty =
     s &&
@@ -167,7 +169,7 @@ export default function ReportsPage() {
 
         {report && (
           <>
-            {empty && !query.isFetching && (
+            {empty && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-card px-4 py-3">
                 <p role="status" className="flex-1 text-sm font-semibold">
                   {t("figures.empty")}
@@ -193,7 +195,7 @@ export default function ReportsPage() {
               <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
                 {!empty && <Comparison report={report} />}
                 <p className="text-sm text-muted-foreground" aria-live="polite">
-                  {query.isFetching || !zone
+                  {!zone
                     ? t("common.loading")
                     : t("figures.updated", { at: formatDateTime(report.asOf, locale, zone) })}
                 </p>

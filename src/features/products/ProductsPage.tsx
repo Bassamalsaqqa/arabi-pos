@@ -1,3 +1,4 @@
+import { merchantSnapshot, useMerchantReturn } from "@/hooks/merchantReads";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Package, Plus, Search, X } from "lucide-react";
@@ -29,6 +30,7 @@ export default function ProductsPage() {
   const { t, locale } = useI18n();
   const { selectedStore } = useAuth();
   const qc = useQueryClient();
+  useMerchantReturn();
   const [itemId] = useRecordParam("product");
   const [params, setParams] = useSearchParams();
   const input = useRef<HTMLInputElement>(null);
@@ -42,7 +44,7 @@ export default function ProductsPage() {
   const [limit, setLimit] = useState(pageSize);
   const [selection, setSelection] = useState(new Set<string>());
   const products = useQuery({
-    queryKey: ["products", "catalog", selectedStore?.id], queryFn: () => api.products.list({ active: "all" }), staleTime: limited ? 0 : undefined,
+    queryKey: ["products", "catalog", selectedStore?.id], queryFn: ({ signal }) => api.products.list({ active: "all" }, signal), staleTime: 0,
   });
   const categories = useQuery({ queryKey: ["categories"], queryFn: api.categories.list });
   const byId = useMemo(() => new Map(categories.data?.map(c => [c.id, c])), [categories.data]);
@@ -102,13 +104,14 @@ export default function ProductsPage() {
     setDialog(undefined);
   };
   const onChanged = () => {
+    void qc.cancelQueries({ predicate: merchantSnapshot });
     for (const key of ["products", "categories", "stockMovements", "reports", "report"]) void qc.invalidateQueries({ queryKey: [key] });
     setSelection(new Set());
     onClose();
   };
   const details = { onChanged, onClose };
-  const loaded = !!products.data && !!categories.data;
-  const dialog: Dialog | undefined = chosen ?? (loaded && adding === "1" ? { action: "add" } : undefined);
+  const loaded = products.isSuccess && products.fetchStatus === "idle" && !!categories.data;
+  const dialog: Dialog | undefined = chosen ?? (products.data && categories.data && adding === "1" ? { action: "add" } : undefined);
   return <PageContainer>
     <PageHeader title={t("products.title")} divider={false}
       actions={<Button size="lg" onClick={() => openDialog({ action: "add" })} disabled={!loaded}><Plus />{t("products.add")}</Button>} />
@@ -137,9 +140,10 @@ export default function ProductsPage() {
         <option value="all">{t("common.all")}</option>
       </NativeSelect>
     </div>
-    {(products.isPending || products.isError) && <QueryState query={products} />}
+    {(!products.isSuccess || products.fetchStatus !== "idle") && <QueryState query={products} />}
     {categories.isError && <QueryState query={categories} />}
-    {loaded && <>
+    {/* Keep open import and bulk dialogs mounted while the catalog refreshes. */}
+    {products.data && categories.data && <div hidden={!loaded}>
       <div className="my-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
           {!!visible.length && <label className="grid size-11 cursor-pointer place-items-center">
@@ -160,7 +164,7 @@ export default function ProductsPage() {
       </ul> : <EmptyState title={t(products.data!.length ? "catalog.none" : "catalog.first")} icon={<Package className="size-8" />} />}
       {filtered.length > limit && <Button className="mt-4 w-full" variant="outline" onClick={() => setLimit(limit + pageSize)}>
         {t("figures.showMore")} <bdi>{shown.length} / {filtered.length}</bdi></Button>}
-    </>}
+    </div>}
     {dialog && (dialog.action === "add" || dialog.action === "edit" || dialog.action === "duplicate" ?
       <ProductDialog categories={categories.data ?? []} product={dialog.action === "edit" ? dialog.product : undefined}
         copyFrom={dialog.action === "duplicate" ? dialog.product : undefined} {...details} /> :
