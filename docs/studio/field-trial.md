@@ -19,6 +19,8 @@ Use synthetic records, test terminals and anonymous role IDs only. Repeat in bot
 | مالك ٢ · Owner 2 — سدّد للمورّد وحصّل دَين وطابق الصندوق · Pay supplier, collect debt and reconcile shortage | | | |
 | كاشير ١ · Cashier 1 — امسح مرتين وصحّح الوزن · Windows scanner, duplicate, weight, hold and resume | | | |
 | الاستلام · سجّل منتجًا جديدًا ثم استلم ١٢ قطعة · New barcode, confirm zero stock. Compare 12 scans, bulk entry and one case of 12 in separate runs. Verify invoice and supplier balance | | | |
+| استرجاع المسودة · أوقف الاستلام بعد ١ و٤٠ و١٠٠ و١٥٠ صنفًا صحيحًا · Use real labels on a practice account. Refresh, switch apps, close and reopen the browser. Match all lines, supplier, prices and invoice. Verify one posting and test discard separately | | | |
+| الربح · طابق خسائر التلف والجرد مع التقرير · Check damage, expiry and count gains against the owner report. Match ₪11.25 less ₪3.75 to ₪7.50 and verify the drawer is unchanged | | | |
 | مراجعة الاستلام · امسح رمزًا مجهولًا مرتين ثم صنفًا صحيحًا. حدّث الصفحة وصحّح واحدًا واستبعد الآخر · Scan two unknowns, then a good item. Reload, correct one and leave one out. Check that confirmation stays blocked until both are resolved | | | |
 | التنبيه · قارن اهتزاز القبول والرفض من دون النظر للشاشة · With vibration enabled, distinguish addition from rejection without looking. Try a carton over the limit and a weighed item. Record any missed signals and confirm the totals visually | | | |
 | الباركود · قارن رمز المنتج على الهاتف والقارئ · Compare UPC-A and zero-prefixed EAN-13 on camera and handheld. Record exact digits. Stop if they identify different items | | | |
