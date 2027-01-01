@@ -38,12 +38,16 @@ export function snapshotBasis(source: Product | DemoLine) {
   return source.costBasis && { ...source.costBasis };
 }
 
+export function stockCostSnapshot(product: Product) {
+  return { unitCostSnapshot: product.cost ?? null, costBasis: snapshotBasis(product), costRounded: !!product.costBasis };
+}
+
 export function receiptOrder(order: Order): Order {
   const items = order.items.map(({ unitCostSnapshot: _cost, costBasis: _basis, ...line }: DemoLine) => line);
   return { ...order, items };
 }
 
-export function lineCost(item: DemoLine, units: number) {
+export function lineCost(item: Pick<DemoLine, "unitCostSnapshot" | "costBasis">, units: number) {
   if (item.unitCostSnapshot == null) return null;
   const amount = minor(item.costBasis ? item.costBasis.amount : item.unitCostSnapshot);
   const quantity = item.costBasis ? qtyUnits(item.costBasis.quantity) : 1000;
@@ -57,16 +61,20 @@ function gcd(a: bigint, b: bigint): bigint {
 }
 
 // Add cents as fractions, sharing denominators across tickets. Round ties away from zero on void days too.
-export function margin(rows: { amount: number; cost: ReturnType<typeof lineCost> }[]) {
-  let sales = 0, numerator = 0n, denominator = 1n;
-  for (const { amount, cost } of rows) {
+export function totalCost(costs: ReturnType<typeof lineCost>[]) {
+  let numerator = 0n, denominator = 1n;
+  for (const cost of costs) {
     if (!cost) return null;
-    sales += amount;
     const common = gcd(denominator, cost.denominator);
     const scale = cost.denominator / common;
     numerator = numerator * scale + cost.numerator * (denominator / common);
     denominator *= scale;
   }
   const half = denominator / 2n;
-  return (sales - Number((numerator + (numerator < 0n ? -half : half)) / denominator)) / 100;
+  return Number((numerator + (numerator < 0n ? -half : half)) / denominator);
+}
+
+export function margin(rows: { amount: number; cost: ReturnType<typeof lineCost> }[]) {
+  const cost = totalCost(rows.map(row => row.cost));
+  return cost === null ? null : (rows.reduce((sum, row) => sum + row.amount, 0) - cost) / 100;
 }

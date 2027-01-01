@@ -1,3 +1,4 @@
+import { stockCostSnapshot } from "./costs.mock";
 import type { InventoryTransfer, InventoryTransferDraftInput, InventoryTransferReceiptInput, InventoryTransferItem, Product, TransferResolutionInput } from "@/types";
 import { fitsUnit } from "@/utils/numbers";
 import { codeKey as code } from "@/utils/resolveScan";
@@ -41,10 +42,6 @@ function match(storeId: string, row: Pick<Product, "sku" | "barcode" | "unit">) 
   return found ? p : undefined;
 }
 
-function transferCost(product: Product) {
-  return { unitCostSnapshot: product.cost ?? null, costRounded: !!product.costBasis };
-}
-
 function build(data: InventoryTransferDraftInput, existing?: InventoryTransfer): InventoryTransfer {
   const from = branch(getCurrentStoreId());
   const to = branch(data.destinationStoreId);
@@ -60,7 +57,7 @@ function build(data: InventoryTransferDraftInput, existing?: InventoryTransfer):
     return {
       id: uid("ti"), sourceProductId: product.id, destinationProductId: destination?.id,
       productName: product.name, productNameAr: product.nameAr, sku: product.sku, barcode: product.barcode, unit: product.unit ?? "piece",
-      ...transferCost(product), requestedQuantity: quantity, sentQuantity: 0, receivedQuantity: 0, destinationMatched: !!destination,
+      ...stockCostSnapshot(product), requestedQuantity: quantity, sentQuantity: 0, receivedQuantity: 0, destinationMatched: !!destination,
       inTransitQuantity: 0, receivableQuantity: 0, rejectedQuantity: 0, returnedQuantity: 0, damagedQuantity: 0, missingQuantity: 0,
     };
   });
@@ -119,7 +116,7 @@ function send(id: string, revision: number) {
     seen.add(target.id);
     row.destinationProductId = target.id;
     row.destinationMatched = true;
-    Object.assign(row, transferCost(product));
+    Object.assign(row, stockCostSnapshot(product));
     row.sentQuantity = row.requestedQuantity;
     recalculate(row);
     return { product, delta: -row.sentQuantity, reason: "transfer_out" as const, transferItem: row, note: next.transferNumber };

@@ -18,6 +18,7 @@ import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { receiptLink } from "@/features/orders/receiptLinks";
 import { ExceptionInbox } from "@/features/reports/components/ExceptionInbox";
+import { ProfitStatement } from "@/features/reports/components/ProfitStatement";
 import { ReportRow } from "@/features/reports/components/ReportRow";
 import {
   Balances,
@@ -154,6 +155,8 @@ export default function DashboardPage() {
                 </Button>
               </div>
             </div>
+
+            <ProfitStatement summary={report.summary} />
 
             {report.current?.activeProducts === 0 && (
               <div className="rounded-2xl border border-border/70 bg-card">

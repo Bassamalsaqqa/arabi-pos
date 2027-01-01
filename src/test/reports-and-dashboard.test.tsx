@@ -86,6 +86,8 @@ function makeReport(overrides: Partial<SalesRangeReport> = {}): SalesRangeReport
       costLines: 10,
       costKnownLines: 8,
       grossMargin: null,
+      inventoryLosses: 0,
+      estimatedProfitAfterLosses: null,
       estimatedProfit: null,
     },
     comparison: {
@@ -120,6 +122,8 @@ function makeReport(overrides: Partial<SalesRangeReport> = {}): SalesRangeReport
         costLines: 0,
         costKnownLines: 0,
         grossMargin: null,
+        inventoryLosses: 0,
+        estimatedProfitAfterLosses: null,
         estimatedProfit: null,
       },
       changes: {} as SalesRangeReport["comparison"]["changes"],
@@ -180,7 +184,9 @@ function makeDaily(report: SalesRangeReport): DailySalesSummary {
     totalDebt: 210,
     totalCredit: 0,
     totalDiscount: 20,
-    totalExpenses: 100,
+    totalExpenses: report.summary.expenseAmount,
+    inventoryLosses: report.summary.inventoryLosses,
+    estimatedProfitAfterLosses: report.summary.estimatedProfitAfterLosses,
     estimatedProfit: null,
     topProducts: [{ productId: "p1", name: "Coffee", nameAr: "قهوة", unit: "piece", quantity: 20, total: 120 }],
     discountBreakdown: [],
@@ -495,4 +501,56 @@ it.each(["write", "return"])("hides cached figures after a %s and ignores a supe
   finish(makeReport());
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(screen.queryByText("Al Balad Mills")).toBeNull();
+});
+
+describe("Profit after inventory losses and expenses", () => {
+  it.each(["ar", "en"] as const)("shows bakery and busy-day estimates on dashboard and reports · %s", async locale => {
+    const ar = locale === "ar";
+    const title = ar ? "الربح التقديري" : "Estimated profit";
+    const result = ar ? "الربح التقديري بعد خسائر المخزون والمصروفات" : "Estimated profit after inventory losses and expenses";
+    const loss = ar ? "صافي خسائر المخزون" : "Net inventory losses";
+    const bakery = makeReport();
+    Object.assign(bakery.summary, { grossMargin: 11.25, expenseAmount: 0, estimatedProfit: 11.25,
+      inventoryLosses: 3.75, estimatedProfitAfterLosses: 7.5, costKnownLines: 10 });
+    vi.mocked(api.reports.daily).mockResolvedValue(makeDaily(bakery));
+    vi.mocked(api.reports.exceptions).mockResolvedValue(bakery.exceptions);
+    const dashboard = mount(<DashboardPage />, "/", locale);
+    const today = within(await screen.findByRole("region", { name: title }));
+    expect(today.getByText(loss).closest("li")).toHaveTextContent("3.75");
+    expect(today.getByText(result).closest("li")).toHaveTextContent("7.50");
+    dashboard.unmount();
+
+    const market = makeReport();
+    Object.assign(market.summary, { grossMargin: 20.2, expenseAmount: 0, estimatedProfit: 20.2,
+      inventoryLosses: 11, estimatedProfitAfterLosses: 9.2, costKnownLines: 10 });
+    vi.mocked(api.reports.range).mockResolvedValue(market);
+    mount(<ReportsPage />, "/reports?from=2026-12-01&to=" + DAY, locale);
+    const range = within(await screen.findByRole("region", { name: title }));
+    expect(range.getByText(loss).closest("li")).toHaveTextContent("11.00");
+    expect(range.getByText(result).closest("li")).toHaveTextContent("9.20");
+    expect(range.getByText(ar ? "مجمل الربح التقديري" : "Estimated gross profit").closest("li")).toHaveTextContent("20.20");
+  });
+
+  it.each([null, undefined])("withholds legacy profit for unknown or absent loss values · %s", async inventoryLosses => {
+    const report = makeReport();
+    Object.assign(report.summary, { grossMargin: 11.25, expenseAmount: 1, estimatedProfit: 10.25,
+      inventoryLosses, estimatedProfitAfterLosses: inventoryLosses, costKnownLines: 10 });
+    vi.mocked(api.reports.range).mockResolvedValue(report);
+    mount(<ReportsPage />, "/reports");
+    const section = await screen.findByRole("region", { name: "Estimated profit" });
+    expect(section).toHaveTextContent("11.25");
+    expect(section).toHaveTextContent("Profit unavailable");
+    expect(section).not.toHaveTextContent("10.25");
+    expect(within(section).getByText("Net inventory losses").closest("li")).toHaveTextContent("—");
+  });
+
+  it("shows loss-only days even without receipts", async () => {
+    const report = makeReport();
+    report.summary = { ...report.comparison!.summary, grossMargin: 0, inventoryLosses: 2, estimatedProfitAfterLosses: -2 };
+    vi.mocked(api.reports.range).mockResolvedValue(report);
+    mount(<ReportsPage />, "/reports");
+    const section = await screen.findByRole("region", { name: "Estimated profit" });
+    expect(section).toHaveTextContent(/[-−].*2\.00/);
+    expect(screen.queryByText("No transactions in this period")).toBeNull();
+  });
 });

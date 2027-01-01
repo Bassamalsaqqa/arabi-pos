@@ -1224,7 +1224,10 @@ export interface DailySalesSummary {
   totalDebt: number;
   totalDiscount: number;
   totalExpenses: number;
+  /** Before inventory losses, retained for existing clients. */
   estimatedProfit: number | null;
+  inventoryLosses: number | null;
+  estimatedProfitAfterLosses: number | null;
   topProducts: Array<ReportQuantity & { productId: ID; name: string; nameAr?: string; total: number }>;
   discountBreakdown: Array<{ reasonCode: DiscountReasonCode | "unclassified"; amount: number; count: number | null }>;
 }
@@ -1483,7 +1486,10 @@ export interface ReportSummary {
   costLines: number;
   costKnownLines: number;
   grossMargin: number | null;
+  /** Before inventory losses, retained for existing clients. */
   estimatedProfit: number | null;
+  inventoryLosses: number | null;
+  estimatedProfitAfterLosses: number | null;
 }
 
 export type ReportSummaryMetric = keyof ReportSummary;

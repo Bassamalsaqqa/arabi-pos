@@ -76,8 +76,11 @@ export function receiptPage(filters: ReceiptFilters, cursor?: string): ReceiptPa
     control: start ? null : { receipts: all.length, netSales: netSales / 100, matchedAmount: matched / 100 } };
 }
 
-export function mockCsv(filename: string, rows: (string | number | null | undefined)[][]) {
-  const cell = (value: string | number | null | undefined) => {
+type CsvCell = string | number | null | undefined | { money: number };
+
+export function mockCsv(filename: string, rows: CsvCell[][]) {
+  const cell = (value: CsvCell) => {
+    if (value && typeof value === "object") return '"' + value.money.toFixed(2) + '"';
     const text = typeof value === "string" && /^[=+\-@]/.test(value.trimStart()) ? "'" + value : String(value ?? "");
     return '"' + text.replace(/"/g, '""') + '"';
   };
