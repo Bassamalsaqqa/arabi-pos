@@ -29,7 +29,8 @@ function draft(product: Product, quantity = measuredUnit(product.unit) ? undefin
   return { productId: product.id, unit: product.unit ?? "piece", quantity: quantityDraft(product.unit, quantity), estimate: product.costBasis ? undefined : product.cost };
 }
 
-export function DraftPurchase({ order, onSaved, onCancel, review }: {
+export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
+  direct?: boolean;
   order?: PurchaseOrder; onSaved: (o: PurchaseOrder, reviewedItemIds?: string[]) => void; onCancel: () => void; review?: boolean;
 }) {
   const { locale, t } = useI18n();
@@ -76,7 +77,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review }: {
     setLines(rows => rows.map(row => row === line ? { ...row, ...patch } : row));
   }
   return <>
-    <PageHeader title={order ? order.orderNumber : t("purchase.new")} divider={false} />
+    <PageHeader title={direct ? t("purchase.direct") : order?.orderNumber ?? t("purchase.new")} subtitle={direct ? t("purchase.deliveryHint") : undefined} divider={false} />
     <fieldset className="min-w-0 space-y-4" disabled={save.locked}>
       <div className="space-y-3 rounded-2xl bg-card p-3.5 sm:p-4">
         <div className="grid min-w-0 grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_12rem] sm:gap-3">
@@ -91,7 +92,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review }: {
         {suppliers.isError && <QueryState query={suppliers} />}
         {catalog.isSuccess ? <div className="grid grid-cols-1 items-start gap-2 sm:gap-3 sm:has-[>button]:grid-cols-[minmax(0,1fr)_12rem]">
           <StockPicker products={products} chosen={[...selected]} onPick={p => setLines(rows => [...rows, draft(p)])} />
-          {low.length > 0 && lines.length < 200 && <Button variant="secondary" className="min-h-11 whitespace-normal" onClick={() => {
+          {!direct && low.length > 0 && lines.length < 200 && <Button variant="secondary" className="min-h-11 whitespace-normal" onClick={() => {
             setSuggested(true);
             setLines(rows => [...rows, ...low.slice(0, 200 - rows.length).map(p =>
               draft(p, Math.max(1, (qtyUnits(p.lowStockThreshold ?? 0) - qtyUnits(p.stockQty ?? 0)) / 1000)))]);
@@ -146,7 +147,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review }: {
         </div>}
       </div>
     </fieldset>
-    <DocumentBar label={t("purchase.save")} disabled={!save.retryOnly && !valid} busy={save.isPending} onConfirm={() => save.mutate(undefined, {
+    <DocumentBar label={t(direct ? "purchase.checkDelivery" : "purchase.save")} disabled={!save.retryOnly && !valid} busy={save.isPending} onConfirm={() => save.mutate(undefined, {
       onError: error => { if (purchaseError(error) === "purchase.costChanged") void catalog.refetch(); },
     })} onCancel={onCancel}
       error={save.error ? t(purchaseError(save.error)) : total >= 1e12 ? t("purchase.invalid") : review ? t("purchase.reviewDraft") : undefined}>

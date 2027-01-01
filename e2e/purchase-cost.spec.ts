@@ -469,3 +469,54 @@ test("a rejected legacy zero stays blank instead of repricing a mixed delivery",
   expect((await get(path)).receipts).toMatchObject([{ netAmount: 20, bill: { totalAmount: 20 }, supplierInvoiceNumber: "Legacy" }]);
   for (const product of [coffee, tea]) expect((await get("/products/" + product.id + "/stock-balance")).stockQty).toBe(1);
 });
+
+for (const locale of ["ar", "en"] as const) {
+  test("review a direct delivery once before stock and supplier posting · " + locale, async ({ page, request }) => {
+    const ar = locale === "ar";
+    await page.setViewportSize(ar ? { width: 320, height: 568 } : { width: 1024, height: 600 });
+    const { headers, session } = await shop(request, "blank");
+    const { post, get } = purchaseClient(request, headers);
+    const supplier = await post("/suppliers", { name: "Ramallah" });
+    const product = await post("/products", { name: "Water", nameAr: "مياه", barcode: "001204", price: 3.5,
+      unit: "piece", trackStock: true, stockQty: 0 });
+    await visit(page, session.token, "/purchase-orders", locale);
+    const main = page.getByRole("main");
+    const button = (name: string) => main.getByRole("button", { name, exact: true });
+    await button(ar ? "استلام بلا طلب سابق" : "Receive without an order").click();
+    await main.getByRole("combobox").first().selectOption(supplier.id);
+    const picker = main.getByRole("searchbox");
+    await picker.fill("001204");
+    await picker.press("Enter");
+    const quantity = main.getByRole("textbox", { name: ar ? /الكمية.*مياه/ : /Qty.*Water/ });
+    await quantity.fill("12");
+    const review = button(ar ? "مراجعة الاستلام" : "Review delivery");
+    await expect(review).toBeDisabled();
+    await main.getByRole("textbox", { name: ar ? /تكلفة الوحدة.*مياه/ : /Unit cost.*Water/ }).fill("2.00");
+    await review.click();
+    const accepted = main.getByRole("textbox", { name: ar ? /المقبول.*مياه/ : /Accepted.*Water/ });
+    await expect(accepted).toHaveValue("12");
+    await expect(main).toContainText("24.00");
+    expect(await get("/products")).toMatchObject([{ id: product.id, stockQty: 0 }]);
+    const confirm = button(ar ? "تأكيد الاستلام" : "Confirm delivery");
+    await accepted.fill("11");
+    await expect(confirm).toBeDisabled();
+    await accepted.fill("12");
+    await main.getByRole("checkbox", { name: ar ? "تسجيل فاتورة المورد" : "Record supplier bill" }).check();
+    await main.getByLabel(ar ? "رقم الفاتورة" : "Invoice number").fill("R-12");
+    await expect(confirm).toBeEnabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await accessibilityFailures(page)).toEqual([]);
+    if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/delivery-" + locale + ".png", fullPage: true });
+    const posted = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/receipts"));
+    await confirm.click();
+    const result = await posted;
+    expect(result.status()).toBe(201);
+    const order = (await result.json()).data;
+    expect(order).toMatchObject({ status: "received", receipts: [{ bill: { remainingAmount: 24 } }] });
+    expect(order.sentAt).toBeFalsy();
+    await expect(button(ar ? "تسديد دفعة" : "Record payment")).toBeVisible();
+    await page.reload();
+    await expect(main).toContainText("24.00");
+    expect(await get("/products")).toMatchObject([{ id: product.id, stockQty: 12 }]);
+  });
+}

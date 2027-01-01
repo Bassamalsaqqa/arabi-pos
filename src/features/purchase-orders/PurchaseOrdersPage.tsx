@@ -47,7 +47,8 @@ export default function PurchaseOrdersPage() {
   const client = useQueryClient();
   const money = useMoney();
   const [id, select] = useRecordParam("purchase");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"order" | "delivery">();
+  const [delivery, setDelivery] = useState<PurchaseOrder>();
   const [reviewed, setReviewed] = useState<string[]>();
   const root = ["purchase-orders", selectedStore?.id];
   const history = useInfiniteQuery({
@@ -66,18 +67,30 @@ export default function PurchaseOrdersPage() {
         void client.invalidateQueries({ queryKey: [key] });
       }
     }
-    setAdding(false);
+    setAdding(undefined);
+    setDelivery(undefined);
     if (id !== order.id) select(order.id);
   };
   const rows = history.data?.pages.flatMap(page => page.rows);
-  if (adding) return <PageContainer><DraftPurchase onSaved={save} onCancel={() => setAdding(false)} /></PageContainer>;
+  if (delivery) return <PageContainer><ReceivePurchase order={delivery} reviewed={reviewed}
+    onSaved={save} onCancel={() => save(delivery, reviewed)} /></PageContainer>;
+  if (adding) return <PageContainer><DraftPurchase direct={adding === "delivery"} onSaved={(order, ids) => {
+    // A replay can return a newer order. Show its current state for review.
+    if (adding !== "delivery" || order.status !== "draft" || order.revision !== 1 || recovery(order)) return save(order, ids);
+    setReviewed(ids);
+    setDelivery(order);
+    void client.invalidateQueries({ queryKey: [...root, "summary"] });
+  }} onCancel={() => setAdding(undefined)} /></PageContainer>;
   if (id) return <PageContainer>{query.data
     ? <PurchaseDetail key={[tenant?.id, selectedStore?.id, user?.id, register?.id, id].join(":")} order={query.data} reviewed={reviewed} onSaved={save} refresh={() => void query.refetch()} onCancel={() => select()} />
     : <><Button variant="ghost" onClick={() => select()}>{t("purchase.back")}</Button><QueryState query={query} /></>}
   </PageContainer>;
   return <PageContainer>
     <PageHeader title={t("nav.purchaseOrders")} divider={false} actions={
-      <Button size="lg" onClick={() => setAdding(true)}><Plus />{t("purchase.new")}</Button>
+      <>
+        <Button size="lg" onClick={() => setAdding("order")}><Plus />{t("purchase.new")}</Button>
+        <Button variant="secondary" size="lg" className="h-auto min-h-12 whitespace-normal" onClick={() => setAdding("delivery")}><PackageCheck />{t("purchase.direct")}</Button>
+      </>
     } />
     {(history.isPending || history.isError) && <QueryState query={history} />}
     {rows?.length === 0 ? <EmptyState title={t("purchase.empty")} icon={<PackageCheck className="size-8" />} /> :
@@ -161,7 +174,7 @@ function PurchaseDetail({ order: latest, onCancel, onSaved, refresh, reviewed }:
     <p role="alert" className="text-destructive">{t("ledger.entryUnavailable")}</p>
   </>;
   if (typeof task === "object") {
-    if (task.action === "receive") return <ReceivePurchase key={task.saved?.key} {...edit} initial={task.saved} />;
+    if (task.action === "receive") return <ReceivePurchase key={task.saved?.key} {...edit} initial={task.saved} reviewed={reviewed} />;
     if (task.action === "return") return <ReturnPurchase key={task.saved?.key} {...edit} receipt={task.receipt} initial={task.saved} />;
     if (task.action === "bill") return <MatchBill {...edit} receipt={task.receipt} />;
   }
@@ -178,6 +191,7 @@ function PurchaseDetail({ order: latest, onCancel, onSaved, refresh, reviewed }:
       actions={<>
         {draft && <Button disabled={post.isPending} onClick={() => post.mutate("send")}>{t("purchase.send")}</Button>}
         {draft && <Button variant="secondary" disabled={post.isPending} onClick={() => setTask("draft")}>{t("common.edit")}</Button>}
+        {draft && <Button variant="secondary" disabled={post.isPending} onClick={() => setTask({ action: "receive" })}>{t("purchase.checkDelivery")}</Button>}
         {open && <Button onClick={() => setTask({ action: "receive" })}><PackageCheck />{t("purchase.receive")}</Button>}
         {(draft || open) && <Button variant="ghost" disabled={post.isPending}
           onClick={() => { post.reset(); setTask(order.status === "partial" ? "close" : "cancel"); }}>

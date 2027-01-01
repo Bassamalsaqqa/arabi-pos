@@ -45,18 +45,19 @@ function calculate(row: Draft, costText: string): PurchaseReceiptInput["items"][
     rejectedQuantity: rejected, backorderedQuantity: backordered };
 }
 
-export function ReceivePurchase({ order, onCancel, onSaved, initial }: PurchaseEdit & { initial?: Pending<PurchaseReceiptInput> }) {
+export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }: PurchaseEdit & { initial?: Pending<PurchaseReceiptInput>; reviewed?: string[] }) {
   const { t, locale } = useI18n();
   const money = useMoney();
   const original = initial?.body;
+  const direct = original ? original.directDelivery === true : order.status === "draft";
   const { catalog, byId, costText } = usePurchaseCatalog(!initial);
   const [rows, setRows] = useState<Draft[]>(() => order.items.flatMap(item => {
     const row = original?.items.find(line => line.itemId === item.id);
     if (!row && outstanding(item) <= 0) return [];
     const entry = (n?: number) => quantityDraft(item.unit, n || undefined);
-    return [{ item, accepted: entry(row?.acceptedQuantity), damaged: entry(row?.damagedQuantity),
+    return [{ item, accepted: entry(row?.acceptedQuantity ?? (direct ? item.orderedQuantity : undefined)), damaged: entry(row?.damagedQuantity),
       rejected: entry(row?.rejectedQuantity), backordered: entry(row?.backorderedQuantity),
-      unitCost: recoveredCost(item, row) }];
+      unitCost: direct && !row && reviewed?.includes(item.id) ? item.estimatedUnitCost.toFixed(2) : recoveredCost(item, row) }];
   }));
   const [invoice, setInvoice] = useState(original?.supplierInvoiceNumber ?? "");
   const [discount, setDiscount] = useState(original?.discountAmount?.toFixed(2) ?? "");
@@ -70,9 +71,11 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial }: PurchaseE
   const items = calculated.flatMap(line => line && (line.acceptedQuantity || line.damagedQuantity || line.rejectedQuantity || line.backorderedQuantity) ? [line] : []);
   const reduction = readMoney(discount || "0");
   const amount = reduction != null && calculated.every(Boolean) ? receiptAmounts(items, reduction) : null;
-  const valid = catalog.isSuccess && !catalog.isFetching && items.length > 0 && !!amount && (!createBill || (!!invoice.trim() && amount.total > 0));
+  const complete = !direct || calculated.every((line, i) => line && !line.backorderedQuantity &&
+    qtyUnits(line.acceptedQuantity) + qtyUnits(line.damagedQuantity) + qtyUnits(line.rejectedQuantity) === qtyUnits(rows[i].item.orderedQuantity));
+  const valid = complete && catalog.isSuccess && !catalog.isFetching && items.length > 0 && !!amount && (!createBill || (!!invoice.trim() && amount.total > 0));
   const save = usePurchaseSave<PurchaseReceiptInput>(order.id, {
-    items, createBill, expectedRevision: order.revision, discountAmount: reduction ?? 0,
+    ...(direct && { directDelivery: true }), items, createBill, expectedRevision: order.revision, discountAmount: reduction ?? 0,
     billTotal: amount?.total, supplierInvoiceNumber: invoice.trim() || undefined,
     billDueDate: createBill && dueDate ? dueDate : undefined, note: note.trim() || undefined,
   }, initial, api.purchaseOrders.pendingReceipt, api.purchaseOrders.receive, onSaved);
@@ -87,7 +90,7 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial }: PurchaseE
     {!save.retryOnly && !catalog.isSuccess && <QueryState query={catalog} />}
     <fieldset disabled={save.locked || !catalog.isSuccess} className="min-w-0 space-y-4">
       {!save.retryOnly && <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="max-w-prose text-sm text-muted-foreground">{t("purchase.partialHint")}</p>
+        <p className="max-w-prose text-sm text-muted-foreground">{t(direct ? "purchase.checkAll" : "purchase.partialHint")}</p>
         <Button variant="secondary" className="whitespace-normal" onClick={() => setRows(rows.map(row => {
           const taken = other.reduce((n, key) => n + qtyUnits(countOf(row[key], row.item.unit) ?? 0), 0);
           return { ...row, accepted: quantityDraft(row.item.unit, Math.max(0, qtyUnits(outstanding(row.item)) - taken) / 1000, row.accepted.small) };
@@ -127,7 +130,7 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial }: PurchaseE
               ).join(" · ") : t("purchase.differences")}</span>
             </summary>
             <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2.5 rounded-xl bg-muted/35 p-3 text-sm">
-              {other.map(key => <QuantityInput key={key} unit={item.unit} label={t(`purchase.${key}`)} nameDetail={stockLabel(name, item)}
+              {other.filter(key => !direct || key !== "backordered").map(key => <QuantityInput key={key} unit={item.unit} label={t(`purchase.${key}`)} nameDetail={stockLabel(name, item)}
                 value={row[key]} onValueChange={value => update(row, { [key]: value })} placeholder="0" />)}
             </div>
           </details>
