@@ -1,3 +1,4 @@
+import { StitchBorder } from "@/components/StitchBorder";
 import type { ReactNode } from "react";
 import { LangSwitch } from "@/components/LangSwitch";
 import { SunMoonSwitch } from "@/components/SunMoonSwitch";
@@ -25,6 +26,7 @@ export function AccessLayout({ children }: { children: ReactNode }) {
   return <main className="grid min-h-dvh place-items-center bg-card sm:bg-background sm:p-6">
     <div className="w-full min-w-0 max-w-lg bg-card p-4 [overflow-wrap:anywhere] sm:rounded-3xl sm:p-8 sm:shadow-[var(--shadow-md)]">
       <AccessHeader />
+      <div className="mb-3 flex justify-center"><StitchBorder /></div>
       {children}
     </div>
   </main>;

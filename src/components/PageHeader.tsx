@@ -1,3 +1,4 @@
+import { StitchBorder } from "@/components/StitchBorder";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -71,7 +72,7 @@ export function EmptyState({
 }) {
   return (
     <div className="grid min-w-0 grid-cols-1 justify-items-center gap-2 px-4 py-8 text-center [overflow-wrap:anywhere] sm:py-10">
-      {icon ? <div aria-hidden className="text-muted-foreground">{icon}</div> : null}
+      {icon ? <div aria-hidden className="text-muted-foreground">{icon}</div> : <StitchBorder />}
       <div className="text-lg font-semibold">{title}</div>
       {hint ? <div className="max-w-prose text-muted-foreground">{hint}</div> : null}
       {action ? <div className="mt-2 flex max-w-full flex-wrap justify-center gap-2">{action}</div> : null}
