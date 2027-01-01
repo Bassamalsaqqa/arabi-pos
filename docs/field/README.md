@@ -8,6 +8,12 @@ Application revision [f6c7e122](https://github.com/Bassamalsaqqa/arabi-pos/commi
 
 [Workflow matrix](coverage.md) · [Control index](surfaces.md) · [Measured actions](actions.md) · [Short successful paths](short-paths.md) · [153-product day](busy-day.md) · [Delivery and scanning](store-workflows.md) · [Physical worksheet](../studio/field-trial.md)
 
+## Receiving and profit follow-up
+
+[Interruption checks and reconciliation](durability.md) · [الربح بعد الخسائر والمصروفات](screens/profit-ar.png) · [Profit after losses and expenses](screens/profit-en.png)
+
+The receiving form saves clean scans as well as exceptions. Recovery depends on browser storage and the original identity. The [153-product API exercise](busy-day.md) and [150-product browser exercise](durability.md) cover different fixtures. Both use synthetic inventory.
+
 ## At the counter
 
 - **Opening stock** starts in the sale unit. For a new litre product, entering 12 means 12 L. The form also shows 12000 ml. Switching the entry unit converts the number. Changing the product to a different sale unit requires reviewing the values. A three-litre alert means 3000 ml. The same rule applies to kg and g.

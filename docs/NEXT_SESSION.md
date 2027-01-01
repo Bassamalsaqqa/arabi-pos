@@ -2,7 +2,7 @@
 
 ## Receiving and SKU history · draft PR #8
 
-[Branch history and owner CSV](field/acceptance-gaps.md) now use saved movement costs and document references. Synthetic downloads passed in both languages across two branches. No posting or schema changes. Preserve [delivery exception review](field/store-workflows.md) on reload in the same tab. Repeat [checkout timing](field/scan-profile.md) on actual hardware. Keep both demonstrations unchanged.
+[Branch history and owner CSV](field/acceptance-gaps.md) now use saved movement costs and document references. Synthetic downloads passed in both languages across two branches. No posting or schema changes. Verify [draft recovery and profit after losses](field/durability.md) on field devices. The first edit starts a browser-local working copy. Keep the same company, branch, operator, register and browser profile. Review [pending receipts](field/store-workflows.md) before starting any replacement. The new profit fields need the matching API. Unavailable costs must stay unknown. Repeat [checkout timing](field/scan-profile.md) on actual hardware. Keep both demonstrations unchanged.
 
 ## Field audit · draft only
 
