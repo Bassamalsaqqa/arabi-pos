@@ -2,6 +2,7 @@ import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "@/App";
+import type { ProductListParams } from "@/services/api/products";
 import { api } from "@/services/api";
 import { SESSION_KEYS } from "@/services/session";
 import { setPreferenceScope } from "@/services/preferences";
@@ -59,9 +60,9 @@ it("switches catalogs without requesting a drawer or carrying over the product d
   const drawer = vi.spyOn(api.cashSessions, "current");
   const reads: string[] = [];
   const list = api.products.list;
-  vi.spyOn(api.products, "list").mockImplementation((...args: Parameters<typeof list>) => {
+  vi.spyOn(api.products, "list").mockImplementation((params?: ProductListParams, signal?: AbortSignal) => {
     reads.push(window.location.pathname + window.location.search + window.location.hash);
-    return list(...args);
+    return list(params, signal);
   });
   visit("/products?product=p_ak_1#details");
   await screen.findByText("BEV-001");
