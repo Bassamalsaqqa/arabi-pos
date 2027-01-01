@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Locator } from "@playwright/test";
 import type { InventoryTransfer, Product, StockMovement } from "../src/types";
 import { base, bearer, shop, visit } from "./shop";
@@ -159,12 +160,24 @@ for (const locale of ["ar", "en"] as const) {
       await visit(page, inbound ? receiver.token : session.token, "/products", locale);
       const reasons = inbound ? [ar ? "تحويل وارد" : "Transfer in"]
         : [ar ? "تحويل صادر" : "Transfer out", ar ? "عاد إلى الفرع المرسل" : "Returned to source"];
-      for (const { barcode, cost } of goods) {
+      for (const { barcode, cost, out, incoming } of pairs) {
         await main.getByRole("button", { name: new RegExp((ar ? "إجراءات" : "Actions") + ".*" + barcode) }).click();
         await page.getByRole("menuitem", { name: ar ? "سجل الحركة" : "Stock history" }).click();
         for (const reason of reasons) {
           const row = dialog.locator("ol > li").filter({ has: page.getByText(reason, { exact: true }) });
           await visibleCost(row, cost);
+        }
+        const download = page.waitForEvent("download");
+        await dialog.getByRole("button", { name: ar ? "تنزيل CSV" : "Download CSV" }).click();
+        const file = await download;
+        const product = inbound ? incoming : out;
+        expect(file.suggestedFilename()).toBe("movements-" + product.storeId + "-" + product.id + ".csv");
+        const csv = await readFile(await file.path(), "utf8");
+        const lines = csv.split("\r\n").slice(1).filter(line => line.includes(",transfer_"));
+        expect(lines).toHaveLength(reasons.length);
+        for (const line of lines) {
+          expect(line).toContain("," + product.storeId + "," + product.id + ",");
+          expect(line).toContain(cost == null ? ",,,,unknown," : "," + cost.toFixed(2) + ",,,unit,");
         }
         await page.keyboard.press("Escape");
         await expect(dialog).toBeHidden();
