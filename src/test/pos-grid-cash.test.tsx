@@ -788,6 +788,7 @@ async function cashOnOneUnitSale(split: boolean, locale: "en" | "ar") {
 
 it.each([
   ["Enter", false, {}, undefined], ["Tab", true, { 4: 70 }, undefined],
+  ["Tab", false, { 1: 70, 2: 70, 3: 70, 4: 70, 5: 70, 6: 70, 7: 70 }, undefined],
   ["F8", false, {}, undefined], ["idle", true, {}, undefined],
   ["Enter", true, { 4: 120 }, "9638"], ["Tab", false, { 5: 120, 6: 180 }, "96385"],
 ] as const)("keeps a numpad EAN-8 out of cash on %s and reopen (split %s, delays %j)", async (end, split, gaps, prior) => {
@@ -826,6 +827,30 @@ it.each([
   const reopened = openTill("en");
   await waitFor(() => expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeEnabled());
   check(reopened.container);
+});
+
+it("keeps a slow barcode-length integer unconfirmed across checkout and reload", async () => {
+  const { field, container } = await cashOnOneUnitSale(false, "en");
+  vi.useFakeTimers();
+  try {
+    const key = typeScan(field, "", {}, "Numpad");
+    for (const digit of "96385074") {
+      act(() => { vi.advanceTimersByTime(120); });
+      key(digit, 120);
+    }
+    act(() => { vi.advanceTimersByTime(600); });
+    key("Tab");
+    key("F8");
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+  expect(loadDraft(scope)).toMatchObject({ cashText: "", cashReceived: 0, unconfirmedCashText: "96385074" });
+  expect(container.querySelector(".pos-action-primary")).toBeDisabled();
+  cleanup();
+  const reopened = openTill("en");
+  await waitFor(() => expect(screen.getByLabelText(dictionaries.en["pos.cashTender"])).toBeEnabled());
+  expect(reopened.container.querySelector(".pos-action-primary")).toBeDisabled();
 });
 
 it.each([

@@ -9,6 +9,7 @@ export const ScanFeedbackContext = createContext<(key: ScanWarning) => void>(() 
 
 const popupSelector = '[role="dialog"],[role="alertdialog"],[role="listbox"]';
 const burstGapMs = 55;
+const amountIdleMs = 80;
 const wholeCodeMs = 500;
 const longCodeDigits = 6;
 
@@ -130,7 +131,9 @@ export function useScannerGuard() {
       const { keys, quickKeys, start, original } = whole;
       // A busy till can stall if at least half of a long code arrived rapidly.
       const run = digitRun(whole, capture.time);
-      if (run.length >= longCodeDigits && run.quickKeys * 2 >= run.length) return whole;
+      // EAN-8 is already long enough to be hazardous as cash. An unbroken
+      // keyboard wedge can be slower than our rapid-key heuristic.
+      if (run.length >= 8 || (run.length >= longCodeDigits && run.quickKeys * 2 >= run.length)) return whole;
       if (keys.length >= longCodeDigits) return quickKeys * 2 >= keys.length ? whole : undefined;
       if (!/^0\d+$/.test(keys)) return;
       // Allow a delayed suffix after fast digits. When replacing a selection,
@@ -329,7 +332,8 @@ export function useScannerGuard() {
         ? { first: previous?.first ?? event, field: amount, text, numpad } : undefined;
       if (amount && interrupted === undefined) tracked.add(event);
       const digit = /^\d$/.test(character);
-      const prior = whole && whole.target === amount && time - whole.start <= wholeCodeMs &&
+      const uninterrupted = capture && capture.target === target && time - capture.time < amountIdleMs;
+      const prior = whole && whole.target === amount && (time - whole.start <= wholeCodeMs || uninterrupted) &&
         (interrupted !== undefined || digit) && matches(interrupted) ? whole : undefined;
       if (prior && !paused) {
         if (capture && time - capture.time <= burstGapMs) prior.quickKeys++;
@@ -366,7 +370,7 @@ export function useScannerGuard() {
       capture.keys += event.key;
       capture.time = time;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => finishTyping(undefined, "idle"), capture.prefixed ? 1500 : whole && !shortAmount() ? wholeCodeMs : 80);
+      timer = window.setTimeout(() => finishTyping(undefined, "idle"), capture.prefixed ? 1500 : whole && !shortAmount() ? wholeCodeMs : amountIdleMs);
     };
     window.addEventListener("pagehide", cancelBurst);
     window.addEventListener("keydown", onKey, true);

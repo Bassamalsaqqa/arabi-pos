@@ -299,6 +299,10 @@ export function usePosCart(scope: string, sessionId?: string, settings?: StoreSe
     }
     if (failedCash && interruptedEntry === undefined) return;
     if ((end === "manual" || end === "idle") && typingCashText !== undefined && !accountBlocked) {
+      // A slow numeric wedge can outlast every timing window. Keep a bare
+      // barcode-length integer unconfirmed. A deliberate decimal or the
+      // onscreen keypad still supports large legitimate tender amounts.
+      if (/^\d{8,}$/.test(typingCashText)) return;
       const savedEntry = prepareCash({ kind: "entry", cashText: typingCashText, priorCashText: readMoney(typingCashText) ? undefined : priorCashText })?.save();
       if (savedEntry === false) return "locked";
       if (savedEntry && end === "idle" && /^[1-9]\d*$/.test(typingCashText) && readMoney(typingCashText)

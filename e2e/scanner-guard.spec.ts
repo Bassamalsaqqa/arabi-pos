@@ -296,6 +296,25 @@ test("an unprefixed numpad EAN-8 cannot enter cash, discount or a split payment"
   expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
 });
 
+test("a steady 70 ms numpad wedge never settles as cash after Tab or a reload", async ({ page, request }) => {
+  await observeCashKeys(page);
+  const { stats } = await prepare(request, page);
+  const cash = page.locator("#cash-received");
+  const complete = page.locator(".pos-action-primary");
+  await cash.focus();
+  await numpad(page, "96385074", "Tab", Array(7).fill(70));
+  await expect(complete).toBeDisabled();
+  await page.keyboard.press("F8");
+  await expect(complete).toBeDisabled();
+  expect((await savedCash(page)).cash).toBe("");
+  await page.reload();
+  await expect(cash).toBeEnabled();
+  await expect(complete).toBeDisabled();
+  await page.keyboard.press("F8");
+  expect((await savedCash(page)).cash).toBe("");
+  expect(await stats()).toMatchObject({ orders: 0, expectedCash: 0 });
+});
+
 for (const [digits, suffix, partial] of [
   ["007", "Tab", false], ["000003", "Enter", false], ["007", "F8", false],
   ["007", "Tab", true], ["000003", "Enter", true], ["007", "F8", true],

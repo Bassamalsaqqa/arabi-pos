@@ -131,13 +131,21 @@ it.each([
 });
 
 it.each([
-  ["12000", 5], ["12000.50", 5], ["1.125", 5], ["96385074", 70],
+  ["12000", 5], ["12000.50", 5], ["1.125", 5], ["96385074.00", 70],
 ] as const)("allows a manual numpad amount %s with %i ms gaps", (digits, gap) => {
   const { result } = renderHook(useScannerGuard);
   for (const digit of digits) press(digit, gap, "Numpad");
   expect(press("Tab")).toBe(true);
   expect(field).toHaveValue(digits);
   expect(result.current.warning).toBeUndefined();
+});
+
+it.each(["96385074", "4006381333931", "036000291452"])("blocks a steady 70ms numpad wedge %s", digits => {
+  const { result } = renderHook(useScannerGuard);
+  for (const digit of digits) press(digit, 70, "Numpad");
+  expect(press("Tab", 70)).toBe(false);
+  expect(field).toHaveValue("");
+  expect(result.current.warning?.key).toBe("pos.scan.wrongField");
 });
 
 it.each(["Digit", "Numpad"])("protects selected cents from a rapid 07 on %s", code => {
