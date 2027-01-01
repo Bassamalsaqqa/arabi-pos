@@ -1,0 +1,120 @@
+import { expect, test, type Page } from "@playwright/test";
+import { generatedCamera } from "./generatedCamera";
+import { base, shop, visit } from "./shop";
+
+test("150 clean delivery lines survive interruptions before the first exception", async ({ page, context, request }) => {
+  test.setTimeout(240_000);
+  const { headers, session } = await shop(request, "blank");
+  const create = async (path: string, data: object) => {
+    const res = await request.post(base + path, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data });
+    expect(res.status(), await res.text()).toBe(201);
+    return (await res.json()).data;
+  };
+  const supplier = await create("/suppliers", { name: "Ramallah market" });
+  const codes = Array.from({ length: 150 }, (_, i) => String(710001 + i));
+  for (const [i, barcode] of codes.entries()) {
+    const unit = i === 39 ? "kg" : i === 99 ? "liter" : i % 3 === 0 ? "box" : "piece";
+    await create("/products", { name: "Lot " + barcode, barcode, unit, price: 5, cost: 2, trackStock: true, stockQty: 0 });
+  }
+  let tab: Page = page;
+  const open = async () => {
+    await tab.setViewportSize({ width: 390, height: 844 });
+    await visit(tab, session.token, "/purchase-orders");
+  };
+  const main = () => tab.getByRole("main");
+  const button = (name: string) => main().getByRole("button", { name, exact: true });
+  const start = () => button("Receive without an order").click();
+  const vendor = () => main().getByRole("combobox").first();
+  const quantities = () => tab.locator('input[aria-label^="Qty"][aria-label*="Lot "]');
+  const costs = () => main().locator('input[aria-label^="Unit cost"][aria-label*="Lot "]');
+  await generatedCamera(tab);
+  await open();
+  await start();
+  await vendor().selectOption(supplier.id);
+  await button("Scan each item").click();
+  for (const [i, code] of codes.entries()) {
+    if (i === 0) {
+      await button("Scan with camera").click();
+      await tab.locator("html").evaluate((el, value) => {
+        el.dataset.format = "CODE128";
+        el.dataset.code = value;
+      }, code);
+      await expect(quantities()).toHaveCount(1, { timeout: 10000 });
+      await tab.getByRole("button", { name: "Close camera" }).click();
+      await quantities().first().fill("3");
+      await costs().first().fill("2.25");
+    } else {
+      await main().getByRole("searchbox").focus();
+      await tab.keyboard.press("F9");
+      await tab.keyboard.type(code);
+      await tab.keyboard.press(i % 2 ? "Tab" : "Enter");
+      await expect(quantities()).toHaveCount(i + 1);
+      if (i === 39 || i === 99) await quantities().nth(i).fill("500");
+    }
+    if (![1, 40, 100, 150].includes(i + 1)) continue;
+    await expect(button("Review delivery")).toBeEnabled();
+    if (i === 0) await tab.reload();
+    if (i === 39) {
+      await tab.goto("/products");
+      await tab.goto("/purchase-orders");
+    }
+    if (i === 99) {
+      await context.setOffline(true);
+      await tab.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+      await tab.close();
+      await context.setOffline(false);
+      tab = await context.newPage();
+      await open();
+    }
+    if (i === 149) await tab.reload();
+    await start();
+    await expect(vendor()).toHaveValue(supplier.id);
+    await expect(quantities()).toHaveCount(i + 1);
+    const restored = await quantities().evaluateAll(nodes => nodes.map(node => [(node as HTMLInputElement).value, node.getAttribute("aria-label")]));
+    for (const [j, [value, label]] of restored.entries()) {
+      expect(label).toContain(codes[j]);
+      expect(value).toBe(j === 0 ? "3" : j === 39 || j === 99 ? "500" : "1");
+    }
+    await expect(costs().first()).toHaveValue("2.25");
+    await expect(button("Review delivery")).toBeEnabled();
+  }
+  const draft = tab.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/purchase-orders"));
+  await button("Review delivery").click();
+  const order = (await (await draft).json()).data;
+  expect(order.items).toHaveLength(150);
+  await main().getByRole("checkbox", { name: "Record supplier bill" }).check();
+  await main().getByLabel("Invoice number").fill("RM-150");
+  await tab.reload();
+  await main().getByText(order.orderNumber, { exact: true }).first().click();
+  await button("Review delivery").click();
+  await expect(main().getByLabel("Invoice number")).toHaveValue("RM-150");
+  const endpoint = "/purchase-orders/" + order.id + "/receipts";
+  let key: string | null = null;
+  await tab.route("**" + endpoint, async route => {
+    key = await route.request().headerValue("idempotency-key");
+    expect((await route.fetch()).status()).toBe(201);
+    await route.abort("failed");
+  }, { times: 1 });
+  await button("Confirm delivery").click();
+  await expect(button("Try again")).toBeEnabled();
+  await tab.reload();
+  await expect(main().getByLabel("Invoice number")).toBeDisabled();
+  const posted = tab.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith(endpoint));
+  await button("Try again").click();
+  const result = await posted;
+  expect(key).toBeTruthy();
+  expect(await result.request().headerValue("idempotency-key")).toBe(key);
+  expect(result.status()).toBe(200);
+  // 147 whole items plus two half units at 2, plus three cartons at 2.25.
+  expect((await result.json()).data.receipts).toMatchObject([{ bill: { remainingAmount: 302.75 } }]);
+  await expect(button("Record payment")).toBeVisible();
+  const products = (await (await request.get(base + "/products", { headers })).json()).data;
+  expect(products).toHaveLength(150);
+  const stock = new Map(products.map((p: { barcode: string; stockQty: number }) => [p.barcode, p.stockQty]));
+  for (const [i, code] of codes.entries()) expect(stock.get(code)).toBe(i === 0 ? 3 : i === 39 || i === 99 ? 0.5 : 1);
+  await tab.goto("/purchase-orders");
+  await start();
+  await expect(main().getByRole("searchbox")).toBeEnabled();
+  await expect(quantities()).toHaveCount(0);
+  await expect(vendor()).not.toHaveValue(supplier.id);
+});
