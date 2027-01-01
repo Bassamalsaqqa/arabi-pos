@@ -59,9 +59,9 @@ it("switches catalogs without requesting a drawer or carrying over the product d
   const drawer = vi.spyOn(api.cashSessions, "current");
   const reads: string[] = [];
   const list = api.products.list;
-  vi.spyOn(api.products, "list").mockImplementation(options => {
+  vi.spyOn(api.products, "list").mockImplementation((...args: Parameters<typeof list>) => {
     reads.push(window.location.pathname + window.location.search + window.location.hash);
-    return list(options);
+    return list(...args);
   });
   visit("/products?product=p_ak_1#details");
   await screen.findByText("BEV-001");
@@ -73,10 +73,10 @@ it("switches catalogs without requesting a drawer or carrying over the product d
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("keeps an Arabic settings edit on cancel and on a failed selection, and retries only on request", async () => {
+it.each(["/settings", "/Settings/"])("preserves Arabic edits on %s after cancel and failed selection", async path => {
   localStorage.setItem("pos.locale", "ar");
   const change = vi.spyOn(api.auth, "selectStore").mockRejectedValueOnce(new Error("offline"));
-  visit("/settings");
+  visit(path);
   const name = await screen.findByLabelText("اسم المتجر");
   expect(name).toHaveValue("Abu Khalaf — Main Branch");
   fireEvent.change(name, { target: { value: "فرع رام الله" } });

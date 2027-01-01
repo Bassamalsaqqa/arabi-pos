@@ -28,10 +28,11 @@ export function BranchSelection({ children }: { children: ReactNode }) {
       return;
     }
     // Modal editors already prevent access to the switcher. These editors are inline.
-    const documentOpen = (pathname === "/purchase-orders" || pathname === "/inventory-transfers")
+    const path = pathname.replace(/\/+$/, "").toLowerCase();
+    const documentOpen = (path === "/purchase-orders" || path === "/inventory-transfers")
       && document.querySelector("main fieldset");
-    const countOpen = pathname === "/stock-counts" && new URLSearchParams(search).has("count");
-    if (!confirmed && (documentOpen || countOpen || pathname === "/settings")) {
+    const countOpen = path === "/stock-counts" && new URLSearchParams(search).has("count");
+    if (!confirmed && (documentOpen || countOpen || path === "/settings")) {
       setConfirm(branch);
       return;
     }
