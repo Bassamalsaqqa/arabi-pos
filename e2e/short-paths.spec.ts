@@ -77,10 +77,7 @@ for (const locale of ["en", "ar"] as const) {
         await page.keyboard.press("Enter");
       } else await summary.tap();
       const limit = dialog.getByLabel(ar ? "حد الائتمان" : "Credit limit", { exact: true });
-      if (keyboard) for (let i = 0; i < 3; i++) {
-        await page.keyboard.press("Tab");
-        if (await limit.evaluate(el => document.activeElement === el)) break;
-      }
+      if (keyboard) await page.keyboard.press("Tab");
       else await limit.tap();
       await expect(limit).toBeFocused();
       await limit.fill(ar ? "١٠٠" : "100");
