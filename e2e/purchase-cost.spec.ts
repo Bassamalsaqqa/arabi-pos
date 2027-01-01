@@ -1,6 +1,12 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
 import { base, bearer, shop, visit } from "./shop";
+
+async function scanBarcode(page: Page, code: string, suffix = "Enter") {
+  await page.keyboard.press("F9");
+  await page.keyboard.type(code);
+  await page.keyboard.press(suffix);
+}
 
 function purchaseClient(request: APIRequestContext, headers: Record<string, string>) {
   const post = async (path: string, data: object) => {
@@ -483,8 +489,11 @@ for (const locale of ["ar", "en"] as const) {
     await button(ar ? "استلام بلا طلب سابق" : "Receive without an order").click();
     await main.getByRole("combobox").first().selectOption(supplier.id);
     const picker = main.getByRole("searchbox");
-    await picker.fill("001204");
-    await picker.press("Enter");
+    for (let i = 0; i < 3; i++) {
+      await picker.fill("001204");
+      await picker.press("Enter");
+    }
+    await expect(button(ar ? "استبعاد (3)" : "Leave out (3)")).toBeVisible();
     await button(ar ? "إضافة منتج" : "Add product").click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("001204");
@@ -505,11 +514,7 @@ for (const locale of ["ar", "en"] as const) {
       await expect(quantity).toHaveValue("1");
       await button("Scan each item").click();
       await expect(picker).toBeFocused();
-      for (let i = 0; i < 11; i++) {
-        await page.keyboard.press("F9");
-        await page.keyboard.type("001204");
-        await page.keyboard.press(i % 2 ? "Tab" : "Enter");
-      }
+      for (let i = 0; i < 11; i++) await scanBarcode(page, "001204", i % 2 ? "Tab" : "Enter");
       await expect(quantity).toHaveValue("12");
       await button("Undo").click();
       await expect(quantity).toHaveValue("11");
@@ -520,7 +525,22 @@ for (const locale of ["ar", "en"] as const) {
     }
     const review = button(ar ? "مراجعة الاستلام" : "Review delivery");
     await expect(review).toBeDisabled();
-    await main.getByRole("textbox", { name: ar ? /تكلفة الوحدة.*مياه/ : /Unit cost.*Water/ }).fill("2.00");
+    const cost = main.getByRole("textbox", { name: ar ? /تكلفة الوحدة.*مياه/ : /Unit cost.*Water/ });
+    await cost.fill("2.00");
+    // Registration resolved one scan. Neither entering a cost nor counting
+    // additional pieces should silently dismiss the other two.
+    await expect(review).toBeDisabled();
+    await page.reload();
+    await button(ar ? "استلام بلا طلب سابق" : "Receive without an order").click();
+    await expect(main.getByRole("combobox").first()).toHaveValue(supplier.id);
+    await expect(quantity).toHaveValue("12");
+    await expect(cost).toHaveValue("2.00");
+    await expect(review).toBeDisabled();
+    await button(ar ? "استبعاد (2)" : "Leave out (2)").click();
+    await expect(review).toBeEnabled();
+    await cost.clear();
+    await expect(review).toBeDisabled();
+    await cost.fill("2.00");
     await review.click();
     const accepted = main.getByRole("textbox", { name: ar ? /المقبول.*مياه/ : /Accepted.*Water/ });
     await expect(accepted).toHaveValue("12");
@@ -562,11 +582,7 @@ for (const locale of ["ar", "en"] as const) {
     await visit(page, session.token, "/purchase-orders", locale);
     const main = page.getByRole("main");
     const button = (name: string) => main.getByRole("button", { name, exact: true });
-    const scan = async () => {
-      await page.keyboard.press("F9");
-      await page.keyboard.type("001204");
-      await page.keyboard.press("Enter");
-    };
+    const scan = () => scanBarcode(page, "001204");
     await button(ar ? "طلب شراء جديد" : "New purchase").click();
     await main.getByRole("combobox").first().selectOption(supplier.id);
     const picker = main.getByRole("searchbox");
@@ -609,8 +625,100 @@ for (const locale of ["ar", "en"] as const) {
     expect(await get("/products")).toMatchObject([{ id: product.id, stockQty: 0 }]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/receiving-" + locale + ".png" });
-    await button(ar ? "تأكيد الاستلام" : "Confirm delivery").click();
+    const confirm = button(ar ? "تأكيد الاستلام" : "Confirm delivery");
+    await expect(confirm).toBeDisabled();
+    await button(ar ? "استبعاد (1)" : "Leave out (1)").click();
+    await expect(accepted).toHaveValue("24");
+    await confirm.click();
     await expect(button(ar ? "إرجاع للمورد" : "Return to supplier")).toBeVisible();
     expect(await get("/products")).toMatchObject([{ id: product.id, stockQty: 24 }]);
+  });
+}
+
+for (const locale of ["ar", "en"] as const) {
+  test("mixed delivery scans require a decision for every unknown and excess item · " + locale, async ({ page, request }) => {
+    const ar = locale === "ar";
+    const { headers, session } = await shop(request, "blank");
+    const { post, get } = purchaseClient(request, headers);
+    const supplier = await post("/suppliers", { name: "Ramallah" });
+    const product = await post("/products", { name: "Water", nameAr: "مياه", barcode: "001204", price: 3.5,
+      cost: 2, unit: "piece", trackStock: true, stockQty: 0 });
+    const order = await post("/purchase-orders", {
+      supplierId: supplier.id, items: [{ productId: product.id, quantity: 3, unitCost: 2 }],
+    });
+    const path = "/purchase-orders/" + order.id;
+    await post(path + "/send", { expectedRevision: order.revision });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await visit(page, session.token, "/purchase-orders?purchase=" + order.id, locale);
+    const main = page.getByRole("main");
+    const button = (name: string) => main.getByRole("button", { name, exact: true });
+    const receive = button(ar ? "استلام شحنة" : "Receive delivery");
+    await receive.click();
+    const confirm = button(ar ? "تأكيد الاستلام" : "Confirm delivery");
+    const accepted = main.getByRole("textbox", { name: ar ? /المقبول.*مياه/ : /Accepted.*Water/ });
+    await button(ar ? "امسح كل قطعة" : "Scan each item").click();
+    await scanBarcode(page, "001204");
+    await expect(confirm).toBeEnabled();
+    for (const code of ["009999", "009999", "001204"]) await scanBarcode(page, code);
+    await expect(accepted).toHaveValue("2");
+    await expect(confirm).toBeDisabled();
+    const unknown = main.getByRole("listitem").filter({ hasText: "009999" });
+    await expect(unknown).toContainText("× 2");
+    await expect(button(ar ? "إضافة منتج" : "Add product")).toHaveCount(0);
+    const correct = ar ? "صحّح الرمز" : "Correct code";
+    await button(correct).click();
+    const replacement = main.getByRole("textbox", { name: ar ? "الرمز الصحيح" : correct, exact: true });
+    await replacement.fill("001204");
+    await replacement.press("Enter");
+    await expect(accepted).toHaveValue("3");
+    await expect(unknown).toContainText("× 1");
+    await expect(confirm).toBeDisabled();
+
+    await scanBarcode(page, "001204");
+    await expect(accepted).toHaveValue("3");
+    const excess = main.getByRole("listitem").filter({ hasText: ar ? "تتجاوز" : "exceeds" });
+    await expect(excess).toContainText("001204");
+    await expect(unknown).toBeVisible();
+    await page.reload();
+    await receive.click();
+    await page.evaluate(() => { document.documentElement.style.fontSize = "150%"; });
+    await expect(accepted).toHaveValue("3");
+    await expect(unknown).toContainText("× 1");
+    await expect(confirm).toBeDisabled();
+    const retry = excess.getByRole("button", { name: ar ? "أعد المحاولة" : "Retry one" });
+    await retry.click();
+    await expect(excess).toContainText(ar ? "لم تتم الإضافة" : "Still not added");
+    await expect(excess).toContainText("× 1");
+    await expect(confirm).toBeDisabled();
+    await button(ar ? "امسح ثم أدخل الكمية" : "Scan then enter quantity").click();
+    await accepted.fill("2");
+    await button(ar ? "استلام كل المتبقي" : "Fill outstanding quantities").click();
+    await expect(accepted).toHaveValue("3");
+    await expect(confirm).toBeDisabled();
+    await expect(unknown).toBeVisible();
+    await expect(excess).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.POS_EVIDENCE_DIR) {
+      await main.getByRole("alert").filter({ hasText: "001204" }).evaluate(node => node.scrollIntoView({ block: "start" }));
+      await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/delivery-exceptions-" + locale + ".png", animations: "disabled" });
+    }
+    await unknown.getByRole("button", { name: ar ? "استبعاد (1)" : "Leave out (1)" }).click();
+    await expect(unknown).toHaveCount(0);
+    await expect(confirm).toBeDisabled();
+    expect((await get(path)).receipts).toHaveLength(0);
+    expect((await get("/products/" + product.id + "/stock-balance")).stockQty).toBe(0);
+
+    // A retry still counts a piece even after switching to manual quantity entry.
+    await accepted.fill("2");
+    await retry.click();
+    await expect(accepted).toHaveValue("3");
+    await expect(excess).toHaveCount(0);
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(button(ar ? "إرجاع للمورد" : "Return to supplier")).toBeVisible();
+    await page.reload();
+    await expect(button(ar ? "إرجاع للمورد" : "Return to supplier")).toBeVisible();
+    expect(await get(path)).toMatchObject({ status: "received", receipts: [{ items: [{ acceptedQuantity: 3 }] }] });
+    expect((await get("/products/" + product.id + "/stock-balance")).stockQty).toBe(3);
   });
 }
