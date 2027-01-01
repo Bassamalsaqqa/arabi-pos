@@ -12,7 +12,7 @@ function failure(error: unknown): TranslationKey {
   const fields = error.fields;
   if (fields?.expectedCost) return "catalog.costChanged";
   if (fields?.group) return "modifiers.linked";
-  if (fields?.version || fields?.expectedValues) return "catalog.stale";
+  if (fields?.version || fields?.expectedSaleUnit || fields?.expectedSaleUnits || fields?.expectedValues) return "catalog.stale";
   if (fields?.barcode || fields?.sku) return "catalog.duplicate";
   if (fields?.unit) return "catalog.unitLock";
   if (fields?.trackStock) return "catalog.trackingLock";

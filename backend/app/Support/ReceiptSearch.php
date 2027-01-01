@@ -144,7 +144,7 @@ final class ReceiptSearch
                 $order->total, (float) $order->matched_amount * $order->match_sign, $order->seller_snapshot['currency'] ?? 'UNKNOWN']);
         }
 
-        return $csv->response('receipts-'.StoreTime::today($store).'.csv', ['control' => $control]);
+        return $csv->reportResponse($store, 'receipts-'.StoreTime::today($store).'.csv', ['control' => $control]);
     }
 
     private static function controlFromOrders(Collection $orders): array

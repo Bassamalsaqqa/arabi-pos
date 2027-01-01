@@ -1,4 +1,4 @@
-import type { Product, ProductPatch, StockBalance, StockMovement } from "@/types";
+import type { Product, ProductPatch, StockAdjustment, StockBalance, StockMovement } from "@/types";
 import { apiRequest } from "@/services/http";
 import { postDocument, reserveDocument } from "@/services/documentPost";
 import { pendingDocument } from "@/services/pendingDocument";
@@ -16,13 +16,13 @@ function queryString(params?: ProductListParams): string {
   return value ? `?${value}` : "";
 }
 
-type Adjustment = Pick<StockMovement, "delta" | "reason" | "note">;
-const adjustments = pendingDocument<Adjustment, StockMovement>({
+const adjustments = pendingDocument<StockAdjustment, StockMovement>({
   path: id => `products/${id}/stock-movements`,
   valid: body => Number.isFinite(body.delta) && body.delta !== 0 && ["restock", "correction", "damage", "waste"].includes(body.reason)
+    && (body.expectedSaleUnit === undefined || ["kg", "liter", "piece", "box"].includes(body.expectedSaleUnit))
     && (body.note === undefined || typeof body.note === "string"),
   confirmed: (saved, body, id) => !!saved.id && saved.productId === id && saved.reason === body.reason && saved.delta === body.delta,
-  rejected: error => !!(error.fields?.delta || error.fields?.reason || error.fields?.stockQty),
+  rejected: error => !!(error.fields?.expectedSaleUnit || error.fields?.delta || error.fields?.reason || error.fields?.stockQty),
 });
 
 export const remoteProductsApi = {

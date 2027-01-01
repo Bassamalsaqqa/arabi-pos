@@ -375,6 +375,43 @@ class CatalogInventoryApiTest extends TestCase
         $this->assertDatabaseCount('products', 2);
     }
 
+    public function test_stock_and_bulk_edits_reject_changed_sale_units_under_the_write_lock(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $category = $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $create = fn ($name) => $store->products()->create([
+            'category_id' => $category->id, 'name' => $name, 'price' => 10, 'cost' => 5,
+            'unit' => 'kg', 'track_stock' => true, 'stock_qty' => 0, 'active' => true,
+        ]);
+        $dates = $create('Jericho dates');
+        $oil = $create('Olive oil');
+        $path = '/api/v1/products/'.$oil->id;
+        $this->withToken($token)->patchJson($path, ['unit' => 'liter', 'expectedSaleUnit' => 'kg', 'lowStockThreshold' => 0])
+            ->assertOk()->assertJsonPath('data.unit', 'liter');
+
+        foreach (['set_price' => 1000, 'set_cost' => 500] as $operation => $cents) {
+            $this->withHeader('Idempotency-Key', $operation)->patchJson('/api/v1/products/bulk', [
+                'productIds' => [$dates->id, $oil->id], 'operation' => $operation, 'value' => 12,
+                'expectedValues' => [$dates->id => $cents, $oil->id => $cents],
+                'expectedSaleUnits' => [$dates->id => 'kg', $oil->id => 'kg'],
+            ])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['expectedSaleUnits']]]);
+        }
+        foreach ([$dates, $oil] as $product) {
+            $this->assertSame(10.0, $product->refresh()->price);
+            $this->assertSame(5.0, $product->cost);
+        }
+
+        $movement = ['delta' => 12, 'reason' => 'restock', 'expectedSaleUnit' => 'kg'];
+        $this->withHeader('Idempotency-Key', 'old-unit')->postJson($path.'/stock-movements', $movement)
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['expectedSaleUnit']]]);
+        $this->assertSame(0, $oil->stockMovements()->count());
+        $movement['expectedSaleUnit'] = 'liter';
+        $this->withHeader('Idempotency-Key', 'reviewed-unit')->postJson($path.'/stock-movements', $movement)->assertCreated();
+        $this->postJson($path.'/stock-movements', $movement)->assertOk();
+        $this->assertSame(1, $oil->stockMovements()->count());
+        $this->assertSame(12.0, $oil->refresh()->stock_qty);
+    }
+
     public function test_bulk_price_change_has_one_effect_and_preserves_exact_cents(): void
     {
         [$store, , $token] = $this->merchant('owner');

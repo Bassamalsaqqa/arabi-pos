@@ -53,6 +53,11 @@ class ReportApiTest extends TestCase
             ->assertJsonFragment(['type' => 'refund']);
         $this->getJson('/api/v1/reports/exceptions?dashboard=1&date='.$date)->assertOk()
             ->assertJsonMissing(['type' => 'refund'])->assertJsonPath('data.counts.total', 0);
+        $previous = $product->fresh()->stock_qty;
+        $product->update(['stock_qty' => -1]);
+        $this->getJson('/api/v1/reports/exceptions?dashboard=1&date='.$date)->assertOk()
+            ->assertJsonPath('data.counts.total', 1)->assertJsonPath('data.items.0.type', 'negative_stock');
+        $product->update(['stock_qty' => $previous]);
         $range = $this->withToken($token)->getJson('/api/v1/reports/range?from='.$date.'&to='.$date)
             ->assertOk()
             ->assertJsonPath('data.summary.netSales', 9)
@@ -505,8 +510,8 @@ class ReportApiTest extends TestCase
     {
         [$token, $product] = $this->fixture();
         $product->store->tenant->forceFill(['is_practice' => true])->save();
-        foreach (['daily.csv?', 'range.csv?', 'accountant.csv?', 'accountant.csv?controls=1&'] as $path) {
-            $url = '/api/v1/reports/'.$path;
+        foreach (['orders.csv?', 'reports/daily.csv?', 'reports/range.csv?', 'reports/accountant.csv?', 'reports/accountant.csv?controls=1&'] as $path) {
+            $url = '/api/v1/'.$path;
             $file = $this->withToken($token)->getJson($url)->assertOk()->json('data');
             $this->assertStringStartsWith('practice-only-', $file['filename']);
             $stream = $this->get($url.'download=1')->assertOk()->assertDownload($file['filename']);

@@ -47,8 +47,14 @@ export function readMoney(text: string, signed = false): number | null {
   return (negative ? -1 : 1) * (Number(whole) * 100 + Number(fraction.padEnd(2, "0"))) / 100;
 }
 
+// Thousands and decimals can have the same number of digits in quantities.
+// Keep ambiguous punctuation visible so it cannot silently rescale stock.
+export function quantityText(value: string) {
+  return toWesternDigits(value).replace(/٫/g, ".").trim();
+}
+
 export function readQuantity(text: string, signed = false): number | null {
-  const draft = moneyText(text);
+  const draft = quantityText(text);
   const raw = signed && draft.startsWith("-") ? draft.slice(1) : draft;
   return /^(?:\d{1,9}(?:\.\d{0,3})?|\.\d{1,3})$/.test(raw) ? Number(draft) : null;
 }

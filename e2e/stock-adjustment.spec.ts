@@ -40,7 +40,7 @@ for (const locale of ["ar", "en"] as const) {
     const warning = dialog.getByRole("alert");
     await expect(warning).toContainText(ar ? "لم يتأكد الحفظ" : "Save unconfirmed");
     expect(attempts).toEqual([{ status: 201, id: expect.any(String), key: expect.stringMatching(/.+/),
-      body: { delta: 2, reason: "restock", note: original } }]);
+      body: { delta: 2, expectedSaleUnit: "piece", reason: "restock", note: original } }]);
     await expect(note).toBeDisabled();
     await expect(quantity).toBeDisabled();
     await expect(reason).toBeDisabled();

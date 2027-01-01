@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Minus, Plus } from "lucide-react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "@/app/StoreProvider";
 import { QuantityInput } from "@/components/QuantityInput";
 import { QueryState } from "@/components/QueryState";
@@ -62,12 +62,14 @@ export function ChangeDirection({ label, text, decrease, onChange }: {
 
 export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onChanged: () => void }) {
   const { t, locale } = useI18n();
+  const client = useQueryClient();
   const [scope] = useState(documentScope);
   const [retry, setRetry] = useState(() => api.products.pendingAdjustment(product.id));
   const original = retry === "unavailable" ? null : retry?.body;
+  const unit = original?.expectedSaleUnit ?? product.unit ?? "piece";
   const [reason, setReason] = useState<(typeof manual)[number]>(() => manual.find(key => key === original?.reason) ?? "restock");
   const [quantity, setQuantity] = useState(() => original
-    ? quantityDraft(product.unit, reason === "correction" ? original.delta : Math.abs(original.delta)) : quantityDraft());
+    ? quantityDraft(unit, reason === "correction" ? original.delta : Math.abs(original.delta)) : quantityDraft());
   const [note, setNote] = useState(original?.note ?? "");
   const [decrease, setDecrease] = useState(false);
   const correction = reason === "correction";
@@ -81,16 +83,17 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
   const { submit, error, pending } = useCatalogSave(async () => {
     if (retry === "unavailable" || scope !== documentScope()) throw new Error("Session changed");
     try {
-      return await api.products.adjustStock(product.id, original ?? { delta, reason, note: note.trim() || undefined }, retry?.key);
+      return await api.products.adjustStock(product.id, original ?? { delta, reason, expectedSaleUnit: unit, note: note.trim() || undefined }, retry?.key);
     } catch (cause) {
       if (scope === documentScope()) {
+        void client.invalidateQueries({ queryKey: ["products"] });
         const saved = api.products.pendingAdjustment(product.id);
         setRetry(saved);
         if (saved && saved !== "unavailable") {
           const reason = manual.find(key => key === saved.body.reason) ?? "restock";
           setReason(reason);
           setDecrease(false);
-          setQuantity(quantityDraft(product.unit, reason === "correction" ? saved.body.delta : Math.abs(saved.body.delta)));
+          setQuantity(quantityDraft(unit, reason === "correction" ? saved.body.delta : Math.abs(saved.body.delta)));
           setNote(saved.body.note ?? "");
         }
       }
@@ -117,7 +120,7 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
         {correction && <ChangeDirection label={t("products.adjust.delta")} text={quantity.text} decrease={decrease}
           onChange={(subtract, text) => { setDecrease(subtract); setQuantity({ ...quantity, text }); }} />}
         <div className="grid min-w-0 gap-1">
-          <QuantityInput showConversion id="adjust-quantity" autoFocus unit={product.unit ?? "piece"} signed={correction}
+          <QuantityInput showConversion id="adjust-quantity" autoFocus unit={unit} signed={correction}
             label={t(correction ? "products.adjust.delta" : "products.stockQty")} value={quantity} onValueChange={setQuantity} />
           {!retry && after < 0 && <span role="alert" className="text-destructive">{t("products.stock.negativeInvalid")}</span>}
           {!fitsUnit(delta, product.unit) && <span role="alert" className="text-destructive">{t("catalog.whole")}</span>}
@@ -129,7 +132,7 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
       </p>}
       <DialogFooter className="flex-row [&>button]:w-auto">
         <Button variant="outline" onClick={onClose} disabled={pending}>{t(retry ? "common.close" : "common.cancel")}</Button>
-        <Button disabled={pending || retry === "unavailable" || (!original && !valid)} className="flex-1 sm:flex-none" onClick={() => submit()}>{t(pending ? "common.loading" : retry ? "common.retry" : "common.save")}</Button>
+        <Button disabled={pending || retry === "unavailable" || error === t("catalog.stale") || (!original && !valid)} className="flex-1 sm:flex-none" onClick={() => submit()}>{t(pending ? "common.loading" : retry ? "common.retry" : "common.save")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

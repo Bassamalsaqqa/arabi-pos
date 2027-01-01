@@ -62,6 +62,11 @@ describe.each(["en", "ar"])("serialized product edits in %s", locale => {
     const saleUnit = unit === "liter" ? (ar ? "لتر" : "Liter") : (ar ? "كغ" : "kg");
     expect(document.getElementById("product-cost")).toHaveAccessibleName((ar ? "التكلفة" : "Cost") + " / " + saleUnit);
     const suffix = unit === "liter" ? (ar ? "مل" : "ml") : (ar ? "غ" : "g");
+    enter("product-opening", ar ? "١٢،٠٠٠" : "12,000");
+    expect(document.getElementById("product-opening")).toHaveAttribute("aria-invalid", "true");
+    expect(opening).toBeDisabled();
+    enter("product-opening", ar ? "١٢٫٥" : "12.5");
+    expect(document.getElementById("product-opening")).toHaveAccessibleDescription("12500 " + suffix);
     enter("product-opening", amount);
     enter("product-threshold", ar ? "٣" : "3");
     fireEvent.change(opening, { target: { value: "base" } });

@@ -68,7 +68,8 @@ export function BulkDialog({ selected, onClose, onChanged }: {
     return { product, original, after };
   });
   const { submit, pending, error, resetError } = useCatalogSave(async () => {
-    const shared = { productIds: products.map(p => p.id), expectedValues };
+    const expectedSaleUnits = Object.fromEntries(products.map(p => [p.id, p.unit ?? "piece"]));
+    const shared = { productIds: products.map(p => p.id), expectedValues, expectedSaleUnits };
     try {
       return await api.products.bulkUpdate(operation === "set_sold_out"
         ? { ...shared, operation, value: draft === "true" } : { ...shared, operation, value: amount! });
@@ -110,7 +111,9 @@ export function BulkDialog({ selected, onClose, onChanged }: {
           <div className={columns + " font-semibold text-muted-foreground"}><span>{t("common.name")}</span>
             <span>{t("catalog.before")}</span><span>{t("catalog.new")}</span></div>
           {preview.map(({ product, original, after }) => <div key={product.id} className={columns}>
-            <bdi className="font-medium">{catalogName(product, locale)}</bdi>{original}
+            <span className="font-medium"><bdi>{catalogName(product, locale)}</bdi>
+              {!availability && <span className="block text-sm text-muted-foreground">{t(`products.unit.${product.unit ?? "piece"}`)}</span>}
+            </span>{original}
             <span className="font-bold">{noChange ? original : <bdi>{validation ? "—" : encode(after)}</bdi>}</span>
           </div>)}
         </div>

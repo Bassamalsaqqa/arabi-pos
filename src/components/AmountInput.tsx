@@ -1,7 +1,7 @@
 import { useId, type ComponentProps } from "react";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n/I18nProvider";
-import { moneyText, readMoney, readQuantityDraft } from "@/utils/numbers";
+import { moneyText, quantityText, readMoney, readQuantityDraft } from "@/utils/numbers";
 import { cn } from "@/lib/utils";
 
 type Props = Omit<ComponentProps<typeof Input>, "type" | "value" | "onChange"> & {
@@ -20,7 +20,9 @@ export function AmountInput({ value, onValueChange, explainMoneyError, quantity,
   const hint = useId();
   const invalid = value !== "" && (quantity ? readQuantityDraft({ text: value, small }, signed) : readMoney(value, signed)) === null;
   const ar = locale === "ar";
-  const reason = explainMoneyError && !quantity && (
+  const reason = quantity && /[,،٬]/.test(value)
+    ? (ar ? "اكتب 12000 دون فواصل أو 12٫5 للكسر." : "Use 12000 without commas or 12.5 for a decimal.")
+    : explainMoneyError && !quantity && (
     !signed && /^[-−]/.test(value) ? (ar ? "لا يمكن إدخال مبلغ سالب." : "Amount cannot be negative.") :
     /^-?\d*\.\d{3,}$/.test(value) ? (ar ? "استخدم منزلتين عشريتين كحد أقصى." : "Use at most two decimal places.") : null
   );
@@ -34,7 +36,7 @@ export function AmountInput({ value, onValueChange, explainMoneyError, quantity,
         autoComplete="off"
         dir="ltr"
         value={value}
-        onChange={(event) => onValueChange(moneyText(event.target.value))}
+        onChange={(event) => onValueChange((quantity ? quantityText : moneyText)(event.target.value))}
         className={cn("num min-h-11 text-end aria-[invalid=true]:border-destructive", className)}
         aria-invalid={invalid || props["aria-invalid"] || false}
         aria-describedby={invalid ? hint : props["aria-describedby"]}

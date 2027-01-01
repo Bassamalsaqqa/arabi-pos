@@ -356,10 +356,13 @@ it("records a transfer discrepancy in ml", async () => {
 it("applies a signed correction to measured stock", async () => {
   mount(<AdjustStockDialog product={product} onClose={vi.fn()} onChanged={vi.fn()} />);
   fill(screen.getByRole("combobox", { name: "Reason" }), "correction");
+  const unit = screen.getByRole("combobox", { name: /Adjustment qty/ });
+  expect(unit).toHaveValue("base");
+  fill(unit, "small");
   fill(field(/Adjustment qty.*\bg\b/), "-١٢٥");
   expect(screen.getByText("1 kg")).toBeVisible();
   fireEvent.click(button("Save"));
-  await waitFor(() => expect(api.products.adjustStock).toHaveBeenCalledWith("p", expect.objectContaining({ delta: -0.125 }), undefined));
+  await waitFor(() => expect(api.products.adjustStock).toHaveBeenCalledWith("p", expect.objectContaining({ delta: -0.125, expectedSaleUnit: "kg" }), undefined));
 });
 
 const count: StockCount = { id: "c", name: "Shelf", storeId: "s", type: "full", status: "counting", createdAt: "2026-12-01",

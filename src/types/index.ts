@@ -338,6 +338,8 @@ export interface StockBalance {
   returnedDamaged: number;
 }
 
+export type StockAdjustment = Pick<StockMovement, "delta" | "reason" | "note"> & { expectedSaleUnit?: ProductUnit };
+
 export interface StockMovement {
   costRounded?: boolean;
   unitCostSnapshot?: number | null;
