@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Pencil, Plus } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
@@ -33,11 +33,17 @@ export function Company({ id }: { id: string }) {
     refetchInterval: tab === "subscription" || tab === "branches" ? 30_000 : false,
   });
   const { refetch } = current;
+  const client = useQueryClient();
+  const refreshUsage = useCallback(() => {
+    // Refetch alone joins an outstanding first read when there is no cached data.
+    void client.cancelQueries({ queryKey: companyQuery(id).queryKey, exact: true });
+    void refetch();
+  }, [client, id, refetch]);
   const lastTab = useRef(tab);
   useEffect(() => {
-    if (lastTab.current !== tab) void refetch();
+    if (lastTab.current !== tab) refreshUsage();
     lastTab.current = tab;
-  }, [tab, refetch]);
+  }, [tab, refreshUsage]);
   useEffect(() => {
     // Separate windows can regain focus without a visibility change. Replace
     // an in-flight cached read so its older snapshot cannot win on return.
@@ -45,7 +51,7 @@ export function Company({ id }: { id: string }) {
     const refresh = () => {
       // A tab switch can deliver both events in the same turn.
       window.clearTimeout(timer);
-      if (!document.hidden) timer = window.setTimeout(() => void refetch(), 0);
+      if (!document.hidden) timer = window.setTimeout(refreshUsage, 0);
     };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
@@ -54,7 +60,7 @@ export function Company({ id }: { id: string }) {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [refetch]);
+  }, [refreshUsage]);
   const plans = useQuery(plansQuery);
   const [edit, setEdit] = useState<Tenant>();
   const [contactKey, setContactKey] = useState(0);

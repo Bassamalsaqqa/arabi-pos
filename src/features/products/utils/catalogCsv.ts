@@ -1,6 +1,6 @@
 import type { Category, Product } from "@/types";
 import type { CatalogImportRow } from "@/services/api/products";
-import { moneyText, toWesternDigits } from "@/utils/numbers";
+import { moneyText, quantityText, toWesternDigits } from "@/utils/numbers";
 
 export const catalogColumns = {
   name: ["الاسم", "Name"], nameAr: ["الاسم بالعربية", "Arabic name"], category: ["الفئة", "Category"],
@@ -115,7 +115,9 @@ export function mapCatalogRows(sheet: CatalogSheet, mapping: Mapping = sheet.map
       const value = values[i];
       if (field === "barcode" || field === "sku") {
         row[field] = toWesternDigits(value.replace(/^'(?=.)/, "").replace(/^="(\d+)"$/, "$1"));
-      } else if (["price", "cost", "costAmount", "costQuantity", "openingQty", "lowStockThreshold"].includes(field)) {
+      } else if (["costQuantity", "openingQty", "lowStockThreshold"].includes(field)) {
+        row[field] = quantityText(value);
+      } else if (["price", "cost", "costAmount"].includes(field)) {
         row[field] = moneyText(value);
       } else {
         row[field] = value.replace(/^'(?=[=+\-@'])/, "");

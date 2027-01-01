@@ -57,6 +57,8 @@ For a lost reply, retry as the same administrator with the original path, key an
 
 Practice remains visible in company counts, usage, audit, manual invoices and operational follow-ups. Exclude it from active subscription counts, revenue estimates, issued and overdue totals and collections. A filtered practice statement returns `company.isPractice: true`, zero totals and no entries.
 
+CSV opening stock, alert and purchase quantities accept Western, Arabic and Persian digits with a period or Arabic decimal separator (٫). Do not group thousands. The editor, importer and API reject quantity commas, including ، and ٬, to prevent a thousandfold change.
+
 New stock adjustment requests include the reviewed `expectedSaleUnit`. Bulk edits include `expectedSaleUnits` keyed by every selected product ID alongside `expectedValues`. Both are checked under the product lock. A mismatch rejects the entire write with 422. Reopen the catalog and review before submitting again. Preserve the original body and idempotency key on an uncertain retry. Earlier clients and pending documents without unit fields remain compatible and cannot detect a unit-only change.
 
 Practice report, receipt and catalog downloads use the `practice-only-` prefix. Catalogs download as `practice-only-catalog.csv` for practice and `catalog.csv` otherwise. CSV content and import fields stay unchanged, including the exact cost pair `costAmount` and `costQuantity`.

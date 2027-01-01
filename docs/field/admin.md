@@ -4,6 +4,8 @@
 
 The company record owns usage counts. The subscriptions list and the subscription terms have separate query keys. Refreshing either left the open company record unchanged. The session default disables focus refresh, and selecting another company tab keeps the same record mounted.
 
+An extra regression caught a return during the first uncached request. With no earlier data, a refetch joined the original promise. Cancelling the matching company query first now lets the new 21-product response win even if the 13-product response completes last.
+
 The company record now refreshes on window focus, visible document return and company tab changes. Branches and Subscription also check every 30 seconds while visible. This is a polling interval, not a delivery deadline. Background tabs, offline periods and slow requests can extend it. Successful admin writes still invalidate admin queries. The usage panel labels previously loaded counts while updating and after a failed refresh. An overage such as 3 branches against guidance of 1 does not prevent adding another branch.
 
 Run the synthetic field checks with `npx vitest run --maxWorkers=1 src/test/platform-branch src/test/platform-setup-review`. The timing checks use a controlled clock and mocked API replies. They do not measure network latency or two authenticated browser sessions.

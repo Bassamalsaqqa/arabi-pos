@@ -530,6 +530,21 @@ class CatalogInventoryApiTest extends TestCase
             ->assertOk()->assertJsonPath('data.rows.0.errors.0', 'archived_product');
     }
 
+    public function test_quantity_grouping_cannot_rescale_imported_stock_thresholds_or_costs(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $row = [
+            'name' => 'Olive oil', 'category' => 'Food', 'price' => '١٢٫٥٠', 'unit' => 'liter',
+            'trackStock' => 'yes', 'openingQty' => '١٢،٠٠٠', 'lowStockThreshold' => '٣،٠٠٠',
+            'costAmount' => '١٠٠', 'costQuantity' => '١٢،٠٠٠',
+        ];
+        $this->withToken($token)->postJson('/api/v1/products/import/preview', ['policy' => 'create', 'rows' => [$row]])
+            ->assertOk()->assertJsonPath('data.summary.invalid', 1)
+            ->assertJsonFragment(['errors' => ['lowStockThreshold_invalid', 'openingQty_invalid', 'cost_basis_invalid']]);
+        $this->assertSame(0, $store->products()->count());
+    }
+
     public function test_import_new_stock_is_traceable_to_one_batch_and_recovers_a_lost_response(): void
     {
         [$store, , $token] = $this->merchant('owner');

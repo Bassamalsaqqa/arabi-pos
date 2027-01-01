@@ -61,8 +61,9 @@ final class CatalogImportPreview
                 if ($field !== 'price' && ! isset($values[$field])) {
                     continue;
                 }
-                $number = str_replace(['٫', '،'], '.', ProductCode::digits($values[$field] ?? ''));
                 $amount = in_array($field, ['price', 'cost', 'costAmount'], true);
+                // A comma and three digits can be a thousands group. Never infer a quantity from it.
+                $number = str_replace($amount ? ['٫', '،'] : ['٫'], '.', ProductCode::digits($values[$field] ?? ''));
                 if (! preg_match($amount ? '/^\d{1,10}(?:\.\d{1,2})?$/D' : '/^\d{1,9}(?:\.\d{1,3})?$/D', $number)) {
                     $errors[] = in_array($field, ['costAmount', 'costQuantity'], true) ? 'cost_basis_invalid' : $field.'_invalid';
                 } else {

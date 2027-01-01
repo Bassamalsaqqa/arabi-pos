@@ -194,3 +194,20 @@ it("refreshes usage on a same-session branch save without a second submission", 
     vi.useRealTimers();
   }
 });
+
+it("replaces a first company read still in flight when the operator returns", async () => {
+  const snapshot = (productsCount: number) => ({
+    ...details(true), tenant: { ...details(true).tenant, productsCount },
+  });
+  let finish!: (value: ReturnType<typeof snapshot>) => void;
+  admin.company.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(snapshot(21));
+  mount("en", true);
+  expect(admin.company).toHaveBeenCalledOnce();
+  fireEvent(window, new Event("focus"));
+  await waitFor(() => expect(admin.company).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText("21 / —")).toBeVisible();
+  await act(async () => { finish(snapshot(13)); });
+  expect(screen.getByText("21 / —")).toBeVisible();
+  expect(screen.queryByText("13 / —")).toBeNull();
+});
