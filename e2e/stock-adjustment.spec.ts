@@ -76,3 +76,41 @@ for (const locale of ["ar", "en"] as const) {
     await expect(note).toHaveValue("");
   });
 }
+
+test("a change of sale unit invalidates open stock and price previews even at the same price", async ({ page, request }) => {
+  const { session, headers } = await shop(request, "blank");
+  const created = await request.post(base + "/products", {
+    headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
+    data: { name: "Olive oil", unit: "kg", price: 10, active: true, trackStock: true, stockQty: 0 },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = (await created.json()).data;
+  const change = async (expectedSaleUnit: string, unit: string) => {
+    const response = await request.patch(base + "/products/" + id, {
+      headers, data: { unit, expectedSaleUnit, lowStockThreshold: 0 },
+    });
+    expect(response.status()).toBe(200);
+  };
+  await visit(page, session.token, "/products");
+  const dialog = page.getByRole("dialog");
+  const save = dialog.getByRole("button", { name: "Save", exact: true });
+  const reject = async () => {
+    await save.click();
+    await expect(dialog.getByRole("alert")).toContainText("A product changed");
+    await expect(save).toBeDisabled();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await page.getByRole("button", { name: /^Adjust stock Olive oil/ }).click();
+  await dialog.locator("#adjust-quantity").fill("12");
+  await change("kg", "liter");
+  await reject();
+  await page.getByRole("checkbox", { name: "Olive oil" }).check();
+  await page.getByRole("button", { name: "Bulk edit" }).click();
+  await expect(dialog).toContainText("Liter");
+  await dialog.locator("#bulk-value").fill("15");
+  await change("liter", "kg");
+  await reject();
+  const response = await request.get(base + "/products", { headers });
+  expect((await response.json()).data).toMatchObject([{ unit: "kg", price: 10, stockQty: 0 }]);
+});

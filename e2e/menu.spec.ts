@@ -407,6 +407,7 @@ test("showcase QR keeps a local preview across languages and reload without a ha
   const sheet = page.getByRole("dialog");
   await expect(sheet).toContainText("لن يُرسل طلب");
   await sheet.getByRole("radio", { name: /شوفان/ }).check();
+  await inspect(page, "practice-picker-ar");
   await sheet.getByRole("button", { name: /أضف للمعاينة/ }).click();
   await expect(page.getByRole("button", { name: /معاينة السلة/ })).toBeVisible();
   await page.getByRole("button", { name: "English" }).click();

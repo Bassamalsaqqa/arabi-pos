@@ -42,8 +42,9 @@ for (const locale of ["ar", "en"] as const) {
       await threshold.fill("3");
       await expect(opening).toHaveAccessibleDescription(amount + "000 " + suffix);
       await expect(threshold).toHaveAccessibleDescription("3000 " + suffix);
+      await expect(threshold).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByText("3000 " + suffix, { exact: true })).toBeInViewport({ ratio: 1 });
       if (process.env.POS_EVIDENCE_DIR && baseUnit === "liter") {
-        await opening.scrollIntoViewIfNeeded();
         await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/opening-" + locale + ".png", animations: "disabled" });
       }
       await entryUnit.selectOption("small");

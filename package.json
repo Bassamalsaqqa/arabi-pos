@@ -19,7 +19,7 @@
     "test": "vitest run && node --test scripts/*.test.mjs",
     "test:watch": "vitest",
     "test:e2e": "node scripts/run-e2e.mjs",
-    "test:field": "node scripts/run-e2e.mjs e2e/field-audit.spec.ts e2e/product-quantities.spec.ts e2e/menu.spec.ts --retries=0 --reporter=list"
+    "test:field": "node scripts/run-e2e.mjs e2e/field-audit.spec.ts e2e/product-quantities.spec.ts e2e/stock-adjustment.spec.ts e2e/menu.spec.ts --retries=0 --reporter=list"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.14",
