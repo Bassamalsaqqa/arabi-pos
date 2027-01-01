@@ -6,7 +6,7 @@ This draft builds on [5976a169](https://github.com/Bassamalsaqqa/arabi-pos/commi
 
 The last application change is [06c75ae7](https://github.com/Bassamalsaqqa/arabi-pos/commit/06c75ae790422e5ff2b3417b00d71babe8b1236a). The last scanner safeguard is `ffddeb63` and the controlled browser timing tests are `92c759db`. Check the PR head for CI status.
 
-[Workflow matrix](coverage.md) · [Control index](surfaces.md) · [Measured actions](actions.md) · [Delivery and scanning](store-workflows.md) · [Physical worksheet](../studio/field-trial.md)
+[Workflow matrix](coverage.md) · [Control index](surfaces.md) · [Measured actions](actions.md) · [Short successful paths](short-paths.md) · [153-product day](busy-day.md) · [Delivery and scanning](store-workflows.md) · [Physical worksheet](../studio/field-trial.md)
 
 ## At the counter
 
@@ -38,11 +38,18 @@ The [default palette measurements](contrast.md) cover 27 pairs in both themes. N
 | Switch branch without opening the drawer | [المنتجات](screens/branch-products-ar.png) | [Products](screens/branch-products-en.png) |
 | Receive without a prior order, 12 pieces for ₪24 | [استلام بلا طلب](screens/delivery-ar.png) | [Review invoice](screens/delivery-en.png) |
 | Stop an over-receipt | [مراجعة الكمية](screens/receiving-ar.png) | [Accepted quantity](screens/receiving-en.png) |
+| Review missed scans at 150% text | [مراجعة الرموز](screens/delivery-exceptions-ar.png) | [Blocked confirmation](screens/delivery-exceptions-en.png) |
+| Scan each piece at 200% text | [عدّ القطع](screens/each-ar.png) | [Piece count](screens/each-en.png) |
+| Enter a total at 200% text | [العدد الفعلي](screens/total-ar.png) | [Counted quantity](screens/total-en.png) |
 | Scan and count | [الكاميرا](screens/camera-ar.png) · [الجرد](screens/count-ar.png) | [Instructions and evidence](store-workflows.md) |
 | Check a ticket and change | [٣٢٠ × ٥٦٨](screens/ticket-ar-320x568.png) | [1024 × 600](screens/ticket-en-1024x600.png) |
 | Check the focused conversion at 200% Chromium zoom | [الكمية والتنبيه](screens/zoom-ar.png) | [Quantity and alert](screens/zoom-en.png) |
 
-The gallery uses the branch workflow at `0a54c28f`, camera and count at `44108d5c`, receipt review at `474d7dbf` and checkout at `a63a29eb`. The zoom check used the browser zoom control through a test extension at `5db32f62`. A 1366 px window became 683 CSS pixels at device pixel ratio 2. It exposed a hidden conversion when the whole dialog scrolled. Both languages passed after the correction. The [rotation test](../../e2e/field-audit.spec.ts) separately changes root text size at eight viewport sizes. Browser recordings and synthetic camera frames do not verify phones or peripherals.
+The gallery uses the branch workflow at `0a54c28f`, the original count at `44108d5c`, receipt review at `474d7dbf` and checkout at `a63a29eb`. The zoom check used the browser zoom control through a test extension at `5db32f62`. A 1366 px window became 683 CSS pixels at device pixel ratio 2. It exposed a hidden conversion when the whole dialog scrolled. Both languages passed after the correction. The [rotation test](../../e2e/field-audit.spec.ts) separately changes root text size at eight viewport sizes. Browser recordings and synthetic camera frames do not verify phones or peripherals.
+
+### Busy receiving and stock counts
+
+The updated delivery and camera images use synthetic desktop WebKit at phone dimensions. The receiving cases cover repeated unknown codes, registration, corrections, bulk fill, retry, an overage, reload, explicit exclusion and the final posted quantity. The camera cases use a generated video stream. They check multiple labels, a stationary label, removal and re-presentation, four formats, zoomed controls and shutdown. The enlarged count tests save the value 8 and reload it. The 12 delivery, four camera and four count cases passed with retries off across Chromium and desktop WebKit in Arabic and English. These are focused runs. See [delivery and scanner limits](store-workflows.md) for hardware checks.
 
 ### One swipe to review a refund · مراجعة المرتجع
 
