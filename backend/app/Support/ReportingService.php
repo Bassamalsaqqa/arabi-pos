@@ -125,7 +125,8 @@ final class ReportingService
         $margin = (int) $items->documents === $sales['orders'] + $sales['refunds']
             + $sales['priorVoidCount'] && (int) $items->sales_cents === Money::cents($sales['totalSales']) ? $this->margin($items, $costs) : null;
         $profit = $margin === null ? null : Money::cents($margin) - Money::cents($activity['expenseAmount']);
-        $losses = $ledger->inventoryLossCents();
+        $inventory = $ledger->inventoryLosses();
+        $losses = $inventory['cents'];
         if ($losses !== null && abs($losses) >= self::CENT_PRECISION_LIMIT) {
             $losses = null;
         }
@@ -149,7 +150,7 @@ final class ReportingService
         $payments = collect(['cash' => 'cashSales', 'card' => 'cardSales', 'debt' => 'debtSales', 'store_credit' => 'storeCreditSales'])
             ->map(fn ($key, $method) => ['method' => $method, 'amount' => $sales[$key]])->values();
 
-        return ['summary' => $summary, 'payments' => $payments];
+        return ['summary' => $summary, 'payments' => $payments, 'hasInventoryAdjustments' => $inventory['active']];
     }
 
     private function range(CarbonImmutable $from, CarbonImmutable $to): array

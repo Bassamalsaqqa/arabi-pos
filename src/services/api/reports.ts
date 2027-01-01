@@ -73,7 +73,7 @@ function netInventoryLosses(sid: string, includes: (at: string) => boolean) {
     }
   }
   const loss = totalCost(costs);
-  return loss === null ? null : loss / 100;
+  return { inventoryLosses: loss === null ? null : loss / 100, hasInventoryAdjustments: costs.length > 0 };
 }
 
 function period(from: string, to: string) {
@@ -101,7 +101,7 @@ function period(from: string, to: string) {
     return { item, units, cost, amount: sign * (cents(item.lineTotal) - cents(item.discountShare ?? 0)) };
   }));
   const grossMargin = margin(lines);
-  const inventoryLosses = netInventoryLosses(sid, includes);
+  const { inventoryLosses, hasInventoryAdjustments } = netInventoryLosses(sid, includes);
   const estimatedProfit = grossMargin === null ? null : (cents(grossMargin) - cents(expenseAmount)) / 100;
   const summary: ReportSummary = {
     grossSales, netSales: sum(entries.map(({ o, sign }) => o.total * sign)), orderCount: sales.length,
@@ -161,7 +161,7 @@ function period(from: string, to: string) {
     orders: rows.filter(({o, sign}) => sign > 0 && !o.refundOfOrderId).length, sales: sum(rows.map(e => e.sign * e.o.total)),
   });
   return {
-    summary, payments, products: byItem(false), categories: byItem(true),
+    summary, payments, hasInventoryAdjustments, products: byItem(false), categories: byItem(true),
     hours: group(entries, ({o,sign}) => hour.format(new Date(sign < 0 ? o.voidedAt! : o.createdAt)) + ":00")
       .map(([hour, rows]) => ({ hour, ...performance(rows) })).sort((a,b) => a.hour.localeCompare(b.hour)),
     cashiers: group(entries, e => e.o.cashierId).map(([cashierId, rows]) => ({

@@ -96,7 +96,8 @@ test("150 clean delivery lines survive interruptions before the first exception"
     await route.abort("failed");
   }, { times: 1 });
   await button("Confirm delivery").click();
-  await expect(button("Try again")).toBeEnabled();
+  await expect(main().getByRole("alert").filter({ hasText: /confirm this entry/ })).toBeVisible();
+  await expect(main().getByLabel("Invoice number")).toBeDisabled();
   await tab.reload();
   await expect(main().getByLabel("Invoice number")).toBeDisabled();
   const posted = tab.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith(endpoint));

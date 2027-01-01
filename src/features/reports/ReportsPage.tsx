@@ -100,6 +100,7 @@ export default function ReportsPage() {
       s.supplierPayments
     );
 
+  const inventoryActivity = report?.hasInventoryAdjustments || s?.inventoryLosses !== 0;
   const choices: CsvChoice[] = [{ label: t("file.summary"), description: t("figures.exportNote"), download: () => api.reports.rangeCsv(from, to) }];
   if (runtimeConfig.apiMode === "remote") {
     choices.push(
@@ -170,7 +171,7 @@ export default function ReportsPage() {
 
         {report && (
           <>
-            {noTrade && report.summary.inventoryLosses === 0 && (
+            {noTrade && !inventoryActivity && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-card px-4 py-3">
                 <p role="status" className="flex-1 text-sm font-semibold">
                   {t("figures.empty")}
@@ -203,7 +204,7 @@ export default function ReportsPage() {
               </div>
             </div>
 
-            {noTrade && report.summary.inventoryLosses !== 0 && <ProfitStatement summary={report.summary} />}
+            {noTrade && inventoryActivity && <ProfitStatement summary={report.summary} />}
             {report.current && <Balances current={report.current} />}
 
             {!noTrade && (primaryChart ? (

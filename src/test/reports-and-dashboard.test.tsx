@@ -544,6 +544,16 @@ describe("Profit after inventory losses and expenses", () => {
     expect(within(section).getByText("Net inventory losses").closest("li")).toHaveTextContent("—");
   });
 
+  it("keeps the statement when losses and count gains balance exactly", async () => {
+    const report = makeReport();
+    report.summary = { ...report.comparison!.summary, grossMargin: 0, inventoryLosses: 0, estimatedProfitAfterLosses: 0 };
+    report.hasInventoryAdjustments = true;
+    vi.mocked(api.reports.range).mockResolvedValue(report);
+    mount(<ReportsPage />, "/reports");
+    expect(await screen.findByRole("region", { name: "Estimated profit" })).toHaveTextContent("Net inventory losses");
+    expect(screen.queryByText("No transactions in this period")).toBeNull();
+  });
+
   it("shows loss-only days even without receipts", async () => {
     const report = makeReport();
     report.summary = { ...report.comparison!.summary, grossMargin: 0, inventoryLosses: 2, estimatedProfitAfterLosses: -2 };

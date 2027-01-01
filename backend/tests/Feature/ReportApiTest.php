@@ -254,7 +254,7 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('data.summary.inventoryLosses', -0.01)->assertJsonPath('data.summary.estimatedProfitAfterLosses', 0.01)
             ->assertJsonPath('data.comparison.summary.inventoryLosses', 0.01)->assertJsonPath('data.comparison.changes.inventoryLosses', -200);
         $this->getJson('/api/v1/reports/range?from=2026-03-12&to=2026-03-13')->assertOk()
-            ->assertJsonPath('data.summary.inventoryLosses', 0);
+            ->assertJsonPath('data.summary.inventoryLosses', 0)->assertJsonPath('data.hasInventoryAdjustments', true);
         StockMovement::create(['reason' => 'waste'] + $base);
         $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonStructure(['data' => ['inventoryLosses', 'estimatedProfitAfterLosses']])
             ->assertJsonPath('data.estimatedProfit', 0)->assertJsonPath('data.inventoryLosses', null)

@@ -1511,6 +1511,7 @@ export interface ReportException {
 }
 
 export interface SalesRangeReport {
+  hasInventoryAdjustments?: boolean;
   current: CurrentBalances | null;
   asOf: ISODate;
   range: ReportRange;

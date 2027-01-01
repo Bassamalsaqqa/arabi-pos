@@ -70,7 +70,8 @@ final readonly class PeriodLedger
             ->where('b.store_id', $this->store->id)->whereBetween('p.paid_at', $this->bounds);
     }
 
-    public function inventoryLossCents(): ?int
+    /** @return array{cents: ?int, active: bool} */
+    public function inventoryLosses(): array
     {
         // Expiry is recorded as waste. Only shelf corrections and approved counts
         // affect profit. Opening balances, imports and trade already have their own basis.
@@ -86,7 +87,7 @@ final readonly class PeriodLedger
             if ($row->unit_cost_snapshot === null || $row->unit_cost_snapshot < 0 ||
                 ($row->cost_basis_units === null) !== ($row->cost_basis_cents === null) ||
                 ($row->cost_basis_units !== null && ($row->cost_basis_units <= 0 || $row->cost_basis_cents < 0))) {
-                return null;
+                return ['cents' => null, 'active' => true];
             }
             $parts[] = BigRational::ofFraction($row->cost_basis_cents ?? Money::cents($row->unit_cost_snapshot),
                 $row->cost_basis_units ?? 1000)->multipliedBy((int) $row->units);
@@ -94,9 +95,9 @@ final readonly class PeriodLedger
 
         // A valid quantity times a valid unit cost can still exceed integer cents.
         try {
-            return DiscountedCosts::roundedCents(BigRational::zero(), $parts);
+            return ['cents' => DiscountedCosts::roundedCents(BigRational::zero(), $parts), 'active' => $parts !== []];
         } catch (IntegerOverflowException) {
-            return null;
+            return ['cents' => null, 'active' => true];
         }
     }
 
