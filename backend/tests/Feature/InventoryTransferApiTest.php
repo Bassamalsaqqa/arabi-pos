@@ -178,6 +178,7 @@ class InventoryTransferApiTest extends TestCase
             ->assertJsonPath('data.0.unitCostSnapshot', $cost)->assertJsonPath('data.1.unitCostSnapshot', $cost);
         $this->assertDatabaseCount('stock_movements', 3);
         $this->assertDatabaseCount('inventory_transfer_resolutions', 2);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.inventoryLosses', 0);
         $this->getJson("/api/v1/products/{$out->id}/stock-balance")->assertOk()->assertJsonPath('data.outgoing', 0)
             ->assertJsonPath('data.changes.transfer_out', -5)->assertJsonPath('data.changes.transfer_return', 2)
             ->assertJsonPath('data.net', -3)->assertJsonPath('data.unexplained', 10);
@@ -288,17 +289,38 @@ class InventoryTransferApiTest extends TestCase
         $this->assertSame(0.0, $returned->fresh()->unit_cost_snapshot);
     }
 
+    #[TestWith([null])]
+    #[TestWith([0])]
+    public function test_transit_loss_uses_resolution_day_and_requires_evidence_for_legacy_zeroes(?int $cost): void
+    {
+        $this->travelTo(now()->setDate(2026, 3, 12)->setTime(12, 0));
+        [, , $token, , , $path, $item] = $this->dispatch(cost: $cost);
+        $this->travel(1)->day();
+        $decision = ['action' => 'missing', 'reason' => 'Lost', 'quantity' => 5, 'itemId' => $item, 'expectedRevision' => 2];
+        $this->withToken($token)->withHeader('Idempotency-Key', 'lost')->postJson($path.'/resolutions', $decision)->assertCreated();
+        $this->postJson($path.'/resolutions', $decision)->assertOk();
+        $this->getJson('/api/v1/reports/daily?date=2026-03-12')->assertOk()->assertJsonPath('data.inventoryLosses', 0);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.inventoryLosses', $cost);
+        DB::table('inventory_transfer_items')->where('id', $item)->update(['unit_cost_known' => null]);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.inventoryLosses', $cost);
+    }
+
     public function test_missing_and_damaged_require_a_reason_and_do_not_move_either_shelf(): void
     {
         [$source,$destination,$token,$out,$in,$path,$item] = $this->dispatch();
+        $out->update(['cost' => 9]);
         $token = $this->selectStore($token, $destination);
         $payload = ['action' => 'damaged', 'quantity' => 2, 'itemId' => $item, 'expectedRevision' => 2];
         $this->withToken($token)->withHeader('Idempotency-Key', 'damage')->postJson($path.'/resolutions', $payload)->assertUnprocessable();
         $this->postJson($path.'/resolutions', ['reason' => 'Broken'] + $payload)->assertCreated()->assertJsonPath('data.items.0.damagedQuantity', 2);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.inventoryLosses', 0);
         $token = $this->selectStore($token, $source);
+        $this->withToken($token)->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.inventoryLosses', 2.5);
         $missing = ['action' => 'missing', 'reason' => 'Lost in transit', 'quantity' => 3, 'itemId' => $item, 'expectedRevision' => 3];
         $this->withToken($token)->withHeader('Idempotency-Key', 'lost')->postJson($path.'/resolutions', ['quantity' => 4] + $missing)->assertUnprocessable();
         $this->postJson($path.'/resolutions', $missing)->assertCreated()->assertJsonPath('data.items.0.missingQuantity', 3)->assertJsonPath('data.status', 'resolved');
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.inventoryLosses', 6.25)
+            ->assertJsonPath('data.estimatedProfitAfterLosses', -6.25);
         $this->assertEquals(5, $out->fresh()->stock_qty);
         $this->assertEquals(2, $in->fresh()->stock_qty);
         $this->assertDatabaseCount('stock_movements', 1);

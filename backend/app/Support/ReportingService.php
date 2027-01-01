@@ -50,6 +50,8 @@ final class ReportingService
                 'totalCash' => $net['cash'], 'totalCard' => $net['card'], 'totalDebt' => $net['debt'], 'totalCredit' => $net['store_credit'],
                 'totalDiscount' => $summary['discountAmount'], 'totalExpenses' => $summary['expenseAmount'],
                 'estimatedProfit' => $summary['estimatedProfit'],
+                'inventoryLosses' => $summary['inventoryLosses'],
+                'estimatedProfitAfterLosses' => $summary['estimatedProfitAfterLosses'],
                 'topProducts' => $this->items($ledger, $costs, false, $allProducts ? null : 5)->map(fn (array $row) => [
                     'productId' => $row['id'], 'name' => $row['name'], 'unit' => $row['unit'], 'nameAr' => $row['nameAr'],
                     'quantity' => $row['quantity'], 'total' => $row['sales'],
@@ -119,6 +121,8 @@ final class ReportingService
         $costs = $items->fractional_lines ? new DiscountedCosts($this->lines($ledger)) : null;
         $margin = (int) $items->documents === $sales['orders'] + $sales['refunds']
             + $sales['priorVoidCount'] && (int) $items->sales_cents === Money::cents($sales['totalSales']) ? $this->margin($items, $costs) : null;
+        $profit = $margin === null ? null : Money::cents($margin) - Money::cents($activity['expenseAmount']);
+        $losses = $ledger->inventoryLossCents();
         $summary = [
             'netSales' => $sales['totalSales'], 'grossSales' => $sales['grossSales'],
             'orderCount' => $sales['orders'], 'averageOrderValue' => $sales['averageSale'],
@@ -130,7 +134,9 @@ final class ReportingService
             ...$activity,
             'costKnownLines' => (int) $items->known_lines, 'costLines' => (int) $items->line_count,
             'grossMargin' => $margin,
-            'estimatedProfit' => $margin === null ? null : Money::decimal(Money::cents($margin) - Money::cents($activity['expenseAmount'])),
+            'estimatedProfit' => $profit === null ? null : Money::decimal($profit),
+            'inventoryLosses' => $losses === null ? null : Money::decimal($losses),
+            'estimatedProfitAfterLosses' => $profit === null || $losses === null ? null : Money::decimal($profit - $losses),
         ];
         $payments = collect(['cash' => 'cashSales', 'card' => 'cardSales', 'debt' => 'debtSales', 'store_credit' => 'storeCreditSales'])
             ->map(fn ($key, $method) => ['method' => $method, 'amount' => $sales[$key]])->values();

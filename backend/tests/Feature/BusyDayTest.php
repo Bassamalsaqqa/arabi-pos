@@ -54,6 +54,8 @@ final class BusyDayTest extends TestCase
             ->assertJsonPath('data.summary.cashReceived', 56.6)
             ->assertJsonPath('data.summary.netSales', 56.6)
             ->assertJsonPath('data.summary.grossMargin', 20.2)
+            ->assertJsonPath('data.summary.inventoryLosses', 11)
+            ->assertJsonPath('data.summary.estimatedProfitAfterLosses', 9.2)
             ->assertJsonPath('data.current.outstandingBills', 4120.5);
         $path = "/api/v1/cash-sessions/$this->session";
         $this->getJson("$path/stats")->assertOk()->assertJsonPath('data.supplierPayments', 150.75)

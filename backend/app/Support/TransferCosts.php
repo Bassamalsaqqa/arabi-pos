@@ -89,6 +89,25 @@ final class TransferCosts
         return $costs;
     }
 
+    /** Transit losses belong to the sender, even when the receiver recorded the damage. */
+    public static function losses(Store $store, array $bounds): Collection
+    {
+        $free = self::freeLines($store)->select('i.id')->whereColumn('i.id', 'line.id');
+
+        return DB::table('inventory_transfers as transfer')
+            ->join('inventory_transfer_items as line', 'line.inventory_transfer_id', '=', 'transfer.id')
+            ->join('inventory_transfer_resolutions as r', function ($join) {
+                $join->on('r.inventory_transfer_item_id', '=', 'line.id')->on('r.inventory_transfer_id', '=', 'transfer.id');
+            })
+            ->where('transfer.tenant_id', $store->tenant_id)->where('transfer.source_store_id', $store->id)
+            ->whereNotNull('transfer.sent_at')->whereBetween('r.created_at', $bounds)
+            ->whereIn('r.action', ['damaged', 'missing'])
+            ->selectRaw('ROUND(r.quantity * 1000) AS units, line.cost_basis_units, line.cost_basis_cents,
+                CASE WHEN line.unit_cost_known = 1 THEN line.unit_cost_snapshot
+                     WHEN line.unit_cost_known IS NULL AND (line.unit_cost_snapshot <> 0 OR EXISTS ('.$free->toSql().'))
+                     THEN line.unit_cost_snapshot END AS unit_cost_snapshot', $free->getBindings())->get();
+    }
+
     /** Only one matching source dispatch can verify a legacy zero. Never infer it from today's catalog. */
     private static function freeLines(Store $store): Builder
     {

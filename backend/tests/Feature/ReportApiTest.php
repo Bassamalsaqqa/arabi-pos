@@ -87,15 +87,19 @@ class ReportApiTest extends TestCase
             array_sum(array_column($range['products'], 'sales')),
         );
 
+        $this->postJson("/api/v1/products/{$product->id}/stock-movements", ['reason' => 'damage', 'delta' => -1],
+            ['Idempotency-Key' => 'damage'])->assertCreated();
         $product->update(['price' => 100, 'cost' => 90]);
         $this->withToken($token)->getJson('/api/v1/reports/daily?date='.$date)
-            ->assertOk()->assertJsonPath('data.totalSales', 9)->assertJsonPath('data.estimatedProfit', 2);
+            ->assertOk()->assertJsonPath('data.totalSales', 9)->assertJsonPath('data.estimatedProfit', 2)
+            ->assertJsonPath('data.inventoryLosses', 4)->assertJsonPath('data.estimatedProfitAfterLosses', -2);
         $csv = $this->withToken($token)->getJson('/api/v1/reports/daily.csv?date='.$date)->assertOk()->json('data');
         $this->assertStringStartsWith("\xEF\xBB\xBF", $csv['content']);
         $this->assertStringContainsString("'=SUM(1,1)", $csv['content']);
         $rangeCsv = $this->withToken($token)->getJson('/api/v1/reports/range.csv?from='.$date.'&to='.$date)->assertOk()->json('data');
         foreach ([$csv, $rangeCsv] as $export) {
-            foreach (['grossSales,18.00', 'discountAmount,2.00', 'refundAmount,9.00', 'netSales,9.00'] as $metric) {
+            foreach (['grossSales,18.00', 'discountAmount,2.00', 'refundAmount,9.00', 'netSales,9.00',
+                'inventoryLosses,4.00', 'estimatedProfitAfterLosses,-2.00'] as $metric) {
                 $this->assertStringContainsString("\r\n".$metric, $export['content']);
             }
         }
@@ -229,6 +233,47 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('data.categories.0.sales', 13);
     }
 
+    public function test_corrections_follow_local_posting_dates_and_preserve_fractional_costs_and_unknowns(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-03-12 21:59:00 UTC'));
+        [$token, $product] = $this->fixture();
+        $this->withToken($token);
+        $base = ['store_id' => $product->store_id, 'product_id' => $product->id, 'balance_after' => 10,
+            'reason' => 'correction', 'reference_type' => 'manual', 'delta' => -1, 'unit_cost_snapshot' => null];
+        foreach (['opening', 'catalog_import'] as $type) {
+            StockMovement::create(['reference_type' => $type, 'delta' => 5] + $base);
+        }
+        // Three units cost one cent in total, despite the rounded unit price of zero.
+        $basis = ['unit_cost_snapshot' => 0, 'cost_basis_units' => 3000, 'cost_basis_cents' => 1];
+        foreach (['manual', 'stock_count', 'manual'] as $type) {
+            StockMovement::create(['reference_type' => $type] + $basis + $base);
+        }
+        $this->travel(2)->minutes();
+        StockMovement::create(['delta' => 3] + $basis + $base);
+        $this->getJson('/api/v1/reports/range?from=2026-03-13&to=2026-03-13')->assertOk()
+            ->assertJsonPath('data.summary.inventoryLosses', -0.01)->assertJsonPath('data.summary.estimatedProfitAfterLosses', 0.01)
+            ->assertJsonPath('data.comparison.summary.inventoryLosses', 0.01)->assertJsonPath('data.comparison.changes.inventoryLosses', -200);
+        $this->getJson('/api/v1/reports/range?from=2026-03-12&to=2026-03-13')->assertOk()
+            ->assertJsonPath('data.summary.inventoryLosses', 0);
+        StockMovement::create(['reason' => 'waste'] + $base);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonStructure(['data' => ['inventoryLosses', 'estimatedProfitAfterLosses']])
+            ->assertJsonPath('data.estimatedProfit', 0)->assertJsonPath('data.inventoryLosses', null)
+            ->assertJsonPath('data.estimatedProfitAfterLosses', null);
+        $csv = $this->getJson('/api/v1/reports/daily.csv')->assertOk()->json('data.content');
+        $this->assertStringContainsString("\r\ninventoryLosses,\r\nestimatedProfitAfterLosses,\r\n", $csv);
+        $this->getJson('/api/v1/reports/daily?date=2026-03-12')->assertOk()->assertJsonPath('data.inventoryLosses', 0.01);
+    }
+
+    public function test_an_unrepresentable_stock_loss_does_not_break_the_sales_report(): void
+    {
+        [$token, $product] = $this->fixture();
+        StockMovement::create(['store_id' => $product->store_id, 'product_id' => $product->id,
+            'balance_after' => 0, 'reason' => 'damage', 'reference_type' => 'manual',
+            'delta' => -999999999, 'unit_cost_snapshot' => 9999999999.99]);
+        $this->withToken($token)->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 0)
+            ->assertJsonPath('data.inventoryLosses', null)->assertJsonPath('data.estimatedProfitAfterLosses', null);
+    }
+
     public function test_a_damaged_return_does_not_recover_cost_and_a_missing_snapshot_hides_profit(): void
     {
         [$token,$product] = $this->fixture();
@@ -242,13 +287,14 @@ class ReportApiTest extends TestCase
             'lines' => [['orderItemId' => $sale['items'][0]['id'], 'quantity' => 1, 'disposition' => 'damaged']],
             'refundMethod' => 'cash', 'reasonCode' => 'damaged', 'mode' => 'refund',
         ]))->assertCreated();
-        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 2);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.estimatedProfit', 2)
+            ->assertJsonPath('data.inventoryLosses', 0)->assertJsonPath('data.estimatedProfitAfterLosses', 2);
         $this->getJson("/api/v1/products/{$product->id}/stock-balance")->assertOk()->assertJsonPath('data.returnedDamaged', 1)
             ->assertJsonMissingPath('data.changes.return');
         $product->store->orders()->findOrFail($sale['id'])->items()->update(['unit_cost_snapshot' => null]);
         $this->getJson('/api/v1/reports/range')->assertOk()->assertJsonPath('data.summary.costKnownLines', 1)->assertJsonPath('data.summary.costLines', 2)
             ->assertJsonPath('data.summary.grossMargin', null)->assertJsonPath('data.summary.estimatedProfit', null)->assertJsonPath('data.products.0.margin', null);
-        $this->getJson('/api/v1/reports/daily')->assertJsonPath('data.estimatedProfit', null);
+        $this->getJson('/api/v1/reports/daily')->assertJsonPath('data.estimatedProfit', null)->assertJsonPath('data.estimatedProfitAfterLosses', null);
     }
 
     public function test_cashier_cannot_read_manager_figures_or_exports(): void

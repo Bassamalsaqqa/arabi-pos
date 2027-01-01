@@ -117,7 +117,8 @@ final class CafeBakeryTest extends TestCase
         $this->assertSame(12.50, $shelf['stockQty'] * $shelf['cost']);
         $this->reconcile($bread, sold: 5, gross: 21, refund: 3.50, net: 17.50, cost: 6.25, margin: 11.25);
         DB::table('order_items')->where('product_id', $id)->update(['stock_tracked' => null]);
-        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.summary.grossMargin', 11.25);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.summary.grossMargin', 11.25)
+            ->assertJsonPath('data.inventoryLosses', 3.75)->assertJsonPath('data.estimatedProfitAfterLosses', 7.5);
     }
 
     private function sellAndRefundOne(array $product, int $quantity, int|float $gross, string $disposition, string $reason): array

@@ -44,7 +44,13 @@ final class DiscountedCosts
         }
 
         $regular = BigRational::ofFraction($row->cost_milli, 1000);
-        $parts = $this->costs[$key];
+
+        return self::roundedCents($regular, $this->costs[$key]);
+    }
+
+    /** @param list<BigRational> $parts */
+    public static function roundedCents(BigRational $regular, array $parts): int
+    {
         // Bound the total at fixed precision to avoid huge common denominators on long reports.
         // Each truncated term misses by less than one last place. Resolve close calls exactly.
         $lower = $regular->toScale(12);
