@@ -463,7 +463,7 @@ it("edits an existing order in grams and retains cost per kg", async () => {
   await waitFor(() => expect(button("Save draft")).toBeEnabled());
   fireEvent.click(button("Save draft"));
   await waitFor(() => expect(api.purchaseOrders.update).toHaveBeenCalledWith("po", expect.objectContaining({
-    items: [{ productId: "p", quantity: 0.125, unitCost: 20 }],
+    items: [{ productId: "p", quantity: 0.125, unitCost: 20, expectedSaleUnit: "kg" }],
   })));
 });
 
