@@ -10,16 +10,16 @@ Amounts are ILS. Every figure below matched. Net sales equal the increase in exp
 
 | Checkpoint | Shelf quantity | Shelf value | Net sales | Net cost sold | Gross margin | Supplier due |
 |---|---:|---:|---:|---:|---:|---:|
-| [Water after partial receipt](../../backend/tests/Feature/ShopDayTest.php#L277) | 20 pieces | 40.00 | — | — | — | 40.00 |
+| [Water after partial receipt](../../backend/tests/Feature/ShopDayTest.php#L325) | 20 pieces | 40.00 | — | — | — | 40.00 |
 | [Sell 3 and restock 1](../../backend/tests/Feature/ShopDayTest.php#L62) | 18 pieces | 36.00 | 7.00 | 4.00 | 3.00 | 40.00 |
-| [Receive the transfer](../../backend/tests/Feature/ShopDayTest.php#L105) | A 14 + B 4 = 18 | 36.00 | 7.00 | 4.00 | 3.00 | 40.00 |
-| [Approve the shortage](../../backend/tests/Feature/ShopDayTest.php#L225) | A 13 + B 4 = **17** | 34.00 | 7.00 | 4.00 | 3.00 | 40.00 |
-| [Sale during review](../../backend/tests/Feature/ShopDayTest.php#L155) | **8** pieces | 16.00 | 3.50 | 2.00 | 1.50 | 0.00 |
-| [Sale before save, then recount](../../backend/tests/Feature/ShopDayTest.php#L166) | **8** pieces | 16.00 | 3.50 | 2.00 | 1.50 | 0.00 |
-| [Dates after selling 0.750 kg](../../backend/tests/Feature/ShopDayTest.php#L244) | 14.250 kg | 256.50 | 21.00 | 13.50 | 7.50 | 270.00 |
+| [Receive the transfer](../../backend/tests/Feature/ShopDayTest.php#L150) | A 14 + B 4 = 18 | 36.00 | 7.00 | 4.00 | 3.00 | 40.00 |
+| [Approve the shortage](../../backend/tests/Feature/ShopDayTest.php#L273) | A 13 + B 4 = **17** | 34.00 | 7.00 | 4.00 | 3.00 | 40.00 |
+| [Sale during review](../../backend/tests/Feature/ShopDayTest.php#L203) | **8** pieces | 16.00 | 3.50 | 2.00 | 1.50 | 0.00 |
+| [Sale before save, then recount](../../backend/tests/Feature/ShopDayTest.php#L214) | **8** pieces | 16.00 | 3.50 | 2.00 | 1.50 | 0.00 |
+| [Dates after selling 0.750 kg](../../backend/tests/Feature/ShopDayTest.php#L292) | 14.250 kg | 256.50 | 21.00 | 13.50 | 7.50 | 270.00 |
 | Dates after a full restocking refund | 15.000 kg | 270.00 | 0.00 | 0.00 | 0.00 | 270.00 |
 
-[Reconciliation](../../backend/tests/Feature/ShopDayTest.php#L407) compares daily and range summaries, the product row and CSV, supplier totals and drawer stats. The tests calculate shelf value from reloaded product quantity and unit cost, and net cost sold from signed receipt quantities and stored cost snapshots. These are independent checks of the reported margin. The combined quantity comes from both stored balances. Each movement is checked against its source document, branch, product, quantity, resulting balance and cost. A dash indicates a sales figure outside that checkpoint.
+[Reconciliation](../../backend/tests/Feature/ShopDayTest.php#L455) compares daily and range summaries, the product row and CSV, supplier totals and drawer stats. The tests calculate shelf value from reloaded product quantity and unit cost, and net cost sold from signed receipt quantities and stored cost snapshots. These are independent checks of the reported margin. The combined quantity comes from both stored balances. Each movement is checked against its source document, branch, product, quantity, resulting balance and cost. A dash indicates a sales figure outside that checkpoint.
 
 ## Posting and recovery
 

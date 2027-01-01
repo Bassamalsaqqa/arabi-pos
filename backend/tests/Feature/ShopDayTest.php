@@ -88,6 +88,51 @@ final class ShopDayTest extends TestCase
         $this->assertDatabaseCount('stock_movements', 6);
         $this->assertWaterBooks($water);
         $this->closeDrawer(7);
+
+        // Repricing after the count must not change the historical shortage.
+        $this->branch->products()->whereKey($water['id'])->update(['cost' => 9]);
+        $path = "/api/v1/products/{$water['id']}/stock-movements";
+        $rows = collect($this->getJson($path)->assertOk()->assertJsonCount(5, 'data')->json('data'));
+        foreach ($rows as $row) {
+            $this->assertDatabaseHas('stock_movements', [
+                'store_id' => $water['storeId'], 'product_id' => $water['id'], 'id' => $row['id'],
+                'reference_type' => $row['referenceType'], 'reference_id' => $row['referenceId'],
+                'delta' => $row['delta'], 'balance_after' => $row['balanceAfter'], 'unit_cost_snapshot' => $row['unitCostSnapshot'],
+            ]);
+        }
+        $this->assertCount(5, $rows->unique('id'));
+        $this->assertSame([2], $rows->pluck('unitCostSnapshot')->unique()->values()->all());
+        $this->assertSame(-2, $rows->sole('referenceId', $review['id'])['unitCostSnapshot'] * $review['items'][0]['variance']);
+        $this->getJson("/api/v1/products/{$other['id']}/stock-movements")->assertNotFound();
+
+        $this->staff('manager');
+        $this->login('manager');
+        $manager = collect($this->getJson($path)->assertOk()->json('data'));
+        $this->assertSame(2, $manager->sole('reason', 'transfer_out')['unitCostSnapshot']);
+        $this->assertArrayNotHasKey('unitCostSnapshot', $manager->sole('referenceId', $review['id']));
+        $this->staff('cashier');
+        $this->login('cashier');
+        $this->getJson($path)->assertForbidden();
+    }
+
+    public function test_history_distinguishes_missing_free_and_fractional_costs_across_pages(): void
+    {
+        $water = $this->water(opening: 1);
+        $path = "/api/v1/products/{$water['id']}/stock-movements";
+        foreach ([0 => [], 1 => ['cost_basis_cents' => 1, 'cost_basis_units' => 6000]] as $key => $basis) {
+            $this->branch->products()->whereKey($water['id'])->update(['cost' => 0] + $basis);
+            $this->postJson($path, ['reason' => 'restock', 'delta' => 1], ['Idempotency-Key' => "add-$key"])->assertCreated();
+        }
+        $page = $this->getJson("$path?limit=2")->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.costBasis.amount', 0.01)->assertJsonPath('data.0.costBasis.quantity', 6)
+            ->assertJsonPath('data.1.unitCostSnapshot', 0)->assertJsonMissingPath('data.1.costBasis');
+        $this->getJson($path.'?before='.$page->json('data.1.id'))->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonStructure(['data' => [['unitCostSnapshot']]])->assertJsonPath('data.0.unitCostSnapshot', null);
+
+        $this->staff('manager');
+        $this->login('manager');
+        $this->getJson($path)->assertOk()->assertJsonMissingPath('data.0.costBasis')
+            ->assertJsonMissingPath('data.0.costRounded')->assertJsonMissingPath('data.0.unitCostSnapshot');
     }
 
     private function assertWaterBooks(array $water): void
@@ -136,6 +181,9 @@ final class ShopDayTest extends TestCase
         $this->postJson("$path/receipts", $body, $key)->assertOk()->assertJsonCount(1, 'data.receipts')
             ->assertJsonPath('data.receipts.0.id', $receipt);
         $this->assertMovement($other, 'inventory_transfer_receipt', $receipt, 'transfer_in', 4, 4, 2);
+        $this->getJson("/api/v1/products/{$other['id']}/stock-movements")->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.referenceId', $receipt)->assertJsonPath('data.0.unitCostSnapshot', 2)
+            ->assertJsonPath('data.0.balanceAfter', 4)->assertJsonPath('data.0.delta', 4);
         $this->assertShelf($other, 4, 8);
         $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.summary.netSales', 0)
             ->assertJsonPath('data.current.outstandingBills', 0);

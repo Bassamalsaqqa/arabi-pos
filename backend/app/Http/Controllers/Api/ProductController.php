@@ -377,9 +377,25 @@ class ProductController extends Controller
             ->latest()->orderByDesc('id')->limit($limit)->get();
         $costs = TransferCosts::forHistory($store, $product, $movements);
 
-        return response()->json(['data' => $movements->map(fn ($row) => CatalogPayload::stockMovement($row)
-            + (array_key_exists($row->id, $costs) ? ['unitCostSnapshot' => $costs[$row->id],
-                ...($row->cost_basis_units ? ['costRounded' => true] : [])] : []))->values()]);
+        $owner = $store->pivot->role === 'owner';
+
+        return response()->json(['data' => $movements->map(function ($row) use ($costs, $owner) {
+            $data = CatalogPayload::stockMovement($row);
+            // A legacy transfer zero may be a placeholder. Keep its verified result, even null.
+            if (array_key_exists($row->id, $costs)) {
+                $data['unitCostSnapshot'] = $costs[$row->id];
+            } elseif ($owner) {
+                $data['unitCostSnapshot'] = $row->unit_cost_snapshot;
+            }
+            if ($row->cost_basis_units && isset($data['unitCostSnapshot'])) {
+                $data['costRounded'] = true;
+                if ($owner) {
+                    $data['costBasis'] = ['amount' => Money::decimal($row->cost_basis_cents), 'quantity' => $row->cost_basis_units / 1000];
+                }
+            }
+
+            return $data;
+        })->values()]);
     }
 
     public function adjustStock(

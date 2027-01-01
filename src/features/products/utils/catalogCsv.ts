@@ -14,7 +14,7 @@ export type CatalogField = keyof typeof catalogColumns;
 export const fields = Object.keys(catalogColumns) as CatalogField[];
 export type Mapping = Array<CatalogField | "">;
 
-function escapeCell(value: unknown, identifier = false) {
+export function escapeCell(value: unknown, identifier = false) {
   let text = String(value ?? "");
   if (identifier) text = toWesternDigits(text);
   // A spreadsheet may evaluate user text or drop leading zeros in code columns.

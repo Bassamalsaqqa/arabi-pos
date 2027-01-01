@@ -341,6 +341,7 @@ export interface StockBalance {
 export type StockAdjustment = Pick<StockMovement, "delta" | "reason" | "note"> & { expectedSaleUnit?: ProductUnit; expectedScanCode?: string };
 
 export interface StockMovement {
+  costBasis?: Product["costBasis"];
   costRounded?: boolean;
   unitCostSnapshot?: number | null;
   productNameAr?: string;

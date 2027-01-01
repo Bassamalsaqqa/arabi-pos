@@ -1,5 +1,9 @@
 # Next session
 
+## SKU history · local only
+
+[Branch history and owner CSV](field/acceptance-gaps.md) now use saved movement costs and document references. Verify the files in both languages and branches before rollout. No posting or schema changes.
+
 ## Field audit · draft only
 
 The [field review](field/README.md) and [store workflows](field/store-workflows.md) at code revision `06c75ae790422e5ff2b3417b00d71babe8b1236a` follow the installed practice build below. Review the [financial cases](field/financial.md), [classification and label proposal](field/legacy.md) and [operator refresh](field/admin.md) before considering any rollout. No hosted records were inspected or changed in this pass. The [search trial](field/profile.md) did not reproduce the isolated five-second stall. Preserve the field measurement requirement. Keep commercial use and changes to existing companies on hold.
