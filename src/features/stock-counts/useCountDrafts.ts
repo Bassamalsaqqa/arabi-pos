@@ -8,24 +8,26 @@ import { countSession, observationLimit } from "@/services/countObservations";
 import { ApiError } from "@/services/http";
 import type { StockCount, StockCountItem } from "@/types";
 import { readQuantity, type QuantityDraft } from "@/utils/numbers";
-import { changed, type Drafts, scanUnit, setCount, validCount } from "./counts";
-import { draftSlot, persist, restore } from "./draftStorage";
+import { changed, type Draft, type Drafts, hasEdit, scanUnit, setCount, validCount } from "./counts";
+import { draftSlot, persist, readsTotals, rememberTotals, restore } from "./draftStorage";
 
 export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => void, refresh: () => Promise<void>) {
   const { t } = useI18n();
   const network = useNetworkStatus();
   const [{ slot, sameSession }] = useState(() => ({ slot: draftSlot(count.id), sameSession: countSession() }));
   const [drafts, setDrafts] = useState(() => restore(slot, count));
+  const [totals, setTotals] = useState(() => readsTotals(slot));
   const live = useRef(drafts);
+  const [last, setLast] = useState<{ id: string; key: string; before?: Draft; manual: boolean }>();
   const [newer, setNewer] = useState<string[]>([]);
-  const edited = count.items.filter(item => drafts[item.id]);
+  const edited = count.items.filter(item => hasEdit(item, drafts[item.id]));
   const conflict = edited.find(row => changed(row, drafts[row.id]));
   const pending = edited.filter(row => drafts[row.id].pending)
     .sort((a, b) => drafts[a.id].pending!.index - drafts[b.id].pending!.index);
   const fresh = edited.filter(row => !drafts[row.id].pending);
   const invalid = fresh.find(row => !row.available || !validCount(drafts[row.id].text, row) || changed(row, drafts[row.id]));
   const ready = !invalid;
-  const valid = pending.length ? pending.every(row => validCount(drafts[row.id].text, row)) : ready;
+  const valid = pending.length ? pending.every(row => validCount(drafts[row.id].text, row)) : ready && fresh.length > 0;
 
   const active = useRef(false);
   const saving = useRef(false);
@@ -33,7 +35,10 @@ export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => vo
   useLayoutEffect(() => {
     active.current = true;
     latest.current = count;
-    if (count.status !== "counting") persist(slot, {});
+    if (count.status !== "counting") {
+      persist(slot, {});
+      rememberTotals(slot, false);
+    }
     return () => { active.current = false; };
   }, [count, slot]);
   const inScope = useCallback(() => active.current && sameSession() && latest.current.id === count.id &&
@@ -46,14 +51,41 @@ export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => vo
   }, [slot]);
   const edit = useCallback((row: StockCountItem, change: (old: Drafts) => Drafts) => {
     const draft = live.current[row.id];
-    if (current() && !saving.current && !draft?.pending && !(draft && changed(row, draft))) replace(change(live.current));
+    if (!current() || saving.current || !row.available || draft?.pending || (draft && changed(row, draft))) return false;
+    const next = change(live.current);
+    if (next === live.current) return false;
+    replace(next);
+    return true;
   }, [current, replace]);
-  const update = useCallback((row: StockCountItem, entry: QuantityDraft | string) =>
-    edit(row, old => setCount(old, row, entry)), [edit]);
+  const update = useCallback((row: StockCountItem, entry: QuantityDraft | string) => {
+    if (edit(row, old => setCount(old, row, entry))) {
+      // Entering a total completes the same scan. A separate edit ends the undo window.
+      setLast(scan => scan?.manual && scan.id === row.id ? scan : undefined);
+    }
+  }, [edit]);
+  const scan = (row: StockCountItem, key: string, manual = false) => {
+    // Hardware events can arrive together before React renders the previous scan.
+    const before = live.current[row.id];
+    const accepted = edit(row, old => manual
+      ? setCount(old, row, before?.entry ?? before?.text ?? "", key)
+      : scanUnit(old, row, key));
+    if (accepted) setLast({ id: row.id, key, before, manual });
+    return accepted;
+  };
+  const undo = (row: StockCountItem) => {
+    if (!last || last.id !== row.id || !live.current[row.id] || live.current[row.id] !== drafts[row.id]) return;
+    if (edit(row, old => {
+      const next = { ...old };
+      if (last.before) next[row.id] = last.before;
+      else delete next[row.id];
+      return next;
+    })) setLast(undefined);
+  };
   const clear = useCallback((ids?: string[]) => {
     if (!current() || saving.current) return;
     const next = { ...live.current };
-    for (const id of ids ?? Object.keys(next)) delete next[id];
+    for (const id of ids ?? Object.keys(next)) if (!next[id]?.pending) delete next[id];
+    setLast(undefined);
     replace(next);
   }, [current, replace]);
 
@@ -61,6 +93,7 @@ export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => vo
     mutationFn: async () => {
       if (saving.current || !current() || drafts !== live.current || !valid) throw new Error("Count unavailable");
       saving.current = true;
+      setLast(undefined);
       const updates = new Map<string, StockCountItem>();
       const superseded = new Set<string>();
       // An unconfirmed PATCH is its own chunk. Never mix in new or previously unsent lines.
@@ -140,8 +173,7 @@ export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => vo
   });
   return {
     drafts, valid, save, inScope, dirty: edited.length > 0, clear, conflict, pending: pending.length > 0, newer,
-    update, invalid,
-    scan: (row: StockCountItem, key: string, manual = false) => edit(row, old =>
-      manual ? setCount(old, row, old[row.id]?.entry ?? old[row.id]?.text ?? "", key) : scanUnit(old, row, key)),
+    update, invalid, last, scan, undo, totals, draftCount: edited.length,
+    chooseTotals: (next: boolean) => { setTotals(next); rememberTotals(slot, next); },
   };
 }

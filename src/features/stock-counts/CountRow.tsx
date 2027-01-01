@@ -7,25 +7,27 @@ import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import type { StockCountItem, StockCountStatus } from "@/types";
 import { stockLabel } from "@/utils/catalog";
 import { fitsUnit, formatQuantity, measuredUnit, quantityDraft, readQuantity, type QuantityDraft } from "@/utils/numbers";
-import { blocked, changed, type Draft, invalidScan, itemName, needsCount, postedBalance } from "./counts";
+import { blank, blocked, changed, type Draft, invalidScan, itemName, needsCount, postedBalance } from "./counts";
 
 export function CountStatus({ status }: { status: StockCountStatus }) {
   const { t } = useI18n();
   return <StatusPill tone={status === "approved" ? "success" : status === "review" ? "warning" : "neutral"}>{t(`count.${status}`)}</StatusPill>;
 }
 
-export const CountRow = memo(function CountRow({ row, status, draft, onChange, onRecount, busy }: {
+export const CountRow = memo(function CountRow({ row, status, draft, onChange, onRecount, onEntered, busy }: {
   row: StockCountItem; status: StockCountStatus; draft?: Draft; onChange: (row: StockCountItem, entry: QuantityDraft) => void;
-  onRecount: (id: string) => void; busy: boolean;
+  onRecount: (id: string) => void; onEntered?: () => void; busy: boolean;
 }) {
   const { t, locale } = useI18n();
   const { store } = useStore();
   const name = itemName(row, locale);
   const editing = status === "counting";
   const changedLine = draft && changed(row, draft);
+  const uncounted = needsCount(row) && blank(draft) && !changedLine;
   const entered = draft?.text ?? (needsCount(row) ? "" : String(row.countedQuantity));
   const base = readQuantity(entered);
-  const entry = draft?.entry ?? (entered && base == null ? { text: entered, small: false } : quantityDraft(row.unit, base ?? undefined));
+  // New totals start in the sale unit. Preserve the original display of older saved drafts.
+  const entry = draft?.entry ?? (draft && base != null ? quantityDraft(row.unit, base) : { text: entered, small: false });
   const quantity = (n: number | null | undefined) => n == null ? "—" : formatQuantity(n, row.unit, locale);
   const valid = base != null && fitsUnit(base, row.unit);
   const ar = locale === "ar";
@@ -38,8 +40,8 @@ export const CountRow = memo(function CountRow({ row, status, draft, onChange, o
         <bdi className="text-base font-bold [overflow-wrap:anywhere]">{name}</bdi>
         {!editing && (row.unit === "piece" || row.unit === "box") &&
           <span className="text-sm text-muted-foreground">{t(`products.unit.${row.unit}`)}</span>}
-        {editing && (draft ? <StatusPill tone="warning">{t("count.waiting")}</StatusPill> :
-          needsCount(row) ? <StatusPill tone="neutral">{t("count.unset")}</StatusPill> :
+        {editing && (uncounted ? <StatusPill tone="neutral">{t("count.unset")}</StatusPill> :
+          draft ? <StatusPill tone="warning">{t("count.waiting")}</StatusPill> :
           explicitZero && <StatusPill tone="info">{ar ? "معدود: صفر" : "Counted zero"}</StatusPill>)}
       </div>
       <div className="flex flex-wrap gap-x-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
@@ -56,9 +58,15 @@ export const CountRow = memo(function CountRow({ row, status, draft, onChange, o
       <div><dt>{t("count.variance")}</dt><dd className={`mt-1 text-base font-bold ${variance ? "text-[hsl(var(--warning))]" : "text-foreground"}`}><bdi dir="ltr">{delta}</bdi></dd></div>
     </dl>
     {editing ? <div>
-      <QuantityInput id={"count-" + row.id} unit={row.unit} label={t("count.actual")} nameDetail={stockLabel(name, row)}
+      <QuantityInput id={"count-" + row.id} unit={row.unit} label={t("count.actual")} nameDetail={stockLabel(name, row)} showConversion
         disabled={busy || !row.available || changedLine || !!draft?.pending} value={entry} className="scroll-mb-[42dvh] md:text-base"
-        wrapperClassName="text-sm" placeholder="—" onValueChange={value => onChange(row, value)} aria-invalid={!!draft && !valid} />
+        onKeyDown={event => {
+          if (event.key === "Enter" && valid && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            onEntered?.();
+          }
+        }}
+        wrapperClassName="text-sm" placeholder="—" onValueChange={value => onChange(row, value)} aria-invalid={!!draft && !uncounted && !valid} />
       {draft && base != null && !valid && !measuredUnit(row.unit) &&
         <p className="mt-1 text-sm text-destructive">{t("catalog.whole")}</p>}
     </div> : <dl className="flex flex-wrap justify-between gap-2 rounded-xl bg-muted/40 p-2.5 text-sm tabular-nums text-muted-foreground [overflow-wrap:anywhere]">

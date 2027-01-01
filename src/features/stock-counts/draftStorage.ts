@@ -5,6 +5,19 @@ import { countText, type Drafts } from "./counts";
 
 export const draftSlot = (id: string) => "pos.count." + id + ":" + documentScope();
 
+// A reload mid-count must not turn the next bulk scan into an increment.
+export function readsTotals(slot: string) {
+  try { return sessionStorage.getItem(slot + ".mode") === "total"; }
+  catch { return false; }
+}
+
+export function rememberTotals(slot: string, totals: boolean) {
+  try {
+    if (totals) sessionStorage.setItem(slot + ".mode", "total");
+    else sessionStorage.removeItem(slot + ".mode");
+  } catch { /* The current screen still shows the selected mode. */ }
+}
+
 export function restore(slot: string, count: StockCount): Drafts {
   if (count.status !== "counting") return {};
   try {
