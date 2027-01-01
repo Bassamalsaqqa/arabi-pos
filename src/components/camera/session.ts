@@ -112,7 +112,14 @@ export async function watchCamera(video: HTMLVideoElement, signal: AbortSignal, 
     const fresh = code !== undefined && code !== last;
     if (fresh) last = code;
     handlers.status(codes.length > 1 ? "multiple" : last ? "held" : "ready");
-    if (fresh) await handlers.scan(code);
+    if (fresh) {
+      // The decoder has returned. A slow business lookup must not trigger
+      // camera retry while the original scan can still reach the ticket.
+      clearTimeout(timeout);
+      await handlers.scan(code);
+      if (!current()) return;
+      watchProgress();
+    }
     if (current()) timer = window.setTimeout(sample, 100);
   }
 

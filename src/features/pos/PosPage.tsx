@@ -609,7 +609,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           }}
           onClear={claims.clear} claimEnded={claims.ended} />
       </div>
-      {scannerOpen && canResumeSearch && <BarcodeScanDialog onClose={() => setScannerOpen(false)} onSubmit={cameraScan}>
+      {scannerOpen && canResumeSearch && <BarcodeScanDialog pending={scans > 0} onClose={() => setScannerOpen(false)} onSubmit={cameraScan}>
         <ScanFeedback cart={cart} pending={scans > 0} error={scanError}
           onUndo={cart.undoScan && (() => { cart.undoScan?.(); setScanError(undefined); })}
           onRepeat={lastCode && repeat && repeat !== "ambiguous" && repeat.id === cart.addition?.product.id

@@ -19,12 +19,13 @@ const rejected = (outcome: Feedback) => outcome === "rejected" || outcome === "a
 type CameraScanProps = {
   onScan: (code: string) => ScanResult | Promise<ScanResult>;
   disabled?: boolean;
+  startDisabled?: boolean;
   continuous?: boolean;
   className?: string;
   children?: ReactNode;
 };
 
-export function CameraScan({ onScan, disabled, continuous, className, children }: CameraScanProps) {
+export function CameraScan({ onScan, disabled, startDisabled, continuous, className, children }: CameraScanProps) {
   const { locale, t } = useI18n();
   const { tenant, selectedStore, user, register, signedOut, unavailable } = useAuth();
   const switching = useContext(BranchContext)?.switching;
@@ -57,7 +58,7 @@ export function CameraScan({ onScan, disabled, continuous, className, children }
 
   const error = state === "denied" || state === "unsupported" || state === "failed";
   function start() {
-    if (blocked || session.current) return;
+    if (blocked || startDisabled || session.current) return;
     // Mount the preview and request access in the activating click, including
     // on retry. Never open the camera just because a component mounted.
     pending.current = undefined;
@@ -119,7 +120,7 @@ export function CameraScan({ onScan, disabled, continuous, className, children }
 
   return <Dialog open={!!state} onOpenChange={open => open ? start() : close()}>
     <DialogTrigger asChild>
-      <Button type="button" variant="outline" size="icon" disabled={blocked} className={className}
+      <Button type="button" variant="outline" size="icon" disabled={blocked || startDisabled} className={className}
         aria-label={label} title={label}><Camera aria-hidden /></Button>
     </DialogTrigger>
     <DialogContent className="auto-rows-max gap-2 [overflow-wrap:anywhere] max-sm:p-3" onOpenAutoFocus={event => {
@@ -154,7 +155,7 @@ export function CameraScan({ onScan, disabled, continuous, className, children }
             <Switch checked={vibrate} onCheckedChange={setVibrate} />
             {ar ? "اهتزاز عند القبول أو الرفض" : "Vibrate on acceptance or rejection"}
           </Label>}
-        {error && state !== "unsupported" && <Button type="button" variant="outline" onClick={start}>{t("common.retry")}</Button>}
+        {error && state !== "unsupported" && <Button type="button" variant="outline" disabled={startDisabled} onClick={start}>{t("common.retry")}</Button>}
         <DialogClose asChild>
           <Button type="button">{ar ? "إغلاق الكاميرا" : "Close camera"}</Button>
         </DialogClose>

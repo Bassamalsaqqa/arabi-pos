@@ -331,3 +331,33 @@ it("reports single-shot rejection after closing and honors disabled vibration on
   expect(scan).toHaveBeenCalledTimes(2);
   expect(vibrate).toHaveBeenCalledOnce();
 });
+
+it("does not offer a second scan while the first label awaits a slow lookup", async () => {
+  let finish!: (result: "accepted") => void;
+  scan.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  detect.mockResolvedValue(codes("000147"));
+  render(view({ continuous: true }));
+  await click();
+  await tick(16_000);
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(track.stop).not.toHaveBeenCalled();
+  expect(vibrate).not.toHaveBeenCalled();
+  await act(async () => { finish("accepted"); });
+  await tick(500);
+  expect(scan).toHaveBeenCalledOnce();
+  expect(vibrate).toHaveBeenCalledExactlyOnceWith(40);
+  await click("Close camera");
+  expect(track.stop).toHaveBeenCalledOnce();
+});
+
+it("blocks reopening during lookup without interrupting the current camera", async () => {
+  const { rerender } = render(view({ continuous: true }));
+  await click();
+  rerender(view({ continuous: true, startDisabled: true }));
+  expect(track.stop).not.toHaveBeenCalled();
+  await click("Close camera");
+  expect(button("Scan with camera")).toBeDisabled();
+  rerender(view({ continuous: true }));
+  await click();
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+});

@@ -11,11 +11,12 @@ import { useBarcodeEntry } from "../hooks/useBarcodeEntry";
 
 interface BarcodeScanDialogProps {
   onClose: () => void;
+  pending?: boolean;
   onSubmit: React.ComponentProps<typeof CameraScan>["onScan"];
   children: ReactNode;
 }
 
-export function BarcodeScanDialog({ onClose, onSubmit, children }: BarcodeScanDialogProps) {
+export function BarcodeScanDialog({ onClose, onSubmit, pending, children }: BarcodeScanDialogProps) {
   const { t } = useI18n();
   const [value, setValue] = useState("");
 
@@ -40,7 +41,7 @@ export function BarcodeScanDialog({ onClose, onSubmit, children }: BarcodeScanDi
           </DialogTitle>
           <DialogDescription className="text-base">{t("pos.scan.keyboardHint")}</DialogDescription>
         </DialogHeader>
-        <CameraScan continuous onScan={onSubmit} className="h-auto min-h-12 w-full px-3 py-2 after:content-[attr(aria-label)]">
+        <CameraScan continuous startDisabled={pending} onScan={onSubmit} className="h-auto min-h-12 w-full px-3 py-2 after:content-[attr(aria-label)]">
           {children}
         </CameraScan>
         <div className="space-y-2">
