@@ -11,6 +11,7 @@ for (const locale of ["ar", "en"] as const) {
   const sale = ar ? "وحدة البيع" : "Sale unit";
 
   test("measured opening, threshold and touch correction survive reload · " + locale, async ({ page, request }) => {
+    test.setTimeout(90_000); // Two complete create, edit, adjust and reload cycles.
     const { session, headers } = await shop(request, "blank");
     await page.setViewportSize({ width: 1280, height: 720 });
     await visit(page, session.token, "/products", ar ? "en" : "ar");
@@ -41,6 +42,10 @@ for (const locale of ["ar", "en"] as const) {
       await threshold.fill("3");
       await expect(opening).toHaveAccessibleDescription(amount + "000 " + suffix);
       await expect(threshold).toHaveAccessibleDescription("3000 " + suffix);
+      if (process.env.POS_EVIDENCE_DIR && baseUnit === "liter") {
+        await opening.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/opening-" + locale + ".png", animations: "disabled" });
+      }
       await entryUnit.selectOption("small");
       await expect(opening).toHaveValue(amount + "000");
       await alertUnit.selectOption("small");

@@ -312,6 +312,7 @@ test("retry, search, service choice, night theme, remembered language and total 
 });
 
 test("a 31st line is blocked and all 30 long Arabic lines survive reload and clipboard failure", async ({ request, page }) => {
+  test.setTimeout(120_000); // Thirty separate picker cycles plus reload and revalidation.
   const { address, post, water, ledger } = await menuFixture(request);
   const { urls, publicCalls } = await intercept(page);
   const nameAr = "وجبة خاصة " + "فطائر جبنة وزيتون ".repeat(7);
