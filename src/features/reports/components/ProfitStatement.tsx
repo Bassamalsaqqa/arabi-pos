@@ -1,3 +1,4 @@
+import { useId, useState } from "react";
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { ReportSummary } from "@/types";
@@ -7,6 +8,8 @@ import { badgeToneStyle } from "./reportTokens";
 export function ProfitStatement({ summary: s }: { summary: ReportSummary }) {
   const { t, locale } = useI18n();
   const money = useMoney();
+  const [expanded, setExpanded] = useState(false);
+  const explanation = useId();
   const amount = (value: number | null) =>
     value != null && Number.isFinite(value) ? money(value) : "—";
   const profit = s.estimatedProfitAfterLosses;
@@ -40,13 +43,14 @@ export function ProfitStatement({ summary: s }: { summary: ReportSummary }) {
           {t(Number.isFinite(s.grossMargin) ? "figures.lossIncomplete" : "figures.incomplete")}
         </p>
       )}
-      <details className="text-sm leading-relaxed">
-        <summary className="min-h-11 cursor-pointer rounded-lg py-3 font-semibold text-primary focus-visible:ring-2 focus-visible:ring-ring">
-          {locale === "ar" ? "كيف حُسب الربح؟" : "How is profit calculated?"}
-        </summary>
+      <button type="button" aria-expanded={expanded} aria-controls={explanation} onClick={() => setExpanded(!expanded)}
+        className="min-h-11 rounded-lg py-3 text-start text-sm font-semibold text-primary focus-visible:ring-2 focus-visible:ring-ring">
+        {locale === "ar" ? "كيف حُسب الربح؟" : "How is profit calculated?"}
+      </button>
+      <div id={explanation} hidden={!expanded} className="text-sm leading-relaxed">
         <p>{t("figures.grossNote")}</p>
         <p className="mt-2">{t("figures.lossNote")}</p>
-      </details>
+      </div>
     </section>
   );
 }
