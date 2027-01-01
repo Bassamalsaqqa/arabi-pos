@@ -1,5 +1,9 @@
 # Next session
 
+## Field audit · draft only
+
+The [field review](field/README.md) and [store workflows](field/store-workflows.md) at code revision `94c3d8fc7f6f30afb0b72593f02d990556a4fa21` follow the installed practice build below. Review the [financial cases](field/financial.md), [classification and label proposal](field/legacy.md) and [operator refresh](field/admin.md) before considering any rollout. No hosted records were inspected or changed in this pass. The [search trial](field/profile.md) did not reproduce the isolated five-second stall. Preserve the field measurement requirement. Keep commercial use and changes to existing companies on hold.
+
 See the [public menu tile measurements](performance/menu-cues.md) for the local 960-item comparison.
 
 ## Controlled practice deployed · 2027-01-01
