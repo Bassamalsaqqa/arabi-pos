@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -34,25 +35,47 @@ class ProductController extends Controller
         $query = $store->products()->with('modifierGroups:id');
         $this->applyFilters($query, $request);
         if ($request->boolean('till') || ! $request->user()->tokenCan('catalog.write')) {
-            return $this->tillProducts($store, $query, $request->header('X-Checkout-Stock') === '1');
+            return $this->tillProducts($store, $query, $request->header('X-Checkout-Stock') === '1', $request->filled('search'));
         }
 
         return response()->json(['data' => $query->orderBy('name')->get()->map(CatalogPayload::product(...))->values()]);
     }
 
-    /** Avoid hydrating the complete editing model and its relationships for each button. */
-    private function tillProducts(Store $store, HasMany $query, bool $withStockVersion): JsonResponse
+    private function tillGroups(Store $store, ?Collection $rows = null): Collection
     {
-        $groups = DB::table('product_modifier_group as pm')
+        if ($rows?->isEmpty()) {
+            return collect();
+        }
+
+        $links = DB::table('product_modifier_group as pm')
             ->join('modifier_groups as mg', 'mg.id', '=', 'pm.modifier_group_id')
-            ->join('products as p', 'p.id', '=', 'pm.product_id')
-            ->where('p.store_id', $store->id)->where('mg.store_id', $store->id)
-            ->whereNull('mg.deleted_at')->whereNull('p.deleted_at')
-            ->get(['pm.product_id', 'pm.modifier_group_id'])->groupBy('product_id');
-        $rows = $query->orderBy('name')->orderBy('id')->toBase()->get([
-            'id', 'store_id', 'category_id', 'name', 'name_ar', 'sku', 'barcode', 'price', 'image_url',
-            'active', 'sold_out', 'track_stock', 'stock_qty', 'stock_version', 'low_stock_threshold', 'unit', 'product_type',
-        ]);
+            ->where('mg.store_id', $store->id)->whereNull('mg.deleted_at');
+
+        if ($rows && $rows->count() <= 500) {
+            // These IDs already passed store and soft-delete scopes in the same snapshot.
+            $links->whereIn('pm.product_id', $rows->pluck('id'));
+        } else {
+            $links->join('products as p', 'p.id', '=', 'pm.product_id')
+                ->where('p.store_id', $store->id)->whereNull('p.deleted_at');
+        }
+
+        return $links->get(['pm.product_id', 'pm.modifier_group_id'])->groupBy('product_id');
+    }
+
+    /** Avoid hydrating the complete editing model and its relationships for each button. */
+    private function tillProducts(Store $store, HasMany $query, bool $withStockVersion, bool $searching): JsonResponse
+    {
+        // Keep the established full-catalog plan. Only a search needs matching IDs first.
+        // Both reads must see the same prices and modifier links during concurrent edits.
+        [$rows, $groups] = DB::transaction(function () use ($store, $query, $searching) {
+            $groups = $searching ? null : $this->tillGroups($store);
+            $rows = $query->orderBy('name')->orderBy('id')->toBase()->get([
+                'id', 'store_id', 'category_id', 'name', 'name_ar', 'sku', 'barcode', 'price', 'image_url',
+                'active', 'sold_out', 'track_stock', 'stock_qty', 'stock_version', 'low_stock_threshold', 'unit', 'product_type',
+            ]);
+
+            return [$rows, $groups ?? $this->tillGroups($store, $rows)];
+        });
 
         return response()->json(['data' => $rows->map(fn ($row) => [
             'id' => $row->id, 'storeId' => $row->store_id, 'categoryId' => $row->category_id,

@@ -24,10 +24,22 @@ interface Props {
 }
 
 export const ProductRow = memo(function ProductRow({ product: p, category, selected, onSelect, openDialog }: Props) {
-  const act = (action: ProductAction) => openDialog({ action, product: p });
-  const { t, locale, dir } = useI18n();
+  const { locale } = useI18n();
   const name = catalogName(p, locale);
   const label = stockLabel(name, p);
+  return <li className="grid min-w-0 grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-y-2 py-2.5 pe-1.5 first:rounded-t-2xl last:rounded-b-2xl hover:bg-muted/40 has-[:checked]:bg-primary-soft sm:pe-3 [@container(min-width:40rem)]:grid-cols-[44px_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.2fr)_44px] [@container(min-width:40rem)]:gap-x-3">
+    {p.active ? <label className="grid min-h-11 cursor-pointer place-items-center">
+      <input className="size-5 accent-primary" type="checkbox" aria-label={label} checked={selected} onChange={event => onSelect(p.id, event.target.checked)} />
+    </label> : <span />}
+    <ProductDetails product={p} category={category} name={name} label={label} openDialog={openDialog} />
+  </li>;
+});
+
+type DetailsProps = Pick<Props, "product" | "category" | "openDialog"> & { name: string; label: string };
+
+const ProductDetails = memo(function ProductDetails({ product: p, category, name, label, openDialog }: DetailsProps) {
+  const act = (action: ProductAction) => openDialog({ action, product: p });
+  const { t, locale, dir } = useI18n();
   const photo = catalogImage(p.imageUrl);
   const qty = p.stockQty ?? 0;
   const low = qty <= (p.lowStockThreshold ?? 0);
@@ -44,10 +56,7 @@ export const ProductRow = memo(function ProductRow({ product: p, category, selec
       {stockQuantity}
       {t("catalog.trackingResume")}</span> : <span className="text-sm text-muted-foreground">{t("products.stock.notTracked")}</span>;
 
-  return <li className="grid min-w-0 grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-y-2 py-2.5 pe-1.5 first:rounded-t-2xl last:rounded-b-2xl hover:bg-muted/40 has-[:checked]:bg-primary-soft sm:pe-3 [@container(min-width:40rem)]:grid-cols-[44px_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.2fr)_44px] [@container(min-width:40rem)]:gap-x-3">
-    {p.active ? <label className="grid min-h-11 cursor-pointer place-items-center">
-      <input className="size-5 accent-primary" type="checkbox" aria-label={label} checked={selected} onChange={event => onSelect(p.id, event.target.checked)} />
-    </label> : <span />}
+  return <>
     <button className="flex min-h-12 min-w-0 items-center gap-3 rounded-xl text-start hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => act("edit")}>
       {photo && <ProductThumbnail key={photo} src={photo} className="size-12 shrink-0 rounded-xl bg-muted/40 object-cover" />}
@@ -92,7 +101,7 @@ export const ProductRow = memo(function ProductRow({ product: p, category, selec
           <DropdownMenuItem onSelect={() => act("restore")}><ArchiveRestore />{t("products.restore")}</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
-  </li>;
+  </>;
 });
 
 export function ConfirmProductAction({ action, product, onChanged, onClose }: {

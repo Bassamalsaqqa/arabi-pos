@@ -581,6 +581,15 @@ for (const locale of ["ar", "en"] as const) {
     if (!admin) {
       const logo = screen.getByRole("img", { name: ar ? "عربي" : "Arabi POS" });
       expect(logo).toHaveAttribute("src", "/brand/" + locale.toUpperCase() + "-standard.svg");
+      for (const [name, autocomplete] of [["companyCode", "organization"], ["username", "username"], ["password", "current-password"]]) {
+        expect(document.getElementById(name)).toHaveAttribute("name", name);
+        expect(document.getElementById(name)).toHaveAttribute("autocomplete", autocomplete);
+      }
+      const help = screen.getByRole("button", { name: ar ? "نسيت بيانات الدخول؟" : "Forgot your sign-in details?" });
+      fireEvent.click(help);
+      expect(help).toHaveAttribute("aria-expanded", "true");
+      expect(document.getElementById("login-help")).toBeVisible();
+      expect(screen.getByRole("link", { name: ar ? "دخول لوحة الإدارة" : "Admin panel sign in" })).toHaveAttribute("href", "/admin/login");
       expect(document.querySelector("picture, img[src$='.jpg']")).toBeNull();
     }
     const password = document.getElementById("password")!;

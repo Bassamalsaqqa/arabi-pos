@@ -1,4 +1,4 @@
-import { useContext, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
+import { useContext, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Barcode, Plus, SlidersHorizontal, Clock3, LayoutGrid, Rows3, Search, Star, X } from "lucide-react";
 import { searchKey } from "@/utils/searchKey";
 import { formatQuantity } from "@/utils/numbers";
@@ -90,7 +90,7 @@ function QuantityBadge({ product }: { product: Product }) {
   if (!quantity) return null;
   return <bdi className="till-quantity">
     <span className="sr-only">{locale === "ar" ? "في الفاتورة " : "On ticket "}</span>
-    {formatQuantity(quantity, product.unit, locale)}
+    {formatQuantity(quantity / 1000, product.unit, locale)}
   </bdi>;
 }
 
@@ -168,17 +168,26 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
   }, [setSearch]);
   const term = searchKey(search);
   const firstPage = !!term && limit === INITIAL_TILES;
+  // Only an exhaustive search can safely narrow the next query. A first page
+  // with a lookahead match may omit products later in the catalog.
+  const complete = useRef<{ index: typeof searchIndex; term: string; matches: Product[] }>();
   const products = useMemo(() => {
     if (!term) return categoryId ? catalog.filter(p => p.categoryId === categoryId) : catalog;
     // One extra match is enough to show More. Once paging, reuse the full result as the list grows.
     const matches: Product[] = [];
-    for (const product of catalog) {
+    const previous = complete.current;
+    const candidates = previous?.index === searchIndex && term.startsWith(previous.term) ? previous.matches : catalog;
+    for (const product of candidates) {
       if (!searchIndex.get(product.id)?.includes(term)) continue;
       matches.push(product);
       if (firstPage && matches.length > INITIAL_TILES) break;
     }
     return matches;
   }, [catalog, searchIndex, categoryId, term, firstPage]);
+  useLayoutEffect(() => {
+    complete.current = term && (!firstPage || products.length <= INITIAL_TILES)
+      ? { index: searchIndex, term, matches: products } : undefined;
+  }, [searchIndex, term, products, firstPage]);
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [view, setView] = useState<"all" | "favorites" | "recent">("all");
   const [recent, setRecent] = useState(() => ({ ids: loadRecent(), key: "" }));
@@ -209,16 +218,17 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
     });
   }, []);
 
+  const recentIds = view === "recent" ? recent.ids : undefined;
   const orderedProducts = useMemo(() => {
     if (search) return products;
     if (view === "favorites") return products.filter(p => favorites.has(p.id));
-    if (view === "recent") {
+    if (recentIds) {
       const byId = new Map(products.map(p => [p.id, p]));
-      return recent.ids.flatMap(id => byId.get(id) ?? []);
+      return recentIds.flatMap(id => byId.get(id) ?? []);
     }
     if (!favorites.size) return products;
     return [...products.filter(p => favorites.has(p.id)), ...products.filter(p => !favorites.has(p.id))];
-  }, [products, favorites, recent, view, search]);
+  }, [products, favorites, recentIds, view, search]);
 
   const pane = useRef<HTMLDivElement>(null);
   const next = useRef<HTMLButtonElement>(null);
@@ -275,6 +285,11 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
   }, [onCategory, setSearch]);
 
   const list = layout === "list";
+  // Recording a recent pick leaves other views unchanged. Ticket badges update via context.
+  const tiles = useMemo(() => orderedProducts.slice(0, limit).map(product => (
+    <ProductTile key={product.id} product={product} list={list} pinned={favorites.has(product.id)}
+      unavailable={unavailable} money={money} onChoose={chooseProduct} onTogglePin={togglePin} />
+  )), [orderedProducts, limit, list, favorites, unavailable, money, chooseProduct, togglePin]);
   const [scanOpen, setScanOpen] = useState(false);
 
   const filters = useMemo(() => (
@@ -327,10 +342,7 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
           {(view !== "all" || search) && <Button variant="outline" onClick={() => { setView("all"); setSearch(""); }}>{t("common.all")}</Button>}
         </div>}
         <div className={cn("grid", list ? "divide-y overflow-hidden rounded-xl bg-card" : "till-grid gap-2 pb-2")}>
-          {orderedProducts.slice(0, limit).map(product => (
-            <ProductTile key={product.id} product={product} list={list} pinned={favorites.has(product.id)}
-              unavailable={unavailable} money={money} onChoose={chooseProduct} onTogglePin={togglePin} />
-          ))}
+          {tiles}
         </div>
         {hasMore && <Button ref={next} className="w-full" variant="outline" onClick={showMore}>{locale === "ar" ? "عرض المزيد" : "Show more"}</Button>}
       </div>

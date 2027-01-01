@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { addProductLine } from "@/features/pos/utils/cart";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
-import { changed, scanUnit, setCount } from "@/features/stock-counts/counts";
+import { changed, countPage, indexCount, scanUnit, setCount } from "@/features/stock-counts/counts";
 import * as mockApi from "@/services/api/_utils";
 import { heldOrdersApi } from "@/services/api/heldOrders";
 import { ordersApi } from "@/services/api/orders";
@@ -110,4 +110,29 @@ it("acknowledges an exact replay before a closed count stops the batch with 409"
   const retry = await stockCountsApi.updateItems(count.id, [first, second]);
   expect(retry).toMatchObject({ items: [{ id: first.itemId, revision: 1 }], stopped: { itemId: second.itemId, status: 409 } });
   expect(() => stockCountsApi.updateItem(count.id, first.itemId, input)).toThrow("Recount");
+});
+
+it("distinguishes one owner, duplicate fields, ambiguous scans and refreshed assignments", async () => {
+  const { items } = await stockCountsApi.create({ type: "full", name: "Scan" });
+  const a = { ...items[0], barcode: "٠٠٧", sku: " 007 " };
+  const b = { ...items[1], sku: "Tea", barcode: "008", available: false };
+  const { codes } = indexCount([a, b]);
+  expect(codes.get("007")).toBe(a);
+  expect(codes.get("tea")).toBe(b);
+  expect(codes.get("7")).toBeUndefined();
+  const conflict = { ...b, sku: "007" };
+  expect(indexCount([a, conflict]).codes.get("007")).toBeNull();
+  expect(indexCount([{ ...a, barcode: "", sku: "" }, conflict]).codes.get("007")).toBe(conflict);
+});
+
+it("pins a scan past the page boundary without dropping, reordering or duplicating other rows", async () => {
+  const { items } = await stockCountsApi.create({ type: "full", name: "Page" });
+  const all = Array.from({ length: 81 }, (_, i) => ({ ...items[0], id: String(i) }));
+  const { rows } = indexCount(all);
+  for (const id of ["0", "19", "39", "40", "80", "filtered-out"]) {
+    const ordered = [...all.filter(item => item.id === id), ...all.filter(item => item.id !== id)];
+    for (const limit of [40, 80, 120]) {
+      expect(countPage(rows, id, limit).map(entry => entry.item)).toEqual(ordered.slice(0, limit));
+    }
+  }
 });

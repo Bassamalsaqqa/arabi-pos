@@ -14,7 +14,10 @@ import type { AuthSession } from "@/types";
 
 vi.mock("@/services/api", async () => ({ api: {
   stockCounts: (await import("@/services/api/stockCounts.remote")).remoteStockCountsApi,
-  products: { list: async () => [{ id: "item", name: "Tea", sku: "T", trackStock: true }] },
+  products: { list: async () => [
+    { id: "item", name: "Tea", nameAr: "شَاي", sku: "T", barcode: "4012", trackStock: true },
+    { id: "other", name: "Tea service", trackStock: false },
+  ] },
 } }));
 vi.mock("@/services/http", async original => ({ ...await original<typeof import("@/services/http")>(), apiRequest: vi.fn() }));
 vi.mock("@/app/StoreProvider", () => ({ useStore: () => ({ store: { id: "shop", settings: { localization: { timezone: "UTC" } } } }) }));
@@ -165,4 +168,20 @@ it("closes a stale retry instead of converting another tab's confirmed count int
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(view.onClose).toHaveBeenCalledOnce());
   expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("keeps tracked selections while changing language, barcode and SKU filters", async () => {
+  show();
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "cycle" } });
+  const search = screen.getByLabelText("Name, barcode or SKU");
+  const filter = (value: string) => fireEvent.change(search, { target: { value } });
+  const tea = await screen.findByRole("checkbox");
+  filter("شاي");
+  fireEvent.click(tea);
+  filter("service");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  for (const term of ["٤٠١٢", "tea", "T 4012", ""]) {
+    filter(term);
+    expect(screen.getByRole("checkbox")).toBeChecked();
+  }
 });

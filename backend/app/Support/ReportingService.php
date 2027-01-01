@@ -53,14 +53,23 @@ final class ReportingService
         });
     }
 
+    public function exceptions(Store $store, CarbonImmutable $date): array
+    {
+        return DB::transaction(function () use ($store, $date) {
+            $ledger = new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $date, $date));
+
+            return ReportExceptions::for($ledger, $date->toDateString() === StoreTime::today($store), false);
+        });
+    }
+
     public function report(Store $store, CarbonImmutable $from, CarbonImmutable $to, bool $export = false): array
     {
         return DB::transaction(function () use ($store, $from, $to, $export) {
-            $ledger = new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $from, $to));
+            $ledger = PeriodLedger::forReport($store, $from, $to);
             $period = $this->period($ledger, $costs);
             $previousFrom = $from->subDays(StoreTime::days($from, $to));
             $previousTo = $from->subDay();
-            $prior = $this->period(new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $previousFrom, $previousTo)))['summary'];
+            $prior = $this->period(PeriodLedger::forReport($store, $previousFrom, $previousTo))['summary'];
             $today = StoreTime::today($store);
             $live = $to->toDateString() === $today;
             $changes = [];

@@ -56,19 +56,19 @@ export default function DashboardPage() {
     enabled: !!day,
     staleTime: 0,
   });
-  const rangeReport = useQuery({
-    queryKey: ["reports", "range", day, day],
-    queryFn: ({ signal }) => api.reports.range(day, day, signal),
+  const alerts = useQuery({
+    queryKey: ["reports", "exceptions", day],
+    queryFn: ({ signal }) => api.reports.exceptions(day, signal),
     enabled: !!day,
     staleTime: 0,
   });
 
   const report = daily.isSuccess && daily.data;
-  const exceptions = rangeReport.isSuccess ? rangeReport.data?.exceptions : null;
+  const exceptions = alerts.isSuccess ? alerts.data : null;
   const refreshAll = () => {
     void daily.refetch();
     void recent.refetch();
-    void rangeReport.refetch();
+    void alerts.refetch();
     void client.invalidateQueries({ queryKey: ["session"] });
   };
 
@@ -91,7 +91,7 @@ export default function DashboardPage() {
         {/* Layer 1: Register readiness & open exceptions first per ROUTES.csv */}
         <DrawerReadinessCard zone={zone} />
 
-        {rangeReport.isError ? (
+        {alerts.isError ? (
           <section
             aria-label={t("figures.needsReview")}
             className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-4 sm:p-5"
@@ -112,7 +112,7 @@ export default function DashboardPage() {
             <Button
               variant="outline"
               className="min-h-11 rounded-xl font-semibold"
-              onClick={() => void rangeReport.refetch()}
+              onClick={() => void alerts.refetch()}
             >
               <RotateCcw aria-hidden />
               {t("common.retry")}

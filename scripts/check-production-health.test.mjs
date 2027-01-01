@@ -166,17 +166,74 @@ test("an unpublished menu fails the browser check even if the legacy URL still r
   await assertMenuFailure(menuUrl, { error: { code: "not_found" } }, /Browser menu API contract failed twice: .*HTTP 404/, 404);
 });
 
-test("the showcase monitor requires both warnings and no handoff", () => {
-  const check = productionChecks(productionHealthConfig({ ...env, MENU_SMOKE_MODE: "showcase" })).at(-1);
-  const preview = { ...current, simulation: true, whatsappNumber: null,
-    menuNote: "Practice menu · No request will be sent", menuNoteAr: "قائمة تجريبية · لن يُرسل طلب" };
-  const validate = data => check.validate(JSON.stringify({ data }));
-  validate(preview);
-  assert.throws(() => validate(current), /simulation/);
-  assert.throws(() => validate({ ...preview, orderingNote: "Call us" }), /contact/);
+test("explicit legacy mode requires a number and an absent simulation flag", () => {
   const legacy = productionChecks(productionHealthConfig({ ...env, MENU_SMOKE_MODE: "legacy" })).at(-1);
-  legacy.validate(JSON.stringify({ data: { ...current, simulation: undefined } }));
-  assert.throws(() => legacy.validate(JSON.stringify({ data: preview })), /simulation/);
-  assert.throws(() => validate({ ...preview, whatsappNumber: current.whatsappNumber }), /contact/);
-  assert.throws(() => validate({ ...preview, menuNoteAr: "" }), /warning/);
+  const validate = data => legacy.validate(JSON.stringify({ data }));
+  const previous = { ...current, simulation: undefined };
+  validate(previous);
+  assert.throws(() => validate(current), /simulation/);
+  assert.throws(() => validate(showcase), /simulation/);
+  assert.throws(() => validate({ ...previous, whatsappNumber: null }), /WhatsApp/);
+});
+
+const showcase = {
+  ...current, simulation: true, whatsappNumber: null,
+  categories: [{ products: [{ key: "01ARZ3NDEKTSV4RRFFQ69G5FAV", price: 1 }] }],
+  menuNote: "Practice menu · No request will be sent", menuNoteAr: "قائمة تجريبية · لن يُرسل طلب",
+};
+const checkUrl = menuUrl + "/check";
+function runShowcase(requests, target, patch, failOnce = false) {
+  return runProductionHealthChecks({
+    env: { ...env, MENU_SMOKE_MODE: "showcase" },
+    retryDelayMs: 0,
+    fetchImpl: async (url, options) => {
+      requests.push({ url, options });
+      const response = responseFor(url === checkUrl ? menuUrl : url);
+      if (![legacyUrl, menuUrl, checkUrl].includes(url)) return response;
+      const data = { ...showcase, ...(url === checkUrl && { unavailable: [] }), ...(url === target && patch) };
+      if (failOnce && url === target) patch = {};
+      return Response.json({ data }, { headers: response.headers });
+    },
+  });
+}
+
+test("showcase revalidates one displayed item within the seven checks", async () => {
+  const requests = [];
+  const results = await runShowcase(requests);
+  assert.equal(results.length, 7);
+  assert.equal(requests.length, 8);
+  const { options } = requests.find(request => request.url === checkUrl);
+  assert.equal(options.method, "POST");
+  assert.equal(options.headers["Content-Type"], "application/json");
+  assert.deepEqual(JSON.parse(options.body), { lines: [{ key: showcase.categories[0].products[0].key, quantity: 1 }] });
+  assert.equal(options.signal, requests.find(request => request.url === menuUrl).options.signal);
+});
+
+for (const target of [legacyUrl, menuUrl, checkUrl]) {
+  test(`showcase rejects unsafe responses independently at ${target}`, async () => {
+    for (const patch of [
+      { simulation: false }, { menuNote: "" }, { menuNoteAr: "" },
+      { whatsappNumber: undefined }, { whatsappNumber: "private" },
+      { orderingNote: "private" }, { orderingNoteAr: "private" },
+      ...["phone", "address", "logoUrl"].map(field => ({ store: { ...current.store, [field]: "private" } })),
+      ...(target === checkUrl ? [{ unavailable: undefined }] : []),
+    ]) {
+      const requests = [];
+      await assert.rejects(runShowcase(requests, target, patch), error => {
+        assert.match(error.message, /failed twice/);
+        assert.doesNotMatch(error.message, /private|01ARZ3/);
+        return true;
+      });
+      assert.equal(requests.filter(request => request.url === target).length, 2);
+    }
+  });
+}
+
+test("a recovered basket check reports the retry on the browser result", async () => {
+  const requests = [];
+  const results = await runShowcase(requests, checkUrl, { simulation: false }, true);
+  assert.equal(results.at(-1).attempts, 2);
+  assert.equal(requests.filter(request => request.url === menuUrl).length, 2);
+  assert.equal(requests.filter(request => request.url === checkUrl).length, 2);
+  assert.equal(requests.filter(request => request.url === legacyUrl).length, 1);
 });

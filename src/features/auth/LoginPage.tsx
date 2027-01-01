@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Minus, Plus } from "lucide-react";
+import { ArrowRight, ChevronDown } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/app/AuthProvider";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
@@ -14,7 +14,7 @@ import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import { InvalidCredentialsError, TenantSuspendedError } from "@/services/session";
 import { LoginPassword } from "./LoginPassword";
-import { AccessLayout } from "./AccessLayout";
+import { AccessHeader } from "./AccessLayout";
 
 function loginError(error: unknown): TranslationKey {
   if (error instanceof TenantSuspendedError) return "login.tenantSuspended";
@@ -67,43 +67,49 @@ export default function LoginPage() {
     }
   };
 
-  return <AccessLayout>
-    <h1 className="mb-3 text-center text-2xl font-bold sm:mb-6 sm:text-[1.75rem]">{t("login.title")}</h1>
-    {mock && <p className="mb-2 text-muted-foreground">{t("login.mock")}</p>}
-    <form onSubmit={submit} aria-busy={pending} onChange={() => setError(undefined)}>
-      <fieldset className="min-w-0 space-y-3 sm:space-y-4" disabled={pending}>
-        <div className="grid min-w-0 gap-1.5">
-          <Label htmlFor="companyCode" className="text-base">{t("login.companyCode")}</Label>
-          <Input id="companyCode" name="companyCode" required dir="ltr" maxLength={80}
-            autoComplete="organization" autoCapitalize="none" spellCheck={false} autoFocus={!setup && !remembered}
-            value={companyCode} onChange={event => setCompanyCode(event.target.value)} className="h-12 md:text-base" />
-        </div>
-        <div className="grid min-w-0 gap-1.5">
-          <Label htmlFor="username" className="text-base">{t("login.username")}</Label>
-          <Input id="username" name="username" required dir="auto" maxLength={80}
-            autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!defaultOwner && !!(setup ?? remembered)}
-            value={username} onChange={event => setUsername(event.target.value)} className="h-12 md:text-base" />
-        </div>
-        <LoginPassword visible={visible} toggle={() => show(v => !v)} className="h-12"
-          autoFocus={defaultOwner} value={password} onChange={event => setPassword(event.target.value)} />
-      </fieldset>
-      <Label className="my-2 flex min-h-11 cursor-pointer items-center gap-3 text-base leading-snug">
-        <Checkbox className="size-5 shrink-0" checked={remember} onCheckedChange={v => setRemember(v === true)} disabled={pending} />
-        {t("login.rememberCompany")}
-      </Label>
-      {error && <p role="alert" className="mb-4 font-medium text-destructive">{t(error)}</p>}
-      <Button type="submit" size="lg" className="w-full text-base font-semibold"
-        disabled={pending || loading || !companyCode.trim() || !username.trim() || !password}>
-        {t(pending ? "common.loading" : "login.submit")}
-      </Button>
-    </form>
-    <div className="mt-2 flex flex-wrap items-start justify-between gap-x-2 text-sm sm:mt-4">
-      <button type="button" className="inline-flex min-h-11 items-center gap-2 text-start font-medium text-primary hover:underline"
-        aria-expanded={help} aria-controls="login-help" onClick={() => setHelp(!help)}>
-        {t("login.needHelp")}{help ? <Minus aria-hidden size={18} /> : <Plus aria-hidden size={18} />}
-      </button>
-      <Link to="/admin/login" className="min-h-11 py-3 text-muted-foreground hover:underline">{t("login.adminLink")}</Link>
-      <p id="login-help" hidden={!help} className="basis-full leading-relaxed text-muted-foreground">{t("login.help")}</p>
+  return <main className="flex min-h-dvh bg-card px-4 py-3 [overflow-wrap:anywhere] min-[375px]:px-6 sm:bg-background sm:py-5">
+    <div className="m-auto w-full min-w-0 max-w-[29rem]">
+      <AccessHeader login />
+      <div className="sm:rounded-3xl sm:border sm:bg-card sm:px-9 sm:pb-4 sm:pt-7 sm:shadow-[var(--shadow-md)]">
+        <h1 className="mb-4 text-3xl font-bold leading-tight ltr:tracking-tight sm:mb-6 sm:text-4xl">{t("login.title")}</h1>
+        {mock && <p className="mb-2 text-muted-foreground">{t("login.mock")}</p>}
+        <form onSubmit={submit} aria-busy={pending} onChange={() => setError(undefined)}>
+          <fieldset className="min-w-0 space-y-3 sm:space-y-4 [&_input]:border-input [&_input]:bg-card [&_label]:font-semibold" disabled={pending}>
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="companyCode" className="text-base">{t("login.companyCode")}</Label>
+              <Input id="companyCode" name="companyCode" required dir="ltr" maxLength={80}
+                autoComplete="organization" autoCapitalize="none" spellCheck={false} autoFocus={!setup && !remembered}
+                value={companyCode} onChange={event => setCompanyCode(event.target.value)} className="h-12 md:text-base" />
+            </div>
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="username" className="text-base">{t("login.username")}</Label>
+              <Input id="username" name="username" required dir="auto" maxLength={80}
+                autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!defaultOwner && !!(setup ?? remembered)}
+                value={username} onChange={event => setUsername(event.target.value)} className="h-12 md:text-base" />
+            </div>
+            <LoginPassword visible={visible} toggle={() => show(v => !v)} className="h-12"
+              autoFocus={defaultOwner} value={password} onChange={event => setPassword(event.target.value)} />
+          </fieldset>
+          <Label className="my-2 flex min-h-11 cursor-pointer items-center gap-3 text-base leading-snug">
+            <Checkbox className="size-5 shrink-0" checked={remember} onCheckedChange={v => setRemember(v === true)} disabled={pending} />
+            {t("login.rememberCompany")}
+          </Label>
+          {error && <p role="alert" className="mb-4 rounded-md bg-destructive/10 px-3 py-2 font-medium text-destructive">{t(error)}</p>}
+          <Button type="submit" size="lg" className="w-full px-2 text-lg font-bold disabled:bg-secondary disabled:text-secondary-foreground disabled:opacity-100"
+            disabled={pending || loading || !companyCode.trim() || !username.trim() || !password}>
+            {t(pending ? "common.loading" : "login.submit")}
+            {!pending && <ArrowRight aria-hidden className="rtl:rotate-180" />}
+          </Button>
+        </form>
+        <button type="button" className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 font-semibold text-primary hover:underline"
+          aria-expanded={help} aria-controls="login-help" onClick={() => setHelp(!help)}>
+          {t("login.needHelp")}<ChevronDown aria-hidden size={18} className={help ? "shrink-0 rotate-180" : "shrink-0"} />
+        </button>
+        <p id="login-help" hidden={!help} className="pb-2 leading-relaxed text-muted-foreground">{t("login.help")}</p>
+      </div>
+      <div className="mt-2 text-center max-sm:border-t sm:mt-3">
+        <Link to="/admin/login" className="inline-flex min-h-11 items-center font-medium text-muted-foreground hover:underline">{t("login.adminLink")}</Link>
+      </div>
     </div>
-  </AccessLayout>;
+  </main>;
 }

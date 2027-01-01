@@ -40,7 +40,7 @@ import { usePosShortcuts } from "./hooks/usePosShortcuts";
 import { useDiscountApproval } from "./hooks/useDiscountApproval";
 import { invalidDiscount, MAX_TICKET_LINES } from "./utils/cart";
 import { TicketChanges, type TicketChange } from "./components/TicketChanges";
-import { availableQuantity, buildCatalog, currentScanItems, lineAvailable, reviewLine, reviewModifiers, type BarcodeScan } from "./utils/catalog";
+import { availableQuantity, buildCatalog, currentScanItems, lineAvailable, reviewLine, reviewModifiers, ticketUnits, type BarcodeScan } from "./utils/catalog";
 import "./till.css";
 
 export default function PosPage() {
@@ -141,11 +141,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     };
   }, [restricted]);
   const cart = usePosCart(scope, session?.id, store?.settings?.payments);
-  const quantities = useMemo(() => {
-    const totals = new Map<string, number>();
-    for (const { product, quantity } of cart.lines) totals.set(product.id, (totals.get(product.id) ?? 0) + quantity);
-    return totals;
-  }, [cart.lines]);
+  const quantities = useMemo(() => ticketUnits(cart.lines), [cart.lines]);
   const focusSearch = () => {
     setPane("products");
     requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
@@ -206,7 +202,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       return matches?.length !== 1 || matches[0].id !== line.product.id;
     }) || line.chosenCodes?.some(code => !catalog.codes.get(code)?.some(candidate => candidate.id === line.product.id));
     const rescan = !!staleScan || (!!line.product.unit && line.product.unit !== product?.unit);
-    const problem = rescan ? "unavailable" : reviewLine(line, product, cart.lines);
+    const problem = rescan ? "unavailable" : reviewLine(line, product, quantities);
     if (!product) return [{ line, next: line, unavailable: true, rescan }];
     const updated = reviewModifiers(line, product, modifiers.data ?? []);
     const next = { ...line, product, modifiers: updated ?? line.modifiers };
@@ -214,7 +210,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       ? [{ line, next, rescan, unavailable: problem === "unavailable",
         optionsChanged: !updated && problem !== "unavailable",
         available: !rescan && product.active && product.trackStock ? (product.soldOut ? 0 : product.stockQty ?? undefined) : undefined }] : [];
-  }), [catalogVerified, cart.lines, catalog, modifiers.data]);
+  }), [catalogVerified, cart.lines, quantities, catalog, modifiers.data]);
   const oversized = cart.lines.length > MAX_TICKET_LINES;
   const needsCorrection = oversized || !!discountIssue || changes.length > 0 || checkout.reviewPrice;
   const customerUnverified = !!cart.customerId && (!cart.customer.isSuccess || cart.customer.fetchStatus !== "idle");
@@ -246,7 +242,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       searchInputRef.current?.focus({ preventScroll: true });
     });
   }, []);
-  const canAdd = (item: Product) => lineAvailable(item, cart.lines, measuredUnit(item.unit) ? 0.001 : 1);
+  const canAdd = (item: Product) => lineAvailable(item, quantities, measuredUnit(item.unit) ? 0.001 : 1);
   const onProductClick = (product: Product, scan?: BarcodeScan) => {
     if (busy || modifierProduct || !session) return;
     if (cart.locked || cart.paidCash) { toast.error(t("pos.countedPayment")); return; }
@@ -582,7 +578,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
             const current = scan ? currentScanItems(scan, catalog)?.find(p => p.id === modifierProduct.id)
               : catalog.byId.get(modifierProduct.id) ?? modifierProduct;
             if (!current && scan) toast.error(t("pos.scan.changed", { code: scan.code }));
-            else if (!lineAvailable(current, cart.lines, quantity)) toast.error(t("pos.stock.out"));
+            else if (!lineAvailable(current, quantities, quantity)) toast.error(t("pos.stock.out"));
             else if (scan && current && current.price !== modifierProduct.price) {
               setModifierProduct(current);
               toast.error(t("pos.scan.priceChanged"));

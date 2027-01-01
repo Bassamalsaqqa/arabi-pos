@@ -1,7 +1,7 @@
 # Production monitoring
 
-`npm run check:production-health` runs seven anonymous GET checks in parallel.
-Each request has a 15-second timeout and one retry after two seconds. Each
+`npm run check:production-health` runs seven anonymous checks in parallel.
+Each check has a 15-second timeout and one retry after two seconds. Each
 response must match its status, content type, CSP, HSTS and `nosniff` checks.
 
 1. POS `/api/v1/health` returns API and database status `ok` and version 1.
@@ -18,7 +18,7 @@ response must match its status, content type, CSP, HSTS and `nosniff` checks.
    and a products array per category with at least one visible priced item overall.
 
 Both menu APIs must return JSON 200 independently. Closed hours are valid. Use a populated smoke fixture even though
-the merchant can publish an empty catalog. The checks never submit a basket or contact WhatsApp.
+the merchant can publish an empty catalog. The checks never place orders, reserve stock or contact WhatsApp.
 Set `POS_BASE_URL`, `MENU_BASE_URL` and `MENU_SMOKE_SLUG` for the target.
 Use a stable, published, non-client fixture on an eligible plan. A disabled
 or suspended fixture returns 404 and fails. For POS-only deployments,
@@ -44,9 +44,14 @@ backup recovery or reconciliation.
 For the [designated showcase](ONLINE_MENU_SPEC.md#public-training-display) also
 set `MENU_SMOKE_MODE=showcase` as in the manual workflow. Before activation only,
 select `legacy` for the previous release which lacks the flag and requires a number.
-The monitor remains GET-only. Test POST revalidation separately on disposable
-fixtures at cutover. Require both warnings,
-a null destination and no phone. All other targets default to merchant mode and
-require a WhatsApp number. A mismatch fails the check. Activate only with the
+Merchant (default) and legacy runs remain GET-only and require a WhatsApp number
+on the browser URL. In showcase mode, both GET URLs and a read-only POST to
+`/api/v1/public/menu/{slug}/check` must return `simulation: true`, both exact
+practice warnings, a null WhatsApp destination and no phone, address, logo
+or ordering notes. Check 7 posts one displayed product key with quantity one
+and requires an `unavailable` array. The GET and POST share the 15-second
+attempt budget and retry together. This adds one request, keeping seven
+reported checks. Verify old ETag renewal separately at cutover.
+A mismatch fails the check. Activate only with the
 coordinated API and menu update. Keep the independent schedule, delivery tests
 and escalation record in the [release gates](PRODUCTION_CHECKLIST.md#evidence-still-required-before-a-pilot).

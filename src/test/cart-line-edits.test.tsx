@@ -7,7 +7,7 @@ import { CartPanel } from "@/features/pos/components/CartPanel";
 import { useCashReturn } from "@/features/pos/hooks/useCashReturn";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
 import { addProductLine, canCompleteCart, cartTotal, removeCartLine, updateLineQuantity } from "@/features/pos/utils/cart";
-import { lineAvailable } from "@/features/pos/utils/catalog";
+import { lineAvailable, ticketUnits } from "@/features/pos/utils/catalog";
 import { buildPosOrderInput } from "@/features/pos/utils/checkout";
 import { loadDraft, saveDraft, ticketScope } from "@/services/ticketStorage";
 import type { Product } from "@/types";
@@ -38,7 +38,7 @@ it("keeps a damaged item separate from later identical scans across a draft relo
   expect(lines).toHaveLength(2);
   expect(lines[0]).toEqual(restored[0]);
   expect(lines[1].key).not.toBe(first.key);
-  expect(lineAvailable(product, lines, 1)).toBe(false);
+  expect(lineAvailable(product, ticketUnits(lines), 1)).toBe(false);
   expect(removeCartLine(lines, first.key)).toEqual([lines[1]]);
   const orderDiscount = { type: "fixed", value: 1, reasonCode: "promotion" } as const;
   const sale = buildPosOrderInput({ ...ticket, lines, orderDiscount, cashReceived: 19 }, "cashier", "drawer");

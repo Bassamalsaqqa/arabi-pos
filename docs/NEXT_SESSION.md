@@ -1,8 +1,12 @@
 # Next session
 
-## Post-release candidate · review only
+See the [public menu tile measurements](performance/menu-cues.md) for the local 960-item comparison.
 
-See the [audit evidence](studio/audit/README.md), [field sheet](studio/field-trial.md) and [showcase activation conditions](ONLINE_MENU_SPEC.md#separate-approval-before-activation). No deployment or activation is authorized in this pass. The public showcase remains reachable on the earlier release. Keep real records and payments on hold.
+## Studio audit merged · practice deployment pending
+
+[PR #6](https://github.com/Bassamalsaqqa/arabi-pos/pull/6) merged at `512845080d962f8e32849135f7fc3167cedfc986`. [Post-merge CI](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/53046052450) passed all four jobs. The [responsiveness follow-up](performance/README.md) is separate. Its dashboard needs the new exceptions route before frontend activation. Repeat full-catalog tail measurements and track the Arabic search stall in practical trials.
+
+See the [audit evidence](studio/audit/README.md), [field sheet](studio/field-trial.md) and [showcase activation conditions](ONLINE_MENU_SPEC.md#separate-approval-before-activation). The controlled practice candidate requires [coordinated activation](HOSTINGER_DEPLOYMENT.md#practice-showcase-activation) of the verified showcase. Confirm the deployed revision and acceptance evidence before treating the candidate as live. Keep real records and payments on hold.
 
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 
@@ -14,6 +18,14 @@ now include a successful posting and a lost response. Review the [catalog
 measurements](STUDIO_SCALE.md#follow-up--first-catalog-paint-and-search) and
 [server profile](STUDIO_SERVER_PROFILE.md) before further tuning. The isolated
 search stall has no confirmed cause.
+
+## Range report timing · 2027-01-01
+
+The range report checks each period for voids of earlier sales inside its existing transaction. An empty reversal branch can then be omitted from repeated order joins. Any matching reversal keeps the signed union. Keep the report in a consistent snapshot. Daily reports and standalone exception reads are unchanged.
+
+Compared with `da0bd81c` using PHP 8.4.29 and private in-memory SQLite. Reuse the [scale fixture](STUDIO_SCALE.md) from the reports section of `scripts/bench-backend-scale.php` on a migrated database, then run SQLite `ANALYZE`. The 732 days include 11,712 orders, 32,208 lines and 244 same-day voids. Product and category queries together took 139 ms of an initial 359 ms baseline.
+
+Time `ReportingService::report` with query logging for ranges ending today, including comparison. Warm each version once, then alternate first runner for 21 pairs on the same fixture. Nearest-rank median / p95 in ms were 334.32 / 429.69 → 315.55 / 372.22 for 366 days and 55.29 / 72.79 → 50.57 / 67.12 for 30 days. Both ranges went from 28 to 30 queries. Serialized outputs matched excluding `asOf`. Moving voids from 366 and 30 days ago one day later also preserved outputs in 11 pairs. With the reversal branch active, annual medians were 509.21 → 413.98 ms and monthly medians 51.69 → 52.33 ms. Annual samples spanned 314–758 ms under variable load, so draw no speed conclusion from this second run. Shared-worker results exclude HTTP and network latency. Independent MySQL 8.4.13 verification compared the same baseline with the report change in `74d52e0c`. On the 732-day synthetic fixture, warm each endpoint and alternate build order for five pairs per case with a fixed clock. Median HTTP times in ms were 316 → 263 for 30 days, 2,840 → 2,449 for 366 days and 2,642 → 2,379 for annual CSV. With a reversal spanning the boundary they were 301 → 285, 2,588 → 2,467 and 2,492 → 2,471 respectively. Small differences may reflect worker noise. All 30 pairs returned HTTP 200 with byte-identical bodies. Query counts increased from 32 to 34. A concurrent committed void appeared only in the next report transaction on the private server. Keep Laravel session isolation at REPEATABLE READ and verify it before admission.
 
 ## Annual report timing · 2026-12-31
 

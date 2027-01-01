@@ -88,6 +88,7 @@ function assemble(source, revision, output) {
     join(menuPublicHtml, "api.php"),
     join(menuPublicHtml, "social.php"),
     join(menuPublicHtml, "social-preview.jpg"),
+    join(menuPublicHtml, "lucide-LICENSE.txt"),
     join(backendOutput, "artisan"),
     join(backendOutput, "composer.json"),
     join(backendOutput, "composer.lock"),

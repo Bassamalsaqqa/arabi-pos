@@ -222,6 +222,7 @@ export const reportsApi = {
     });
   },
   csv: (date = branchDay()) => summaryCsv(date, date, true),
+  exceptions: (date: string) => ok(rangeReport(date, date).exceptions),
   range: (from: string, to: string) => ok(rangeReport(from,to)),
   entries: (from: string, to: string, type: ReportEntryType, cursor?: string) => {
     const offset = Number(cursor) || 0;

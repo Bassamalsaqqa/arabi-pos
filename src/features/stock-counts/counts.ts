@@ -1,4 +1,5 @@
 import type { Locale, TranslationKey } from "@/i18n/dictionaries";
+import { searchKey } from "@/utils/searchKey";
 import { ApiError } from "@/services/http";
 import type { StockCountItem } from "@/types";
 import { fitsUnit, readQuantity, readQuantityDraft, toWesternDigits, type QuantityDraft } from "@/utils/numbers";
@@ -24,6 +25,38 @@ export const needsCount = (row: StockCountItem) => row.countedQuantity == null |
 export const postedBalance = (row: StockCountItem) => Math.round((row.currentQuantity + (row.variance ?? 0)) * 1000) / 1000;
 export const blocked = (row: StockCountItem) =>
   needsCount(row) || !row.available || postedBalance(row) < 0 || !fitsUnit(postedBalance(row), row.unit);
+
+// The saved worksheet, including unavailable rows, determines scan ownership.
+// A null match is ambiguous. The same SKU and barcode on one row count once.
+export function indexCount(items: StockCountItem[]) {
+  const codes = new Map<string, StockCountItem | null>();
+  const rows = items.map(item => {
+    for (const raw of [item.sku, item.barcode]) {
+      const key = code(raw);
+      if (!key) continue;
+      const previous = codes.get(key);
+      codes.set(key, previous === undefined || previous === item ? item : null);
+    }
+    return { item, terms: searchKey([item.productName, item.productNameAr, item.barcode, item.sku].join(" ")) };
+  });
+  return {
+    codes, rows, errors: items.some(blocked),
+    missing: items.filter(needsCount).length,
+    changedCount: items.filter(item => item.variance).length,
+  };
+}
+
+// Bring the last scan into view without copying the entire worksheet.
+export function countPage(rows: ReturnType<typeof indexCount>["rows"], first: string, limit: number) {
+  const page = rows.slice(0, limit);
+  const priority = first ? rows.findIndex(({ item }) => item.id === first) : -1;
+  if (priority > 0) {
+    page.splice(Math.min(priority, limit - 1), 1);
+    page.unshift(rows[priority]);
+  }
+  return page;
+}
+
 export const invalidScan = (row: StockCountItem, draft: Draft) =>
   draft.scanInvalid || draft.scannedCodes?.some(key => key !== code(row.sku) && key !== code(row.barcode));
 export const changed = (row: StockCountItem, draft: Draft) =>

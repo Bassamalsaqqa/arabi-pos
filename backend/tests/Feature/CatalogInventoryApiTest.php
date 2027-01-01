@@ -215,6 +215,66 @@ class CatalogInventoryApiTest extends TestCase
         $this->assertSoftDeleted('modifier_options', ['modifier_group_id' => $group['id']]);
     }
 
+    public function test_till_only_loads_links_for_matches_and_skips_empty_results(): void
+    {
+        [$other] = $this->merchant('owner', 'other');
+        [$store, , $token] = $this->merchant('cashier');
+        $createGroup = fn (Store $branch, string $name) => $branch->modifierGroups()->create([
+            'name' => $name, 'selection_type' => 'single',
+        ]);
+        $first = $createGroup($store, 'Milk');
+        $second = $createGroup($store, 'Sugar');
+        $deleted = $createGroup($store, 'Archived');
+        $foreign = $createGroup($other, 'Other');
+        $coffee = $store->products()->create(['name' => 'Coffee', 'name_ar' => 'قهوة بالهيل', 'price' => 5]);
+        $tea = $store->products()->create(['name' => 'Tea', 'price' => 2]);
+        $archived = $store->products()->create(['name' => 'Archived', 'name_ar' => 'الهيل', 'price' => 3]);
+        $outside = $other->products()->create(['name' => 'Other', 'name_ar' => 'الهيل', 'price' => 4]);
+        $archived->modifierGroups()->attach($first->id);
+        $outside->modifierGroups()->attach($first->id);
+        $archived->delete();
+        $coffee->modifierGroups()->attach([$second->id, $first->id, $deleted->id, $foreign->id]);
+        $tea->modifierGroups()->attach($first->id);
+        $deleted->delete();
+
+        $this->withToken($token)->withHeader('X-Checkout-Stock', '1');
+        $all = $this->getJson('/api/v1/products')->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonMissingPath('data.0.cost')->assertJsonStructure(['data' => [['stockVersion']]])->json('data');
+        $this->assertEqualsCanonicalizing([$first->id, $second->id], $all[0]['modifierGroupIds']);
+
+        $lookups = [];
+        $outerLevel = DB::transactionLevel();
+        DB::listen(function ($event) use (&$lookups, $outerLevel) {
+            if (str_contains($event->sql, 'product_modifier_group')) {
+                $this->assertGreaterThan($outerLevel, $event->connection->transactionLevel());
+                $lookups[] = $event->bindings;
+            }
+        });
+        $this->getJson('/api/v1/products?search='.rawurlencode('الهيل'))->assertOk()
+            ->assertJsonPath('data', [$all[0]]);
+        $this->assertCount(1, $lookups);
+        $this->assertContains($coffee->id, $lookups[0]);
+        $this->assertNotContains($tea->id, $lookups[0]);
+        $this->assertNotContains($archived->id, $lookups[0]);
+        $this->assertNotContains($outside->id, $lookups[0]);
+
+        $this->getJson('/api/v1/products?search=missing')->assertOk()->assertExactJson(['data' => []]);
+        $this->assertCount(1, $lookups);
+
+        $this->getJson('/api/v1/products?till=1&active=active')->assertOk()->assertJsonPath('data', $all);
+        $this->assertCount(2, $lookups);
+        $this->assertNotContains($coffee->id, $lookups[1]);
+
+        DB::table('products')->insert(array_map(fn ($i) => [
+            'id' => (string) str()->ulid(), 'store_id' => $store->id, 'name' => "Extra $i",
+            'name_ar' => 'الهيل', 'price' => 1,
+        ], range(1, 500)));
+        $this->getJson('/api/v1/products?search='.rawurlencode('الهيل'))->assertOk()
+            ->assertJsonCount(501, 'data')->assertJsonPath('data.0', $all[0]);
+        $this->assertCount(3, $lookups);
+        $this->assertNotContains($coffee->id, $lookups[2]);
+    }
+
     public function test_cashier_can_read_catalog_but_cannot_mutate_it_or_adjust_stock(): void
     {
         [$store, , $token] = $this->merchant('cashier');

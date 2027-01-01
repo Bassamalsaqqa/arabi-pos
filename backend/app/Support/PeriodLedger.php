@@ -11,7 +11,24 @@ use Illuminate\Support\Facades\DB;
 /** Posting dates keep a later reversal from rewriting the original business day. */
 final readonly class PeriodLedger
 {
+    private bool $omitPriorVoids;
+
     public function __construct(public Store $store, public array $bounds) {}
+
+    // Only reuse the absence of reversals inside this report's repeatable-read
+    // transaction. Without the UNION, the database can flatten the order join.
+    public static function forReport(Store $store, CarbonImmutable $from, CarbonImmutable $to): self
+    {
+        $snapshot = new self($store, StoreTime::rangeBoundsUtc($store, $from, $to));
+        $snapshot->omitPriorVoids = DB::transactionLevel() > 0 && ! $snapshot->priorVoids()->exists();
+
+        return $snapshot;
+    }
+
+    private function priorVoids(): Builder
+    {
+        return $this->voids()->where('created_at', '<', $this->bounds[0]);
+    }
 
     public function orders(): Builder
     {
@@ -22,7 +39,10 @@ final readonly class PeriodLedger
             ->where(fn ($q) => $q->whereIn('status', ['completed', 'partially_refunded', 'refunded'])
                 ->orWhere(fn ($q) => $q->where('status', 'voided')->where('voided_at', '>', $this->bounds[1])))
             ->select($fields)->selectRaw('created_at, total, subtotal, discount, 1 AS entry_sign');
-        $reversed = $this->voids()->where('created_at', '<', $this->bounds[0])
+        if ($this->omitPriorVoids ?? false) {
+            return DB::query()->fromSub($positive, 'o');
+        }
+        $reversed = $this->priorVoids()
             ->select($fields)->selectRaw('voided_at AS created_at, -total AS total, 0 AS subtotal, 0 AS discount, -1 AS entry_sign');
 
         return DB::query()->fromSub($positive->unionAll($reversed), 'o');
