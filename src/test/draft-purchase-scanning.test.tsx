@@ -1,0 +1,227 @@
+import * as React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { watchCamera } from "@/components/camera/session";
+import { StockPicker } from "@/components/StockPicker";
+import { DraftPurchase } from "@/features/purchase-orders/DraftPurchase";
+import { scanEvent, useScannerGuard } from "@/hooks/useScannerGuard";
+import { I18nProvider } from "@/i18n/I18nProvider";
+import { api } from "@/services/api";
+import type { Product, PurchaseOrder } from "@/types";
+
+const water: Product = { id: "w", name: "Water", nameAr: "مياه", storeId: "s", categoryId: "c",
+  barcode: "001204", sku: "W-01", price: 3.5, cost: 2, unit: "piece", active: true, trackStock: true, modifierGroupIds: [] };
+const dates: Product = { ...water, id: "d", name: "Dates", nameAr: "تمر", barcode: "00800", sku: "D1", unit: "kg", cost: 18 };
+const juice: Product = { ...water, id: "j", name: "Juice", nameAr: "عصير", barcode: "01234565", sku: "J-1", unit: "box" };
+const order: PurchaseOrder = { id: "po", storeId: "s", orderNumber: "PO1", supplierId: "farm", supplierName: "Farm",
+  revision: 1, status: "draft", estimatedTotal: 24, createdAt: "2026-12-01", receipts: [], returns: [],
+  items: [{ id: "li", productId: water.id, productName: water.name, unit: "piece", orderedQuantity: 12, estimatedUnitCost: 2,
+    acceptedQuantity: 0, damagedQuantity: 0, rejectedQuantity: 0, returnedQuantity: 0 }] };
+
+let restricted: boolean;
+vi.mock("@/components/camera/session", () => ({ watchCamera: vi.fn() }));
+vi.mock("@/components/QuickProduct", () => ({
+  QuickProduct: ({ code, onCreated }: { code: string; onCreated: (p: Product) => void }) =>
+    <button onClick={() => onCreated({ ...water, id: "new", name: "Milk", barcode: code, sku: "", cost: undefined })}>Register {code}</button>,
+}));
+vi.mock("@/app/StoreProvider", () => ({ useCurrency: () => "ILS" }));
+vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ selectedStore: { id: "s" }, abilities: ["catalog.write"], restricted }) }));
+vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online" }) }));
+vi.mock("@/services/api", () => ({ api: {
+  supplierBills: { listSuppliers: async () => [{ id: "farm", name: "Farm" }] },
+  purchaseOrders: { create: vi.fn(), update: vi.fn() },
+  products: { list: async () => [water, dates, juice] },
+} }));
+
+const button = (name: string) => screen.getByRole("button", { name });
+const field = (name: RegExp) => screen.getByRole("textbox", { name });
+const fill = (input: HTMLElement, value: string) => fireEvent.change(input, { target: { value } });
+const scan = (input: HTMLElement, detail: string) => fireEvent(input, new CustomEvent(scanEvent, { detail }));
+function Guard() {
+  useScannerGuard();
+  return null;
+}
+async function mount(direct = true, edit?: PurchaseOrder) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(<QueryClientProvider client={client}><I18nProvider><Guard />
+    <DraftPurchase direct={direct} order={edit} onSaved={vi.fn()} onCancel={vi.fn()} />
+  </I18nProvider></QueryClientProvider>);
+  const input = await screen.findByRole("searchbox");
+  await waitFor(() => expect(screen.getByRole("combobox")).toBeEnabled());
+  if (!edit) fill(screen.getByRole("combobox"), "farm");
+  input.focus();
+  return input;
+}
+beforeEach(() => {
+  vi.stubGlobal("React", React);
+  restricted = false;
+  localStorage.setItem("pos.locale", "en");
+  vi.mocked(api.purchaseOrders.create).mockResolvedValue(order);
+  vi.mocked(api.purchaseOrders.update).mockResolvedValue(order);
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.removeItem("pos.locale");
+});
+
+it("passes normalized exact codes on scans and only the selected product on a manual pick", () => {
+  const pick = vi.fn(), repeat = vi.fn();
+  render(<I18nProvider><StockPicker products={[water, juice]} chosen={[]} onPick={pick} onRepeat={repeat} /></I18nProvider>);
+  const input = screen.getByRole("searchbox");
+  act(() => {
+    for (const detail of [" ٠٠١٢٠٤ ", "W-٠١"]) input.dispatchEvent(new CustomEvent(scanEvent, { detail }));
+  });
+  expect(pick).toHaveBeenCalledExactlyOnceWith(water, "001204");
+  expect(repeat).toHaveBeenCalledExactlyOnceWith(water, "w-01");
+  fill(input, "Juice");
+  fireEvent.click(screen.getByRole("button", { name: /Juice/ }));
+  expect(pick).toHaveBeenNthCalledWith(2, juice);
+});
+
+it("locates by default, adds 100 rapid scans to the typed total, and undoes just the last piece", async () => {
+  localStorage.setItem("pos.locale", "ar");
+  const input = await mount();
+  expect(button("امسح ثم أدخل الكمية")).toHaveAttribute("aria-pressed", "true");
+  scan(input, "٠٠١٢٠٤");
+  const quantity = field(/الكمية.*مياه/);
+  expect(quantity).toHaveFocus();
+  fill(quantity, "12");
+  scan(input, "W-01");
+  expect(quantity).toHaveValue("12");
+  fireEvent.click(button("امسح كل قطعة"));
+  expect(input).toHaveFocus();
+  for (const key of ["F9", ..."001204", "Tab"]) fireEvent.keyDown(input, { key });
+  expect(input).toHaveValue("");
+  act(() => {
+    for (let i = 1; i < 100; i++) {
+      input.dispatchEvent(new CustomEvent(scanEvent, { detail: i < 30 || i % 2 === 0 ? "w-01" : "J-1" }));
+    }
+  });
+  expect(quantity).toHaveValue("77");
+  expect(field(/الكمية.*عصير/)).toHaveValue("35");
+  expect(input).toHaveFocus();
+  fireEvent.click(button("تراجع"));
+  expect(input).toHaveFocus();
+  expect(field(/الكمية.*عصير/)).toHaveValue("34");
+  expect(api.purchaseOrders.create).not.toHaveBeenCalled();
+  fireEvent.click(button("مراجعة الاستلام"));
+  await waitFor(() => expect(api.purchaseOrders.create).toHaveBeenCalledWith(expect.objectContaining({
+    items: [{ productId: "w", quantity: 77, unitCost: 2, expectedSaleUnit: "piece", scannedCodes: ["001204", "w-01"] },
+      { productId: "j", quantity: 34, unitCost: 2, expectedSaleUnit: "box", scannedCodes: ["j-1"] }],
+  })));
+});
+
+it("shows live camera feedback, can undo a first scan, and stops for manual measurement", async () => {
+  const input = await mount();
+  fireEvent.click(button("Scan each item"));
+  fireEvent.click(button("Scan with camera"));
+  const [, signal, camera] = vi.mocked(watchCamera).mock.calls[0];
+  act(() => camera.scan("001204"));
+  expect(screen.getByRole("dialog")).toHaveTextContent(/Last item.*Water.*1/);
+  fireEvent.click(button("Undo"));
+  act(() => camera.scan("001204"));
+  fireEvent.click(button("+1"));
+  expect(screen.getByRole("dialog")).toHaveTextContent(/Last item.*Water.*2/);
+  expect(signal.aborted).toBe(false);
+  act(() => camera.scan("00800"));
+  expect(signal.aborted).toBe(true);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(field(/Qty.*Water/)).toHaveValue("2");
+  const weight = field(/Qty.*Dates.*\bg\b/);
+  expect(weight).toHaveFocus();
+  expect(weight).toHaveValue("");
+  expect(screen.queryByRole("button", { name: "+1" })).toBeNull();
+  expect(button("Review delivery")).toBeDisabled();
+  fill(weight, "750");
+  fireEvent.keyDown(weight, { key: "Enter" });
+  expect(input).toHaveFocus();
+  scan(input, "D1");
+  expect(weight).toHaveValue("750");
+  fireEvent.click(button("Review delivery"));
+  await waitFor(() => expect(api.purchaseOrders.create).toHaveBeenCalledWith(expect.objectContaining({
+    items: expect.arrayContaining([{ productId: "d", quantity: 0.75, unitCost: 18, expectedSaleUnit: "kg", scannedCodes: ["00800", "d1"] }]),
+  })));
+});
+
+it("never overwrites invalid or maximum quantities with a scan, or undoes a later manual edit", async () => {
+  const input = await mount();
+  fireEvent.click(button("Scan each item"));
+  scan(input, "001204");
+  const quantity = field(/Qty.*Water/);
+  for (const value of ["1.5", "999999999"]) {
+    fill(quantity, value);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    scan(input, "W-01");
+    expect(quantity).toHaveValue(value);
+    expect(screen.getByText(/Not counted/)).toHaveTextContent(/w-01/);
+  }
+  expect(api.purchaseOrders.create).not.toHaveBeenCalled();
+});
+
+it("undo restores the typed quantity and original code without losing a revised quote or adding codes to manual lines", async () => {
+  const input = await mount();
+  scan(input, "001204");
+  const quantity = field(/Qty.*Water/);
+  fill(quantity, "12");
+  fireEvent.click(button("Scan each item"));
+  scan(input, "W-01");
+  expect(quantity).toHaveValue("13");
+  fill(field(/Unit cost.*Water/), "1.95");
+  fireEvent.click(button("Undo"));
+  expect(quantity).toHaveValue("12");
+  fireEvent.click(button("Scan then enter quantity"));
+  fill(input, "001204");
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(quantity).toHaveFocus();
+  expect(quantity).toHaveValue("12");
+  fill(input, "Juice");
+  fireEvent.click(screen.getByRole("button", { name: /Juice/ }));
+  fireEvent.click(button("Review delivery"));
+  await waitFor(() => expect(api.purchaseOrders.create).toHaveBeenCalledWith(expect.objectContaining({
+    items: [{ productId: "w", quantity: 12, unitCost: 1.95, supplierCostEntered: true, expectedSaleUnit: "piece", scannedCodes: ["001204"] },
+      { productId: "j", quantity: 1, unitCost: 2, expectedSaleUnit: "box" }],
+  })));
+});
+
+it.each([true, false])("keeps the scanned registration code and needs a quote (direct %s)", async direct => {
+  const input = await mount(direct);
+  if (direct) fireEvent.click(button("Scan each item"));
+  scan(input, "٠٠٠١٢");
+  fireEvent.click(button("Add product"));
+  fireEvent.click(button("Register 00012"));
+  expect(direct ? input : field(/Qty.*Milk/)).toHaveFocus();
+  const save = button(direct ? "Review delivery" : "Save draft");
+  expect(save).toBeDisabled();
+  fill(field(/Unit cost.*Milk/), "1.50");
+  fireEvent.click(save);
+  await waitFor(() => expect(api.purchaseOrders.create).toHaveBeenCalledWith(expect.objectContaining({
+    items: [{ productId: "new", quantity: 1, unitCost: 1.5, supplierCostEntered: true, expectedSaleUnit: "piece", scannedCodes: ["00012"] }],
+  })));
+});
+
+it("keeps ordinary edits in locate mode and sends only captured codes, including the first scan of a new line", async () => {
+  const input = await mount(false, order);
+  expect(screen.queryByRole("button", { name: "Scan each item" })).toBeNull();
+  for (const code of [" W-01 ", "٠٠١٢٠٤", "w-01"]) scan(input, code);
+  expect(field(/Qty.*Water/)).toHaveFocus();
+  scan(input, "01234565");
+  fireEvent.click(button("Save draft"));
+  await waitFor(() => expect(api.purchaseOrders.update).toHaveBeenCalledWith("po", expect.objectContaining({
+    expectedRevision: 1, items: [{ productId: "w", quantity: 12, unitCost: 2, expectedSaleUnit: "piece", scannedCodes: ["w-01", "001204"] },
+      { productId: "j", quantity: 1, unitCost: 2, expectedSaleUnit: "box", scannedCodes: ["01234565"] }],
+  })));
+});
+
+it("keeps unknown-code feedback through the next scan and denies registration to restricted users", async () => {
+  restricted = true;
+  const input = await mount();
+  fireEvent.click(button("Scan each item"));
+  scan(input, "00012");
+  scan(input, "001204");
+  expect(screen.getByRole("alert")).toHaveTextContent("00012");
+  expect(screen.queryByRole("button", { name: "Add product" })).toBeNull();
+  expect(field(/Qty.*Water/)).toHaveValue("1");
+});

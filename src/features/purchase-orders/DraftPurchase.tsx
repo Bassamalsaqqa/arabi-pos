@@ -1,7 +1,7 @@
 import { useDocumentSave } from "@/hooks/useDocumentSave";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Minus, Plus, X } from "lucide-react";
+import { Minus, Plus, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { hasAbility } from "@/app/abilities";
 import { useAuth } from "@/app/AuthProvider";
@@ -19,30 +19,31 @@ import { SupplierEditor } from "@/features/supplier-bills/components/SupplierEdi
 import { useMoney } from "@/hooks/useMoney";
 import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
-import type { Product, ProductUnit, PurchaseOrder } from "@/types";
+import type { Product, PurchaseOrder } from "@/types";
 import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
-import { measuredUnit, quantityDraft, readMoney, type QuantityDraft } from "@/utils/numbers";
+import { measuredUnit, quantityDraft, readMoney } from "@/utils/numbers";
 import { draftNeedsQuote, lineAmount, qtyUnits } from "@/utils/purchases";
 import { countOf, productName, purchaseError } from "./purchase";
+import { currentProduct, draftLine, scanDraft, undoDraftScan, type DraftLine, type PurchaseDraft } from "./purchaseDraft";
 import { SupplierCostHint } from "./SupplierCostHint";
 import { usePurchaseCatalog } from "./usePurchaseCatalog";
 import { returnToScanner, useQuantityFocus } from "@/hooks/useQuantityFocus";
-
-type Draft = { productId: string; quantity: QuantityDraft; unit: ProductUnit; estimate?: number; unitCost?: string };
-
-function draft(product: Product, quantity = measuredUnit(product.unit) ? undefined : 1): Draft {
-  return { productId: product.id, unit: product.unit ?? "piece", quantity: quantityDraft(product.unit, quantity), estimate: product.costBasis ? undefined : product.cost };
-}
 
 export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
   direct?: boolean;
   order?: PurchaseOrder; onSaved: (o: PurchaseOrder, reviewedItemIds?: string[]) => void; onCancel: () => void; review?: boolean;
 }) {
   const { locale, t } = useI18n();
+  const ar = locale === "ar";
   const { abilities, restricted, selectedStore } = useAuth();
   const canCreate = !!selectedStore && !restricted && hasAbility(abilities ?? [], "catalog.write");
-  const quantityFocus = useQuantityFocus();
+  const scanner = useRef<HTMLInputElement>(null);
+  const [each, setEach] = useState(false);
   const [registerCode, setRegisterCode] = useState<string>();
+  useLayoutEffect(() => {
+    if (each && !registerCode) scanner.current?.focus();
+  }, [each, registerCode]);
+  const quantityFocus = useQuantityFocus();
   const money = useMoney();
   const [supplier, choose] = useState(order?.supplierId ?? "");
   const [adding, setAdding] = useState(false);
@@ -50,11 +51,13 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
   const [note, setNote] = useState(order?.note ?? "");
   const [date, setDate] = useState(order?.expectedDate ?? "");
   const [showOptional, setShowOptional] = useState(Boolean(order?.expectedDate || order?.note));
-  const [lines, setLines] = useState<Draft[]>(() => order?.items.map(item => ({
+  const [{ lines, last, problem }, setDraft] = useState<PurchaseDraft>(() => ({ lines: order?.items.map(item => ({
     productId: item.productId, unit: item.unit, quantity: quantityDraft(item.unit, item.orderedQuantity), estimate: item.estimatedUnitCost,
-  })) ?? []);
+  })) ?? [] }));
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: api.supplierBills.listSuppliers });
   const { catalog, products, byId, costText, remember } = usePurchaseCatalog();
+  const lastLine = last && lines.find(line => line.productId === last.productId);
+  const lastProduct = lastLine && byId.get(lastLine.productId);
   const costs = lines.map(line => costText(line.productId, line.unitCost, line.estimate));
   const selected = new Set(lines.map(line => line.productId));
   const low = products.filter(p => p.trackStock && p.active && !selected.has(p.id) && (p.stockQty ?? 0) <= (p.lowStockThreshold ?? 0));
@@ -62,8 +65,10 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
     const product = byId.get(line.productId);
     const quantity = countOf(line.quantity, line.unit);
     const unitCost = readMoney(costs[i]);
-    return product?.trackStock && line.unit === (product.unit ?? "piece") && quantity && unitCost != null ? {
-      productId: product.id, quantity, unitCost, ...(line.unitCost !== undefined ? { supplierCostEntered: true as const } : {}),
+    return currentProduct(line, product) && quantity && unitCost != null ? {
+      productId: product.id, quantity, unitCost, expectedSaleUnit: line.unit,
+      ...(line.scannedCodes && { scannedCodes: line.scannedCodes }),
+      ...(line.unitCost !== undefined ? { supplierCostEntered: true as const } : {}),
     } : null;
   });
   const items = changes.flatMap(row => row ? [row] : []);
@@ -82,22 +87,30 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
   }, ({ saved, reviewed }) => onSaved(saved, reviewed));
   // The retry closure owns the original command. Keep its prices visible across catalog refetches.
   const locked = save.locked ? submitted : undefined;
-  function pick(product: Product) {
-    setLines(rows => rows.some(row => row.productId === product.id) ? rows : [...rows, draft(product)]);
+  function pick(product: Product, code?: string, locate = false) {
+    if (code) setDraft(state => scanDraft(state, product, code, each));
+    else setDraft(state => state.lines.some(row => row.productId === product.id) ? state
+      : { ...state, lines: [...state.lines, draftLine(product)], last: undefined });
+    if (each ? measuredUnit(product.unit) : direct || locate) quantityFocus.focus(product.id);
   }
   function registered(product: Product) {
     setRegisterCode(undefined);
-    if (!canCreate || save.locked || product.storeId !== selectedStore?.id) return;
+    if (!registerCode || !canCreate || save.locked || product.storeId !== selectedStore?.id) return;
     if (!product.active || !product.trackStock) {
       toast.error(t("purchase.changedProduct"));
       return;
     }
     remember(product);
-    pick(product);
-    quantityFocus.focus(product.id);
+    pick(product, registerCode, true);
   }
-  function update(line: Draft, patch: Partial<Draft>) {
-    setLines(rows => rows.map(row => row === line ? { ...row, ...patch } : row));
+  function update(line: DraftLine, patch?: { quantity?: DraftLine["quantity"]; unitCost?: string }) {
+    setDraft(state => ({
+      ...state,
+      lines: patch ? state.lines.map(row => row.productId === line.productId ? { ...row, ...patch } : row)
+        : state.lines.filter(row => row.productId !== line.productId),
+      // Undoing a first scan removes its row. Never let it erase a cost entered afterwards.
+      last: state.last?.productId === line.productId && (!patch || patch.quantity || !state.last.undo?.previous) ? undefined : state.last,
+    }));
   }
   return <>
     <PageHeader title={direct ? t("purchase.direct") : order?.orderNumber ?? t("purchase.new")} subtitle={direct ? t("purchase.deliveryHint") : undefined} divider={false} />
@@ -113,14 +126,49 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
           <Button variant="secondary" className="min-h-11 whitespace-normal" onClick={() => setAdding(true)}><Plus />{t("suppliers.add")}</Button>
         </div>
         {suppliers.isError && <QueryState query={suppliers} />}
+        {direct && catalog.isSuccess && <div role="group" aria-label={ar ? "طريقة الاستلام" : "Receiving mode"} className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+          {[false, true].map(value => <Button type="button" variant="choice" size="sm" key={String(value)} aria-pressed={each === value}
+            className="whitespace-normal px-2" onClick={() => {
+              setEach(value);
+              if (scanner.current) {
+                scanner.current.inputMode = value ? "none" : "text";
+                scanner.current.focus();
+                scanner.current.select();
+              }
+            }}>{value ? (ar ? "امسح كل قطعة" : "Scan each item") : (ar ? "امسح ثم أدخل الكمية" : "Scan then enter quantity")}</Button>)}
+        </div>}
         {catalog.isSuccess ? <div className="grid grid-cols-1 items-start gap-2 sm:gap-3 sm:has-[>button]:grid-cols-[minmax(0,1fr)_12rem]">
-          <StockPicker products={products} chosen={[...selected]} limit={200} onPick={pick} onRepeat={p => quantityFocus.focus(p.id)}
+          <StockPicker products={products} chosen={[...selected]} limit={200} onPick={pick} onRepeat={(product, code) => pick(product, code, true)}
+            continuous={each} inputRef={scanner}
             disabled={save.locked || !!registerCode || adding}
-            onRegister={canCreate && lines.length < 200 ? setRegisterCode : undefined} />
+            onRegister={canCreate && lines.length < 200 ? setRegisterCode : undefined}>
+            {problem && <div className="mt-2 flex items-center gap-2 text-destructive">
+              <p role="alert" className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">
+                {ar ? "لم تُحسب" : "Not counted"} ({problem.count}) · <bdi>{problem.code}</bdi> · {problem.changed ? t("purchase.changedProduct")
+                  : ar ? "راجع الكمية قبل إضافة وحدة." : "Check the quantity before adding one."}
+              </p>
+              <Button type="button" size="icon" variant="ghost" aria-label={t("common.close")} onClick={() => {
+                setDraft(state => ({ ...state, problem: undefined }));
+                scanner.current?.focus();
+              }}><X /></Button>
+            </div>}
+            {each && last && lastLine && lastProduct && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-1.5">
+              <p role="status" aria-atomic="true" className="min-w-0 flex-1 basis-36 [overflow-wrap:anywhere]">
+                <span className="block">{ar ? "آخر صنف" : "Last item"} · <bdi className="font-semibold">{stockLabel(catalogName(lastProduct, locale), lastProduct)}</bdi></span>
+                {measuredUnit(lastLine.unit) ? t("count.weigh") : <>{t("common.quantity")} · <bdi className="font-semibold">{lastLine.quantity.text} {t(`products.unit.${lastLine.unit}`)}</bdi></>}
+              </p>
+              {!measuredUnit(lastLine.unit) && <Button type="button" variant="secondary" size="sm" disabled={save.locked}
+                onClick={() => { pick(lastProduct, last.code); scanner.current?.focus(); }}><bdi dir="ltr">+1</bdi></Button>}
+              {last.undo && <Button type="button" variant="outline" size="sm" disabled={save.locked} onClick={() => {
+                setDraft(undoDraftScan);
+                scanner.current?.focus();
+              }}><Undo2 className="rtl:-scale-x-100" />{ar ? "تراجع" : "Undo"}</Button>}
+            </div>}
+          </StockPicker>
           {!direct && low.length > 0 && lines.length < 200 && <Button variant="secondary" className="min-h-11 whitespace-normal" onClick={() => {
             setSuggested(true);
-            setLines(rows => [...rows, ...low.slice(0, 200 - rows.length).map(p =>
-              draft(p, Math.max(1, (qtyUnits(p.lowStockThreshold ?? 0) - qtyUnits(p.stockQty ?? 0)) / 1000)))]);
+            setDraft(state => ({ ...state, lines: [...state.lines, ...low.slice(0, 200 - state.lines.length).map(p =>
+              draftLine(p, Math.max(1, (qtyUnits(p.lowStockThreshold ?? 0) - qtyUnits(p.stockQty ?? 0)) / 1000)))] }));
           }}>
             {t("stock.reorder")} ({Math.min(200 - lines.length, low.length)})
           </Button>}
@@ -145,7 +193,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
                 <span className="text-sm text-muted-foreground">{t(`products.unit.${unit}`)} <bdi>{stockCodes(source)}</bdi></span>
                 {review && <SupplierCostHint product={product} id={"basis-" + line.productId} />}
               </div>
-              <Button size="icon" variant="ghost" className="shrink-0" aria-label={t("stock.remove") + " " + label} onClick={() => setLines(rows => rows.filter(row => row !== line))}><X /></Button>
+              <Button size="icon" variant="ghost" className="shrink-0" aria-label={t("stock.remove") + " " + label} onClick={() => update(line)}><X /></Button>
             </div>
             <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-start gap-2 text-sm">
               <QuantityInput id={quantityFocus.id(line.productId)} onKeyDown={returnToScanner} unit={unit} value={line.quantity} onValueChange={quantity => update(line, { quantity })}
@@ -155,7 +203,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
                   onValueChange={unitCost => update(line, { unitCost })} aria-label={costLabel + " " + label} />
               </label>
             </div>
-            {((!product?.trackStock || line.unit !== (product.unit ?? "piece")) && catalog.isSuccess) ? <p role="alert" className="text-sm text-destructive">{t("purchase.changedProduct")}</p> :
+            {(!currentProduct(line, product) && catalog.isSuccess) ? <p role="alert" className="text-sm text-destructive">{t("purchase.changedProduct")}</p> :
               invalid ? <span role="alert" className="text-sm text-destructive">{t(measuredUnit(unit) ? "purchase.invalid" : "catalog.whole")}</span>
               : <bdi className="num text-end font-semibold">{item ? money(lineAmount(item.quantity, item.unitCost) / 100) : "—"}</bdi>}
           </li>;
