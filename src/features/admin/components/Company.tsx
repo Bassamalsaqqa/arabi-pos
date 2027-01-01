@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Pencil, Plus } from "lucide-react";
@@ -28,7 +28,33 @@ export function Company({ id }: { id: string }) {
   const [selected] = useRecordParam("tab");
   const tab = tabs.find(key => key === selected) ?? "subscription";
   const { text, name } = usePlatform();
-  const current = useQuery(companyQuery(id));
+  const current = useQuery({
+    ...companyQuery(id),
+    refetchInterval: tab === "subscription" || tab === "branches" ? 30_000 : false,
+  });
+  const { refetch } = current;
+  const lastTab = useRef(tab);
+  useEffect(() => {
+    if (lastTab.current !== tab) void refetch();
+    lastTab.current = tab;
+  }, [tab, refetch]);
+  useEffect(() => {
+    // Separate windows can regain focus without a visibility change. Replace
+    // an in-flight cached read so its older snapshot cannot win on return.
+    let timer: number | undefined;
+    const refresh = () => {
+      // A tab switch can deliver both events in the same turn.
+      window.clearTimeout(timer);
+      if (!document.hidden) timer = window.setTimeout(() => void refetch(), 0);
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [refetch]);
   const plans = useQuery(plansQuery);
   const [edit, setEdit] = useState<Tenant>();
   const [contactKey, setContactKey] = useState(0);

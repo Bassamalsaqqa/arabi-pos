@@ -19,7 +19,7 @@ const api = vi.hoisted(() => ({
   invoice: vi.fn(), listInvoices: vi.fn(), collections: vi.fn(), company: vi.fn(), getSubscriptionByTenant: vi.fn(), createTenant: vi.fn(), updatePlan: vi.fn(), retirementImpact: vi.fn(),
   listTenants: vi.fn(), listPlans: vi.fn(), getSecuritySettings: vi.fn(), current: vi.fn(), changeInvoice: vi.fn(),
 }));
-vi.mock("@/services/api", () => ({ api: { admin: api, platform: api, auth: { rememberedCompanyCode: () => null } } }));
+vi.mock("@/services/api", () => ({ api: { admin: { ...api, pendingTenantStore: () => null }, platform: api, auth: { rememberedCompanyCode: () => null } } }));
 vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({ loading: false }) }));
 vi.mock("@/app/NetworkStatusProvider", () => ({ useNetworkStatus: () => ({ status: "online" }) }));
 vi.mock("@/app/ColorModeProvider", () => ({ useColorMode: () => ({ resolved: "light" }) }));
@@ -292,6 +292,14 @@ for (const locale of ["ar", "en"] as const) {
     expect(invitation).toContain(formatDateTime(end, locale));
     expect(invitation).toContain(screen.getByTestId("trial-deadline").textContent);
     expect(invitation).not.toMatch(/private-user|test-only|@example|owner=1/);
+    expect(invitation).toContain(ar ? "اسم المستخدم" : "Ask the sender for your username");
+    cleanup();
+    render(<MemoryRouter initialEntries={["/login?setup=demo-shop"]}><I18nProvider><LoginPage /></I18nProvider></MemoryRouter>);
+    const username = document.getElementById("username");
+    expect(username).toHaveFocus();
+    expect(username).toHaveValue("");
+    expect(username).toHaveAccessibleDescription(ar ? /بشكل منفصل/ : /username sent separately/);
+    expect(document.getElementById("password")).toHaveValue("");
   });
 
   it("requires fresh identity, review and exact terms, then replays the clean start after a lost reply · " + locale, async () => {
@@ -603,3 +611,33 @@ for (const locale of ["ar", "en"] as const) {
     expect(password).toHaveAttribute("type", "password");
   });
 }
+
+it("withholds both invitation actions for an expired practice trial", async () => {
+  api.company.mockResolvedValue({ tenant: practice, stores: [], users: [
+    { id: "one", name: "ليلى", username: "ليلى", rolesByStore: { shop: "owner" }, active: true },
+  ] });
+  api.listPlans.mockResolvedValue([plan]);
+  api.getSubscriptionByTenant.mockResolvedValue({
+    status: "trialing", access: { mode: "restricted", reason: "trial_expired", endsAt: end },
+  });
+  mount("en", undefined, "/admin/tenants?tenant=practice&tab=access");
+  fireEvent.click(await screen.findByRole("button", { name: "Owner sign-in invitation" }));
+  expect(await screen.findByText("Trial expired")).toBeVisible();
+  expect(screen.queryByTestId("copy-invite")).toBeNull();
+  expect(screen.queryByTestId("owner-link")).toBeNull();
+});
+
+it("refreshes advisory counts when returning to Subscription without leaving the company", async () => {
+  const shop = { ...practice, storesCount: 3, productsCount: 13 };
+  api.company.mockResolvedValue({ tenant: shop, stores: [], users: [] });
+  api.listPlans.mockResolvedValue([{ ...plan, maxBranches: 1, maxProducts: 50 }]);
+  api.getSubscriptionByTenant.mockResolvedValue({ planId: plan.id, status: "trialing", access: { mode: "full", endsAt: end } });
+  mount("en", undefined, "/admin/tenants?tenant=practice&tab=branches");
+  expect(await screen.findByText("13 / 50")).toBeVisible();
+  expect(screen.getByText("3 / 1")).toBeVisible();
+  expect(screen.getByText("Above guidance")).toBeVisible();
+  expect(screen.getByText(/Going over them does not block additions/)).toBeVisible();
+  api.company.mockResolvedValue({ tenant: { ...shop, productsCount: 21 }, stores: [], users: [] });
+  fireEvent.click(screen.getByRole("link", { name: "Subscription" }));
+  expect(await screen.findByText("21 / 50")).toBeVisible();
+});
