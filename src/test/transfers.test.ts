@@ -1,3 +1,4 @@
+import { reportsApi } from "@/services/api/reports";
 import { storeApi } from "@/services/api/store";
 import { productsApi } from "@/services/api/products";
 import { beforeEach, expect, it } from "vitest";
@@ -24,6 +25,34 @@ beforeEach(() => {
 });
 
 const draft = () => api.create({ destinationStoreId: "south", items: [{ productId: "north1", quantity: 5 }] });
+
+it("rechecks each scanned code and unit before replacing a transfer or dispatching stock", async () => {
+  const line = { productId: "north1", quantity: 5, expectedSaleUnit: "piece" as const, scannedCodes: ["001", "441"] };
+  const data = { destinationStoreId: "south", items: [line] };
+  const saved = await api.create(data);
+  const edit = { ...data, expectedRevision: saved.revision };
+  products[0].barcode = "new-code";
+  products[1].barcode = "441";
+  expect(() => api.create(data)).toThrow();
+  expect(() => api.update(saved.id, edit)).toThrow();
+  expect(await api.get(saved.id)).toEqual(saved);
+  products[1].barcode = "442";
+  products[0].barcode = "441";
+  products[0].unit = "box";
+  expect(() => api.update(saved.id, edit)).toThrow();
+  products[0].unit = "piece";
+  products[1].sku = "441";
+  expect(() => api.send(saved.id, saved.revision)).toThrow();
+  expect(stockMovements).toHaveLength(0);
+  expect(products[0].stockQty).toBe(10);
+  expect(inventoryTransfers).toHaveLength(1);
+  products[1].active = false;
+  await api.send(saved.id, saved.revision);
+  products[1].active = true;
+  await api.send(saved.id, saved.revision);
+  expect(products[0].stockQty).toBe(5);
+  expect(stockMovements).toHaveLength(1);
+});
 
 it("validates every destination before touching source inventory", async () => {
   const transfer = await api.create({ destinationStoreId: "south", items: [{ productId: "north1", quantity: 5 }, { productId: "north2", quantity: 20 }] });
@@ -109,4 +138,21 @@ it("allows draft changes, then binds both branches to the dispatch currency", as
   expect(() => api.receive(transfer.id, { items: [{ itemId, quantity: 1 }], expectedRevision: 3 })).toThrow("transfer/currency");
   expect(products[2].stockQty).toBe(11);
   for (const store of stores) store.currency = "ILS";
+});
+
+it("charges confirmed transit damage and missing goods once to the sending branch at dispatch cost", async () => {
+  const order = await draft();
+  products[0].cost = 0.33;
+  products[0].costBasis = { amount: 1, quantity: 3 };
+  const sent = await api.send(order.id, order.revision);
+  products[0].cost = 9;
+  products[0].costBasis = undefined;
+  expect((await reportsApi.daily()).inventoryLosses).toBe(0);
+  const line = { itemId: sent.items[0].id, quantity: 1, reason: "Transit" };
+  branch("south");
+  const damage = await api.resolve(order.id, { ...line, action: "damaged", expectedRevision: sent.revision });
+  expect((await reportsApi.daily()).inventoryLosses).toBe(0);
+  branch("north");
+  await api.resolve(order.id, { ...line, action: "missing", expectedRevision: damage.revision });
+  expect((await reportsApi.daily()).inventoryLosses).toBe(0.67);
 });

@@ -48,7 +48,7 @@ describe.each(["en", "ar"])("bulk cost preview in %s", locale => {
     expect(screen.getByText(/1\.00/)).toBeVisible();
     fireEvent.click(save());
     await waitFor(() => expect(bulkUpdate).toHaveBeenCalledWith({ operation: "adjust_cost_percent", value: 100,
-      productIds: ["tea"], expectedValues: { tea: { amountCents: 100, quantityUnits: 3000 } } }));
+      productIds: ["tea"], expectedSaleUnits: { tea: "piece" }, expectedValues: { tea: { amountCents: 100, quantityUnits: 3000 } } }));
   });
 
   it.each(["adjust_cost_percent", "set_cost"])("previews an explicit zero using %s", async operation => {
@@ -57,7 +57,7 @@ describe.each(["en", "ar"])("bulk cost preview in %s", locale => {
     expect(screen.getByText(/0\.01/)).toBeVisible();
     expect(screen.getByText(/0\.00/)).toBeVisible();
     fireEvent.click(save());
-    await waitFor(() => expect(bulkUpdate).toHaveBeenCalledWith({ operation, value, productIds: ["tea"],
+    await waitFor(() => expect(bulkUpdate).toHaveBeenCalledWith({ operation, value, productIds: ["tea"], expectedSaleUnits: { tea: "piece" },
       expectedValues: { tea: { amountCents: 1, quantityUnits: 6000 } } }));
   });
 
@@ -76,7 +76,7 @@ describe.each(["en", "ar"])("bulk cost preview in %s", locale => {
     expect(screen.getByText(/0\.66/)).toBeVisible();
     fireEvent.click(save());
     await waitFor(() => expect(bulkUpdate).toHaveBeenCalledWith({ operation: "adjust_cost_percent", value: 100,
-      productIds: ["tea"], expectedValues: { tea: 33 } }));
+      productIds: ["tea"], expectedSaleUnits: { tea: "piece" }, expectedValues: { tea: 33 } }));
   });
 
   it("allows the maximum supported result and blocks overflow", () => {

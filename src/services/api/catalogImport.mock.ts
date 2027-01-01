@@ -1,7 +1,7 @@
 import { editProduct } from "./costs.mock";
 import { ApiError } from "@/services/http";
 import type { Product, ProductType, ProductUnit } from "@/types";
-import { fitsUnit, moneyText, readMoney, readQuantity, toWesternDigits } from "@/utils/numbers";
+import { fitsUnit, moneyText, quantityText, readMoney, readQuantity, toWesternDigits } from "@/utils/numbers";
 import { minor, qtyUnits } from "@/utils/purchases";
 import { prorate } from "@/features/pos/utils/refundPreview";
 import type { CatalogImportPreview, CatalogImportRow, ImportPolicy } from "./products";
@@ -9,13 +9,11 @@ import { categories, products } from "./mockData";
 import { getCurrentStoreId, uid } from "./_utils";
 import { catalogAccess } from "./catalogAccess.mock";
 import { recordStock } from "./stock.mock";
-
-export const codeKey = (text?: string) => toWesternDigits(text ?? "").trim().toLowerCase();
-export const matchesCode = (p: Product, code: string) => !!codeKey(code) && [p.sku, p.barcode].some(text => codeKey(text) === codeKey(code));
+import { codeKey, matchesCode } from "@/utils/resolveScan";
 
 // Unlike unfinished edits, CSV numbers must have digits on both sides of a decimal point.
 function csvNumber(value: string | number | undefined, quantity = false) {
-  const text = moneyText(String(value ?? ""));
+  const text = (quantity ? quantityText : moneyText)(String(value ?? ""));
   if (text.startsWith(".") || text.endsWith(".")) return null;
   return quantity ? readQuantity(text) : readMoney(text);
 }

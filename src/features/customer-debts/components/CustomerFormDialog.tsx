@@ -79,8 +79,6 @@ export function CustomerFormDialog({ open, customer, pending, canManageTerms, on
             <DisclosureIndicator />
           </summary>
           <div className="grid gap-4 border-t py-3 sm:grid-cols-2">
-          <Field label={t("debts.email")}><Input className="min-h-11 rounded-xl bg-card" type="email" value={form.email} onChange={(event) => update("email", event.target.value)} /></Field>
-          <Field label={t("debts.address")}><Input className="min-h-11 rounded-xl bg-card" value={form.address} onChange={(event) => update("address", event.target.value)} /></Field>
           {canManageTerms && <>
             <Field label={t("debts.creditLimit")}><AmountInput className="min-h-11 rounded-xl bg-card" aria-label={t("debts.creditLimit")} value={form.creditLimit} placeholder={t("debts.unlimited")} onValueChange={(draft) => update("creditLimit", draft)} /></Field>
             <div className="space-y-1.5">
@@ -97,6 +95,8 @@ export function CustomerFormDialog({ open, customer, pending, canManageTerms, on
               </p>
             </div>
           </>}
+          <Field label={t("debts.email")}><Input className="min-h-11 rounded-xl bg-card" type="email" value={form.email} onChange={(event) => update("email", event.target.value)} /></Field>
+          <Field label={t("debts.address")}><Input className="min-h-11 rounded-xl bg-card" value={form.address} onChange={(event) => update("address", event.target.value)} /></Field>
           <div className="sm:col-span-2"><Field label={t("common.note")}><Textarea className="rounded-xl bg-card" value={form.note} onChange={(event) => update("note", event.target.value)} /></Field></div>
           </div>
         </details>

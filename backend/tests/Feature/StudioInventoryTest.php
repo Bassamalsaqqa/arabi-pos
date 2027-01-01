@@ -52,7 +52,7 @@ class StudioInventoryTest extends TestCase
         ])->assertCreated()->json('data');
         $path = "/api/v1/stock-counts/{$count['id']}";
         $this->withHeader('Idempotency-Key', 'count')->patchJson("$path/items/{$count['items'][0]['id']}", [
-            'countedQuantity' => 8, 'revision' => 0, 'stockVersion' => $product->fresh()->stock_version,
+            'countedQuantity' => 8, 'reviewVersion' => $count['reviewVersion'], 'revision' => 0, 'stockVersion' => $product->fresh()->stock_version,
         ])->assertOk();
         $this->postJson("$path/submit")->assertOk();
         $this->postJson("$path/approve")->assertOk();

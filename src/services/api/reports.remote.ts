@@ -11,10 +11,10 @@ function exportCsv(name: string, filters: Record<string, string>) {
 export const remoteReportsApi = {
   ask: (question: string, locale: StoreLocale, signal: AbortSignal) =>
     apiRequest<ShopAnswer>("reports/questions", { auth: "merchant", method: "POST", cache: "no-store", body: { question, locale }, signal }),
-  daily: (date?: string) => apiRequest<DailySalesSummary>("reports/daily" + (date ? "?date=" + encodeURIComponent(date) : ""), { auth: "merchant" }),
+  daily: (date?: string, signal?: AbortSignal) => apiRequest<DailySalesSummary>("reports/daily" + (date ? "?date=" + encodeURIComponent(date) : ""), { auth: "merchant", signal }),
   csv: (date?: string) => exportCsv("daily", date ? { date } : {}),
   exceptions: (date: string, signal?: AbortSignal) =>
-    apiRequest<SalesRangeReport["exceptions"]>("reports/exceptions?" + new URLSearchParams({ date }), { auth: "merchant", signal }),
+    apiRequest<SalesRangeReport["exceptions"]>("reports/exceptions?" + new URLSearchParams({ date, dashboard: "1" }), { auth: "merchant", signal }),
   range: (from: string, to: string, signal?: AbortSignal) =>
     apiRequest<SalesRangeReport>("reports/range?" + new URLSearchParams({ from, to }), { auth: "merchant", signal }),
   entries: (from: string, to: string, type: ReportEntryType, cursor?: string, signal?: AbortSignal) => {

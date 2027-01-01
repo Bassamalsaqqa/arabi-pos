@@ -178,6 +178,7 @@ class InventoryTransferApiTest extends TestCase
             ->assertJsonPath('data.0.unitCostSnapshot', $cost)->assertJsonPath('data.1.unitCostSnapshot', $cost);
         $this->assertDatabaseCount('stock_movements', 3);
         $this->assertDatabaseCount('inventory_transfer_resolutions', 2);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.inventoryLosses', 0);
         $this->getJson("/api/v1/products/{$out->id}/stock-balance")->assertOk()->assertJsonPath('data.outgoing', 0)
             ->assertJsonPath('data.changes.transfer_out', -5)->assertJsonPath('data.changes.transfer_return', 2)
             ->assertJsonPath('data.net', -3)->assertJsonPath('data.unexplained', 10);
@@ -288,17 +289,38 @@ class InventoryTransferApiTest extends TestCase
         $this->assertSame(0.0, $returned->fresh()->unit_cost_snapshot);
     }
 
+    #[TestWith([null])]
+    #[TestWith([0])]
+    public function test_transit_loss_uses_resolution_day_and_requires_evidence_for_legacy_zeroes(?int $cost): void
+    {
+        $this->travelTo(now()->setDate(2026, 3, 12)->setTime(12, 0));
+        [, , $token, , , $path, $item] = $this->dispatch(cost: $cost);
+        $this->travel(1)->day();
+        $decision = ['action' => 'missing', 'reason' => 'Lost', 'quantity' => 5, 'itemId' => $item, 'expectedRevision' => 2];
+        $this->withToken($token)->withHeader('Idempotency-Key', 'lost')->postJson($path.'/resolutions', $decision)->assertCreated();
+        $this->postJson($path.'/resolutions', $decision)->assertOk();
+        $this->getJson('/api/v1/reports/daily?date=2026-03-12')->assertOk()->assertJsonPath('data.inventoryLosses', 0);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.inventoryLosses', $cost);
+        DB::table('inventory_transfer_items')->where('id', $item)->update(['unit_cost_known' => null]);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.inventoryLosses', $cost);
+    }
+
     public function test_missing_and_damaged_require_a_reason_and_do_not_move_either_shelf(): void
     {
         [$source,$destination,$token,$out,$in,$path,$item] = $this->dispatch();
+        $out->update(['cost' => 9]);
         $token = $this->selectStore($token, $destination);
         $payload = ['action' => 'damaged', 'quantity' => 2, 'itemId' => $item, 'expectedRevision' => 2];
         $this->withToken($token)->withHeader('Idempotency-Key', 'damage')->postJson($path.'/resolutions', $payload)->assertUnprocessable();
         $this->postJson($path.'/resolutions', ['reason' => 'Broken'] + $payload)->assertCreated()->assertJsonPath('data.items.0.damagedQuantity', 2);
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.inventoryLosses', 0);
         $token = $this->selectStore($token, $source);
+        $this->withToken($token)->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.inventoryLosses', 2.5);
         $missing = ['action' => 'missing', 'reason' => 'Lost in transit', 'quantity' => 3, 'itemId' => $item, 'expectedRevision' => 3];
         $this->withToken($token)->withHeader('Idempotency-Key', 'lost')->postJson($path.'/resolutions', ['quantity' => 4] + $missing)->assertUnprocessable();
         $this->postJson($path.'/resolutions', $missing)->assertCreated()->assertJsonPath('data.items.0.missingQuantity', 3)->assertJsonPath('data.status', 'resolved');
+        $this->getJson('/api/v1/reports/daily')->assertOk()->assertJsonPath('data.inventoryLosses', 6.25)
+            ->assertJsonPath('data.estimatedProfitAfterLosses', -6.25);
         $this->assertEquals(5, $out->fresh()->stock_qty);
         $this->assertEquals(2, $in->fresh()->stock_qty);
         $this->assertDatabaseCount('stock_movements', 1);
@@ -418,6 +440,92 @@ class InventoryTransferApiTest extends TestCase
         $source->update(['currency' => 'ILS']);
         $this->postJson($path.'/receipts', $receipt, $key)->assertCreated()->assertJsonPath('data.status', 'received');
         $this->getJson('/api/v1/store/settings?editor=1')->assertOk()->assertJsonPath('data.currencyLocked', true);
+    }
+
+    public function test_transfer_rechecks_every_scan_on_create_and_edit_but_replays_the_exact_saved_requests(): void
+    {
+        [$source, $destination, $token] = $this->merchantWithTwoStores();
+        [$out, $in] = $this->matchingProducts($source, $destination);
+        $out->update(['barcode' => '000123']);
+        $in->update(['barcode' => '000123']);
+        $this->withToken($this->selectStore($token, $source));
+        $base = '/api/v1/inventory-transfers';
+        $line = ['productId' => $out->id, 'quantity' => 3, 'expectedSaleUnit' => 'piece', 'scannedCodes' => ['cola-case', '000123']];
+        $data = ['destinationStoreId' => $destination->id, 'items' => [$line]];
+        $create = ['Idempotency-Key' => 'scanned-draft'];
+        $edit = ['Idempotency-Key' => 'scanned-edit'];
+
+        // The old picker still resolves both codes to the original product.
+        $out->update(['barcode' => '000124']);
+        $other = $out->replicate();
+        $other->fill(['sku' => 'OTHER', 'barcode' => '000123'])->save();
+        $this->postJson($base, $data, $create)->assertUnprocessable()->assertJsonValidationErrors('items.0.scannedCodes', 'error.fields');
+        $this->assertDatabaseCount('inventory_transfers', 0);
+
+        $other->update(['barcode' => null]);
+        $out->update(['barcode' => '000123']);
+        $draft = $this->postJson($base, $data, $create)->assertCreated()->json('data');
+        $path = $base.'/'.$draft['id'];
+        $changes = ['expectedRevision' => 1, 'note' => 'Second shelf'] + $data;
+        $updated = $this->patchJson($path, $changes, $edit)->assertOk()->assertJsonPath('data.revision', 2)->json('data');
+        $out->update(['barcode' => '000124']);
+        $other->update(['barcode' => '000123']);
+        $this->postJson($base, $data, $create)->assertOk()->assertJsonPath('data.id', $draft['id']);
+        $this->patchJson($path, $changes, $edit)->assertOk()->assertJsonPath('data.revision', 2);
+        $different = $changes;
+        $different['items'][0]['scannedCodes'] = ['000124'];
+        $this->patchJson($path, $different, $edit)->assertUnprocessable()->assertJsonValidationErrors('idempotencyKey', 'error.fields');
+        $this->patchJson($path, ['expectedRevision' => 2] + $data, ['Idempotency-Key' => 'fresh-edit'])
+            ->assertUnprocessable()->assertJsonValidationErrors('items.0.scannedCodes', 'error.fields');
+        $this->getJson($path)->assertOk()->assertJsonPath('data.revision', 2)
+            ->assertJsonPath('data.items.0.id', $updated['items'][0]['id'])->assertJsonPath('data.items.0.barcode', '000123');
+        $this->postJson("$path/send")->assertUnprocessable();
+        $this->assertDatabaseCount('inventory_transfers', 1);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertEquals(10, $out->fresh()->stock_qty);
+        $this->assertEquals(10, $other->fresh()->stock_qty);
+    }
+
+    public function test_transfer_rejects_a_stale_sale_unit_even_for_a_whole_quantity(): void
+    {
+        [$source, $destination, $token] = $this->merchantWithTwoStores();
+        [$out] = $this->matchingProducts($source, $destination);
+        $this->withToken($this->selectStore($token, $source));
+        $line = ['productId' => $out->id, 'quantity' => 1, 'expectedSaleUnit' => 'piece'];
+        $payload = ['destinationStoreId' => $destination->id, 'items' => [$line]];
+        $base = '/api/v1/inventory-transfers';
+        $id = $this->postJson($base, $payload, ['Idempotency-Key' => 'original'])->assertCreated()->json('data.id');
+        $out->update(['unit' => 'box']);
+        $this->postJson($base, $payload, ['Idempotency-Key' => 'stale-unit-create'])
+            ->assertUnprocessable()->assertJsonValidationErrors('items.0.expectedSaleUnit', 'error.fields');
+        $this->patchJson("$base/$id", ['expectedRevision' => 1] + $payload, ['Idempotency-Key' => 'stale-unit-edit'])
+            ->assertUnprocessable()->assertJsonValidationErrors('items.0.expectedSaleUnit', 'error.fields');
+        $this->getJson("$base/$id")->assertOk()->assertJsonPath('data.revision', 1)->assertJsonPath('data.items.0.unit', 'piece');
+        $this->postJson("$base/$id/send")->assertUnprocessable();
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
+    public function test_dispatch_rechecks_source_ownership_if_another_active_sku_now_matches_the_barcode(): void
+    {
+        [$source, $destination, $token] = $this->merchantWithTwoStores();
+        [$out] = $this->matchingProducts($source, $destination);
+        $this->withToken($this->selectStore($token, $source));
+        $payload = ['destinationStoreId' => $destination->id, 'items' => [
+            ['productId' => $out->id, 'quantity' => 3, 'scannedCodes' => [$out->barcode], 'expectedSaleUnit' => 'piece'],
+        ]];
+        $id = $this->postJson('/api/v1/inventory-transfers', $payload, ['Idempotency-Key' => 'scanned'])->assertCreated()->json('data.id');
+        $other = $out->replicate();
+        $other->fill(['sku' => $out->barcode, 'barcode' => null])->save();
+        $path = "/api/v1/inventory-transfers/$id/send";
+        $this->postJson($path)->assertUnprocessable();
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertEquals(10, $out->fresh()->stock_qty);
+        $other->update(['active' => false]);
+        $this->postJson($path)->assertOk()->assertJsonPath('data.status', 'sent');
+        $other->update(['active' => true]);
+        $this->postJson($path)->assertOk();
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertEquals(7, $out->fresh()->stock_qty);
     }
 
     private function dispatch(int|float|null $draftCost = 1.25, int|float|null $cost = 1.25): array

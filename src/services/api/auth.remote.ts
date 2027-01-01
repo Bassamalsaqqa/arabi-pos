@@ -1,6 +1,6 @@
 import type { AuthSession } from "@/types";
 import { authTokens } from "@/services/authTokens";
-import { ApiError, apiRequest } from "@/services/http";
+import { ApiError, apiRequest, selectMerchantBranch } from "@/services/http";
 import { InvalidCredentialsError, TenantSuspendedError, SESSION_KEYS } from "../session";
 
 type LoginResponse = AuthSession & { token: string };
@@ -52,7 +52,7 @@ export const remoteAuthApi = {
       throw error;
     }
   },
-  selectStore: async (storeId: string) => {
+  selectStore: (storeId: string) => selectMerchantBranch(async () => {
     const previous = authTokens.get("merchant");
     const { token, ...session } = await apiRequest<LoginResponse>("auth/select-store", {
       method: "POST", body: { storeId }, auth: "merchant",
@@ -62,7 +62,7 @@ export const remoteAuthApi = {
     }
     authTokens.set("merchant", token);
     return session;
-  },
+  }),
   listMyStores: () => apiRequest<AuthSession["stores"]>("auth/stores", { auth: "merchant" }),
   rememberedCompanyCode: (): string | null => localStorageOrNull()?.getItem(SESSION_KEYS.rememberedCompany) ?? null,
 };

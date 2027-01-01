@@ -15,13 +15,20 @@ final class PurchaseReceiving
     /** Caller locks the store, order and all affected products in that order. */
     public function receive(Store $store, PurchaseOrder $order, User $user, array $data, string $key, string $hash): PurchaseReceipt
     {
-        abort_unless(in_array($order->status, ['sent', 'partial'], true), 409, 'Purchase order is not open for receiving.');
+        $direct = ($data['directDelivery'] ?? false) === true;
+        abort_unless($direct ? $order->status === 'draft' : in_array($order->status, ['sent', 'partial'], true),
+            409, 'Purchase order is not open for receiving.');
         $invoice = $data['supplierInvoiceNumber'] ?? null;
         $createBill = (bool) ($data['createBill'] ?? false);
         if ($createBill && $invoice === null) {
             throw ValidationException::withMessages(['supplierInvoiceNumber' => ['Enter an invoice number.']]);
         }
         $items = $order->items->keyBy('id');
+        // A delivery without an earlier order has no outstanding commitment.
+        // Every delivered unit must have a disposition on the reviewed draft.
+        if ($direct && (count($data['items']) !== $items->count() || ! isset($data['expectedRevision']))) {
+            throw ValidationException::withMessages(['items' => ['Review every delivery line.']]);
+        }
         // A later exact delivery can clear the catalog basis. A quote that has already
         // differed on this line still supersedes the original estimate.
         $changed = $order->status === 'partial' ? $order->items()
@@ -42,6 +49,9 @@ final class PurchaseReceiving
             }
             if (array_sum($counts) <= 0 || array_sum($counts) > $item->outstanding()) {
                 throw ValidationException::withMessages(["items.$index" => ['Enter positive quantities within the outstanding order.']]);
+            }
+            if ($direct && ($counts['backordered'] || array_sum($counts) !== $item->outstanding())) {
+                throw ValidationException::withMessages(["items.$index" => ['Check all delivered quantities.']]);
             }
             $price = Money::cents($input['unitCost']);
             // A different delivery can change the cost basis without changing this order's revision.

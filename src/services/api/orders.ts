@@ -1,5 +1,6 @@
 import { receiptOrder, snapshotBasis } from "./costs.mock";
 import { allocateCards, refundPayments } from "./cardAllocation.mock";
+import { trackedAtSale } from "./cardRecovery.mock";
 import { cardReturnCommands, checkCardReturn, reserveCardReturn } from "./cardReturns.mock";
 import type { TerminalReturn } from "@/types/cardReturns";
 import { returnPending } from "./collectionReturns.mock";
@@ -255,7 +256,7 @@ const reversals = cardReturnCommands({
         categoryIdSnapshot: item.categoryIdSnapshot, categoryNameSnapshot: item.categoryNameSnapshot,
         unitPrice: item.unitPrice, modifiers: item.modifiers.map(m => ({ ...m })),
         quantity: -line.quantity, lineTotal: -line.amountCents / 100,
-        refundOfOrderItemId: item.id, returnDisposition: line.disposition,
+        refundOfOrderItemId: item.id, returnDisposition: line.disposition, stockTracked: trackedAtSale(original, item),
       };
     });
     const total = -quote.amountCents / 100;

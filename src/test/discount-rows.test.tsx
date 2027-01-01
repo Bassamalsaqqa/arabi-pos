@@ -13,6 +13,9 @@ import { api } from "@/services/api";
 import { saveDraft, ticketScope } from "@/services/ticketStorage";
 import type { Order, OrderItem, Product } from "@/types";
 
+vi.mock("@/app/AuthProvider", () => ({ useAuth: () => ({
+  selectedStore: { id: "shop" }, user: { id: "cashier", role: "cashier" },
+}) }));
 vi.mock("@/app/StoreProvider", () => ({ useCurrency: () => "ILS", useStore: () => ({}) }));
 
 const product: Product = { id: "milk", categoryId: "c", storeId: "shop", name: "Milk", nameAr: "حليب",
@@ -79,6 +82,11 @@ for (const locale of ["ar", "en"]) {
     expect(first).toHaveTextContent("5.00");
     expect(second).not.toHaveTextContent(reason);
     expect(second).toHaveTextContent("10.00");
+    const scan = screen.getByLabelText(ar ? "امسح الرمز للعثور على صنف في الفاتورة" : "Scan to find a receipt item");
+    fireEvent.change(scan, { target: { value: product.barcode } });
+    fireEvent.keyDown(scan, { key: "Enter" });
+    expect(screen.getByRole("alert")).toHaveTextContent(ar ? "اختر السطر يدويًا" : "Choose the line manually");
+    for (const input of inputs) expect(input).toHaveValue("");
     expect(quote).not.toHaveBeenCalled();
   });
 

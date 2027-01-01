@@ -9,10 +9,10 @@ export function PosTopBarActions({ open }: { open: boolean }) {
   const { isFullscreen, toggle } = useFullscreen();
   useTopBarActions(
     <div className="hidden min-w-0 items-center gap-3 lg:flex">
-      <span className="flex min-w-0 items-center gap-2 text-sm">
-        <span className={open ? "size-2 shrink-0 rounded-full bg-success" : "size-2 shrink-0 rounded-full bg-muted-foreground"} />
-        <span className="truncate">{open ? t("pos.shared") : t("dashboard.noSession")}</span>
-      </span>
+      {open && <span className="hidden min-w-0 items-center gap-2 text-sm min-[1184px]:flex">
+        <span className="size-2 shrink-0 rounded-full bg-success" />
+        <span className="truncate">{t("pos.shared")}</span>
+      </span>}
       <Button variant="ghost" size="icon" className="size-11 shrink-0" onClick={toggle}
         aria-label={isFullscreen ? t("pos.exitFullscreen") : t("pos.fullscreen")}>
         {isFullscreen ? <Minimize2 /> : <Maximize2 />}

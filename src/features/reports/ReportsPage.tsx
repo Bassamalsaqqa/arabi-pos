@@ -1,3 +1,4 @@
+import { useMerchantReturn } from "@/hooks/merchantReads";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
@@ -14,6 +15,7 @@ import type { SalesRangeReport } from "@/types";
 import { isRangeValid, periodDates, type Period } from "@/utils/storeTime";
 import { EntriesDialog } from "./components/EntriesDialog";
 import { ExceptionInbox } from "./components/ExceptionInbox";
+import { ProfitStatement } from "./components/ProfitStatement";
 import { ReportBreakdowns } from "./components/ReportBreakdowns";
 import { Balances, ReportSummaryGrid } from "./components/ReportSummaryGrid";
 import { SalesChart, type ChartDatum } from "./components/SalesChart";
@@ -59,6 +61,7 @@ export default function ReportsPage() {
   const { t, locale } = useI18n();
   const ar = locale === "ar";
   const client = useQueryClient();
+  useMerchantReturn();
   const [params, update] = useSearchParams();
   const { zone, day } = useBusinessDay();
   const period = params.get("period");
@@ -83,9 +86,9 @@ export default function ReportsPage() {
     retry: false,
   });
 
-  const report = valid && query.isSuccess ? query.data : null;
+  const report = valid && query.isSuccess && query.fetchStatus === "idle" ? query.data : null;
   const s = report?.summary;
-  const empty =
+  const noTrade =
     s &&
     !(
       s.orderCount ||
@@ -97,6 +100,7 @@ export default function ReportsPage() {
       s.supplierPayments
     );
 
+  const inventoryActivity = report?.hasInventoryAdjustments || s?.inventoryLosses !== 0;
   const choices: CsvChoice[] = [{ label: t("file.summary"), description: t("figures.exportNote"), download: () => api.reports.rangeCsv(from, to) }];
   if (runtimeConfig.apiMode === "remote") {
     choices.push(
@@ -167,7 +171,7 @@ export default function ReportsPage() {
 
         {report && (
           <>
-            {empty && !query.isFetching && (
+            {noTrade && !inventoryActivity && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-card px-4 py-3">
                 <p role="status" className="flex-1 text-sm font-semibold">
                   {t("figures.empty")}
@@ -191,18 +195,19 @@ export default function ReportsPage() {
                 live={!!report.current}
               />
               <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-                {!empty && <Comparison report={report} />}
+                {!noTrade && <Comparison report={report} />}
                 <p className="text-sm text-muted-foreground" aria-live="polite">
-                  {query.isFetching || !zone
+                  {!zone
                     ? t("common.loading")
                     : t("figures.updated", { at: formatDateTime(report.asOf, locale, zone) })}
                 </p>
               </div>
             </div>
 
+            {noTrade && inventoryActivity && <ProfitStatement summary={report.summary} />}
             {report.current && <Balances current={report.current} />}
 
-            {!empty && (primaryChart ? (
+            {!noTrade && (primaryChart ? (
               <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(18rem,1fr)]">
                 <SalesChart
                   title={primaryChart.title}
@@ -217,7 +222,7 @@ export default function ReportsPage() {
 
             <ExceptionInbox key={from + "/" + to} {...report.exceptions} zone={zone} />
 
-            {!empty && (
+            {!noTrade && (
               <section
                 aria-label={ar ? "التفاصيل المحاسبية" : "Detailed breakdown"}
                 className="space-y-6 border-t border-border/70 pt-6"

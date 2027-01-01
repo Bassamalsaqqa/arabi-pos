@@ -12,18 +12,20 @@ const vite = resolve(root, "node_modules", "vite", "bin", "vite.js");
 const cli = resolve(root, "node_modules", "@playwright", "test", "cli.js");
 const built = process.env.E2E_BUILD === "1" || (process.env.CI && process.env.E2E_BUILD !== "0");
 
-async function waitFor(url, attempts, signal) {
+async function waitFor(role, url, attempts, signal) {
+  let status = "unreachable";
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]) });
       await response.body?.cancel();
       if (response.ok) return;
+      status = String(response.status);
     } catch {
       // The server may still be starting.
     }
     await delay(250, undefined, { signal });
   }
-  throw new Error(`E2E server did not become healthy at ${url}.`);
+  throw new Error(`E2E startup failed role=${role} attempts=${attempts} lastHTTP=${status}`);
 }
 
 async function run({ phpEnv, clientEnv, playwrightEnv }) {
@@ -77,7 +79,7 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
 
     // Only probe a loopback address announced by our own listening child.
     return new Promise((ready, reject) => {
-      const timeout = setTimeout(() => reject(new Error("E2E server did not announce its port.")), 30_000);
+      const timeout = setTimeout(() => reject(new Error(`E2E ${role} server did not announce its port.`)), 30_000);
       const lines = createInterface({ input: child[stream] });
       const diagnostic = serverDiagnostics(console.error);
       lines.on("line", line => {
@@ -91,7 +93,7 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
       });
       done.then(() => {
         clearTimeout(timeout);
-        reject(new Error("E2E server stopped during startup."));
+        reject(new Error(`E2E ${role} server stopped during startup.`));
       });
     });
   }
@@ -128,9 +130,9 @@ async function run({ phpEnv, clientEnv, playwrightEnv }) {
     playwrightEnv.E2E_PORTS = [apiPort, posPort, menuPort].join(",");
     const { api, pos, menu } = origins(playwrightEnv);
     await Promise.all([
-      waitFor(api + "/api/v1/health", 60, signal),
-      waitFor(pos + "/login", 120, signal),
-      waitFor(menu, 120, signal),
+      waitFor("api", api + "/api/v1/health", 60, signal),
+      waitFor("pos", pos + "/login", 120, signal),
+      waitFor("menu", menu, 120, signal),
     ]);
     const status = await start("playwright", process.execPath, [cli, "test", ...process.argv.slice(2)], root, playwrightEnv);
     return signal.aborted ? 1 : status;

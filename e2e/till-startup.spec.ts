@@ -2,6 +2,36 @@ import { expect, test } from "@playwright/test";
 import { base, shop, visit } from "./shop";
 import { pause } from "./till";
 
+test("leaving Sell retires the till before a slow catalog can display", async ({ page, request }) => {
+  const { session } = await shop(request);
+  const shift = pause();
+  const catalog = pause();
+  const current = page.waitForRequest("**/api/v1/cash-sessions/current");
+  await page.route("**/api/v1/cash-sessions/current", async route => {
+    await shift.gate;
+    await route.continue();
+  });
+  await page.route("**/ProductsPage*", async route => {
+    await catalog.gate;
+    await route.continue();
+  });
+  try {
+    await visit(page, session.token, "/pos");
+    await current;
+    await expect(page.locator(".pos-canvas")).toBeVisible();
+    const requested = page.waitForRequest("**/ProductsPage*");
+    await page.locator('.shop-rail a[href="/products"]').click();
+    await requested;
+    shift.release();
+    await expect(page.locator(".pos-canvas")).toHaveCount(0);
+    await expect(page.locator("#opening-float")).toHaveCount(0);
+  } finally {
+    shift.release();
+    catalog.release();
+  }
+  await expect(page.getByRole("heading", { name: "Products", level: 1 })).toBeVisible();
+});
+
 for (const locale of ["ar", "en"] as const) {
   test(`${locale} first scan waits for the shop and never replays an early F9 scan`, async ({ page, request }) => {
     const { headers, session } = await shop(request, "blank");

@@ -1,3 +1,4 @@
+import { keyboardInset } from "./keyboard";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { expectWholeWords } from "./whole-words";
 import { base, shop, visit } from "./shop";
@@ -44,16 +45,6 @@ async function setScale(page: Page, scale: number) {
 }
 
 // Model a keyboard that covers the bottom of the layout without resizing it.
-// Playwright's touch emulation does not open the OS keyboard.
-async function keyboardInset(page: Page, pixels: number) {
-  await page.evaluate(inset => {
-    const view = window.visualViewport!;
-    if (inset) Object.defineProperty(view, "height", { configurable: true, value: innerHeight - inset });
-    else Reflect.deleteProperty(view, "height");
-    view.dispatchEvent(new Event("resize"));
-  }, pixels);
-}
-
 for (const locale of ["ar", "en"] as const) {
   test(`large till totals, discounts and change stay intact at enlarged text · ${locale}`, async ({ page, request, browserName }) => {
     test.setTimeout(60000);

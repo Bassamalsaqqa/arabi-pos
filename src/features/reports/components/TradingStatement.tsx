@@ -7,6 +7,7 @@ import { receiptLink } from "@/features/orders/receiptLinks";
 import { useMoney } from "@/hooks/useMoney";
 import { formatDate, useI18n } from "@/i18n/I18nProvider";
 import type { ReceiptFilters, ReportEntryType, SalesRangeReport } from "@/types";
+import { ProfitStatement } from "./ProfitStatement";
 import { ReportRow } from "./ReportRow";
 import { badgeToneStyle } from "./reportTokens";
 
@@ -146,37 +147,7 @@ export function TradingStatement({ report }: { report: SalesRangeReport }) {
         )}
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-border/70 bg-card px-4 py-4 sm:px-5 sm:py-5">
-        <div className="space-y-1">
-          <h2 className="text-lg font-bold">{t("reports.profit")}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t("figures.coverage", { known: s.costKnownLines, total: s.costLines })}
-          </p>
-        </div>
-        {s.grossMargin == null || s.estimatedProfit == null ? (
-          <p
-            className="rounded-xl px-4 py-3 text-sm font-medium leading-relaxed"
-            style={badgeToneStyle.amber}
-          >
-            {t("figures.incomplete")}
-          </p>
-        ) : (
-          <>
-            <ul className="divide-y">
-              <ReportRow label={t("figures.margin")} value={money(s.grossMargin)} />
-              <ReportRow
-                label={t("figures.profit")}
-                value={money(s.estimatedProfit)}
-                valueTone={s.estimatedProfit < 0 ? "negative" : "default"}
-                emphasis
-              />
-            </ul>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {t("figures.grossNote")}
-            </p>
-          </>
-        )}
-      </section>
+      <ProfitStatement summary={s} />
     </div>
   );
 }

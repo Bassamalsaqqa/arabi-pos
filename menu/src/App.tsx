@@ -605,7 +605,7 @@ function Storefront({ menu, setMenu, locale, dark, actions }: {
     {lines.length > 0 && <button type="button" className="basket-bar pay-btn" onClick={() => show(true)}>
       <span className="basket-label">
         <ShoppingBag aria-hidden />
-        <span>{ar ? "مراجعة الطلب" : "Review request"} ({count})</span>
+        <span>{menu.simulation ? ar ? "معاينة السلة" : "Preview basket" : ar ? "مراجعة الطلب" : "Review request"} ({count})</span>
       </span>
       <bdi dir="ltr" className="money basket-total">{money(amount)}</bdi>
     </button>}

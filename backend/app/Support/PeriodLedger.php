@@ -3,6 +3,8 @@
 namespace App\Support;
 
 use App\Models\Store;
+use Brick\Math\BigRational;
+use Brick\Math\Exception\IntegerOverflowException;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Pagination\Cursor;
@@ -66,6 +68,37 @@ final readonly class PeriodLedger
     {
         return DB::table('supplier_bill_payments as p')->join('supplier_bills as b', 'b.id', '=', 'p.supplier_bill_id')
             ->where('b.store_id', $this->store->id)->whereBetween('p.paid_at', $this->bounds);
+    }
+
+    /** @return array{cents: ?int, active: bool} */
+    public function inventoryLosses(): array
+    {
+        // Expiry is recorded as waste. Only shelf corrections and approved counts
+        // affect profit. Opening balances, imports and trade already have their own basis.
+        $groups = DB::table('stock_movements')->where('store_id', $this->store->id)
+            ->whereBetween('created_at', $this->bounds)->where('delta', '<>', 0)
+            ->where(fn ($q) => $q->whereIn('reason', ['damage', 'waste', 'expiry'])
+                ->orWhere(fn ($q) => $q->where('reason', 'correction')->whereIn('reference_type', ['manual', 'stock_count'])))
+            ->selectRaw('unit_cost_snapshot, cost_basis_cents, cost_basis_units, SUM(-ROUND(delta * 1000)) AS units')
+            ->groupBy('unit_cost_snapshot', 'cost_basis_cents', 'cost_basis_units')->get();
+
+        $parts = [];
+        foreach ($groups->concat(TransferCosts::losses($this->store, $this->bounds)) as $row) {
+            if ($row->unit_cost_snapshot === null || $row->unit_cost_snapshot < 0 ||
+                ($row->cost_basis_units === null) !== ($row->cost_basis_cents === null) ||
+                ($row->cost_basis_units !== null && ($row->cost_basis_units <= 0 || $row->cost_basis_cents < 0))) {
+                return ['cents' => null, 'active' => true];
+            }
+            $parts[] = BigRational::ofFraction($row->cost_basis_cents ?? Money::cents($row->unit_cost_snapshot),
+                $row->cost_basis_units ?? 1000)->multipliedBy((int) $row->units);
+        }
+
+        // A valid quantity times a valid unit cost can still exceed integer cents.
+        try {
+            return ['cents' => DiscountedCosts::roundedCents(BigRational::zero(), $parts), 'active' => $parts !== []];
+        } catch (IntegerOverflowException) {
+            return ['cents' => null, 'active' => true];
+        }
     }
 
     public function expenses(bool $reversed = false): Builder

@@ -12,6 +12,7 @@ import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import type { StockCount } from "@/types";
 import { CountSheet } from "./CountSheet";
+import { draftSlot } from "./draftStorage";
 import { NewCountDialog } from "./NewCountDialog";
 
 export default function StockCountsPage() {
@@ -40,9 +41,10 @@ export default function StockCountsPage() {
     if (id !== count.id) select(count.id);
   };
   const rows = history.data?.pages.flatMap(page => page.rows);
-  if (id) return <PageContainer>
+  if (id) return <PageContainer className="[container-type:inline-size] [overflow-wrap:anywhere]">
     {query.data ?
-      <CountSheet key={JSON.stringify([id, query.data.status, register?.id])} count={query.data} canAdjust={adjust} onSaved={saved} onClose={() => select()}
+      <CountSheet key={draftSlot(id)}
+        count={query.data} canAdjust={adjust} onSaved={saved} onClose={() => select()}
         refresh={async () => { await query.refetch({ throwOnError: true }); }} /> :
       <>
         <Button variant="ghost" onClick={() => select()}>{t("count.back")}</Button>

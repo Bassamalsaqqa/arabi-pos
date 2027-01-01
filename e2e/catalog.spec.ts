@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
 import { base, bearer, practiceShop, shop, visit } from "./shop";
@@ -666,8 +667,8 @@ for (const locale of ["ar", "en"] as const) {
     await dialog.getByRole("combobox", { name: ar ? "وحدة البيع" : "Sale unit", exact: true }).selectOption("kg");
     await expect(opening).toBeEmpty();
     await expect(save).toBeDisabled();
-    await expect(opening).toHaveAccessibleName(ar ? / غ$/ : / g$/);
-    await opening.fill(ar ? "٢٥٠" : "250");
+    await expect(opening).toHaveAccessibleName(ar ? / كغ$/ : / kg$/);
+    await opening.fill(ar ? "٠٫٢٥٠" : "0.250");
     await expect(save).toBeEnabled();
     expect(await accessibilityFailures(page)).toEqual([]);
     await capture("product-tracked");
@@ -695,7 +696,7 @@ for (const locale of ["ar", "en"] as const) {
     await expect(search).toHaveValue("٠٠٠٩٠٠٠");
     await page.getByRole("button", { name: new RegExp(ar ? "تعديل المخزون" : "Adjust stock") }).click();
     await dialog.getByRole("combobox", { name: ar ? "السبب" : "Reason", exact: true }).selectOption("waste");
-    await dialog.getByRole("textbox", { name: ar ? / غ$/ : / g$/ }).fill("125");
+    await dialog.getByRole("textbox", { name: ar ? / كغ$/ : / kg$/ }).fill("0.125");
     await save.click();
     await expect(dialog).toBeHidden();
     expect((await lookup()).stockQty).toBe(0);
@@ -705,6 +706,14 @@ for (const locale of ["ar", "en"] as const) {
     await expect(dialog).toContainText(ar ? "تلف" : "Damage");
     await expect(dialog).toContainText(ar ? "250 غ" : "250 g");
     await expect(dialog).toContainText(ar ? "الرصيد مطابق" : "Balance matches");
+    const movementDownload = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: ar ? "تنزيل CSV" : "Download CSV" }).click();
+    const file = await movementDownload;
+    expect(file.suggestedFilename()).toMatch(new RegExp("^movements-.+-" + product.id + "\\.csv$"));
+    const csv = await readFile(await file.path(), "utf8");
+    expect(csv).toContain(",waste,kg,-0.125,0.000,");
+    expect(csv).toContain(",damage,kg,-0.125,0.125,");
+    expect(csv).not.toContain("loaded-only");
     await dialog.getByText(ar ? "تفاصيل الرصيد" : "Balance breakdown", { exact: true }).click();
     await expect(dialog).toContainText(ar ? "صافي الحركات" : "Net movements");
     expect(await accessibilityFailures(page)).toEqual([]);
@@ -925,11 +934,12 @@ test("duplicating a product starts a new draft with no copied code or stock", as
   await page.setViewportSize({ width: 360, height: 740 });
   await open("/products");
   const dialog = page.getByRole("dialog");
+  const barcode = dialog.getByRole("textbox", { name: "الباركود", exact: true });
   const copy = async () => {
     await page.getByRole("button", { name: /إجراءات قهوة/ }).first().click();
     await page.getByRole("menuitem", { name: "تكرار" }).click();
     await expect(dialog.locator("#product-price")).toHaveValue("8.00");
-    await expect(dialog.getByLabel("الباركود")).toBeEmpty();
+    await expect(barcode).toBeEmpty();
     await expect(dialog.locator("#product-opening")).toBeEmpty();
     await expect(dialog.getByRole("button", { name: "حفظ", exact: true })).toBeDisabled();
   };
@@ -937,7 +947,7 @@ test("duplicating a product starts a new draft with no copied code or stock", as
   await dialog.getByRole("button", { name: "إلغاء", exact: true }).click();
   await copy();
   await dialog.getByRole("textbox", { name: "الاسم", exact: true }).fill("قهوة بالهيل");
-  await dialog.getByLabel("الباركود").fill("000128");
+  await barcode.fill("000128");
   await dialog.locator("#product-opening").fill("4");
   if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/copy-review-ar.png" });
   await dialog.getByRole("button", { name: "حفظ", exact: true }).click();

@@ -150,6 +150,7 @@ for (const locale of ["ar", "en"] as const) {
 
   test("public menu checks modifiers, table, locale, total and request only · " + locale, async ({ page, request }) => {
     const ar = locale === "ar";
+    test.setTimeout(90_000); // Three independent accessibility scans, plus the intercepted handoff.
     const { address, slug, ledger } = await menuFixture(request, locale);
     const initial = await ledger();
     const { urls, publicCalls } = await intercept(page);
@@ -312,6 +313,7 @@ test("retry, search, service choice, night theme, remembered language and total 
 });
 
 test("a 31st line is blocked and all 30 long Arabic lines survive reload and clipboard failure", async ({ request, page }) => {
+  test.setTimeout(120_000); // Thirty separate picker cycles plus reload and revalidation.
   const { address, post, water, ledger } = await menuFixture(request);
   const { urls, publicCalls } = await intercept(page);
   const nameAr = "وجبة خاصة " + "فطائر جبنة وزيتون ".repeat(7);
@@ -406,12 +408,14 @@ test("showcase QR keeps a local preview across languages and reload without a ha
   const sheet = page.getByRole("dialog");
   await expect(sheet).toContainText("لن يُرسل طلب");
   await sheet.getByRole("radio", { name: /شوفان/ }).check();
-  await sheet.getByRole("button", { name: /أضف للطلب/ }).click();
+  await inspect(page, "practice-picker-ar");
+  await sheet.getByRole("button", { name: /أضف للمعاينة/ }).click();
+  await expect(page.getByRole("button", { name: /معاينة السلة/ })).toBeVisible();
   await page.getByRole("button", { name: "English" }).click();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Al-Manara Branch" })).toBeVisible();
   await expect(page.getByText("Open for requests")).toHaveCount(0);
-  await page.getByRole("button", { name: /Review request/ }).click();
+  await page.getByRole("button", { name: /Preview basket/ }).click();
   await expect(sheet).toContainText("Practice menu · No request will be sent");
   await expect(sheet).toContainText("6.75");
   await expect(sheet).toContainText("Table 12");
@@ -432,7 +436,7 @@ test("showcase QR keeps a local preview across languages and reload without a ha
   await expect(sheet).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Al-Manara Branch" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Review request/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Preview basket/ })).toHaveCount(0);
   expect(publicCalls.every(call => call.startsWith("GET "))).toBe(true);
   expect(urls).toEqual([]);
   expect(await ledger()).toEqual(initial);

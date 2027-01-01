@@ -212,7 +212,7 @@ test("a returned item remains visible after tracking was disabled at zero", asyn
 });
 
 for (const locale of ["ar", "en"] as const) {
-  test("a manager reviews only the cashier’s submitted count after a refresh · " + locale, async ({ request, page, browser }) => {
+  test("a manager resolves a local draft before approving the cashier’s submitted count · " + locale, async ({ request, page, browser }) => {
     const ar = locale === "ar";
     const { post, headers, product, owner } = await stock(request);
     async function employee(username: string, role: "manager" | "cashier") {
@@ -241,11 +241,22 @@ for (const locale of ["ar", "en"] as const) {
       await expect(counter.getByRole("main")).toContainText(ar ? "للمراجعة" : "In review");
       await expect(counter.getByRole("button", approve)).toHaveCount(0);
       await page.getByRole("button", { name: ar ? "تحديث الجرد" : "Refresh count" }).click();
-      await expect(page.getByRole("button", approve)).toBeEnabled();
+      await expect(page.getByRole("button", approve)).toBeDisabled();
+      const discard = { name: ar ? "مسح المسودات" : "Clear drafts", exact: true };
       const line = page.getByRole("main").getByRole("listitem").filter({ hasText: "000510" });
       await expect(line).toBeVisible();
+      const draft = line.getByText(ar ? "مسودتك" : "Your draft", { exact: true }).locator("..").locator("dd");
+      await expect(draft).toHaveText("5");
+      await page.reload();
+      await expect(draft).toHaveText("5");
+      await expect(page.getByRole("button", approve)).toBeDisabled();
+      await expect(page.getByRole("button", cancel)).toHaveCount(0);
       await expect(line.getByText(ar ? "الفرق" : "Difference", { exact: true }).locator("..").locator("dd")).toHaveText("-2");
       await expect(line.getByText(ar ? "الفعلي" : "Counted", { exact: true }).locator("..").locator("dd")).toHaveText("8");
+      await page.getByRole("button", discard).click();
+      await page.getByRole("dialog").getByRole("button", discard).click();
+      await expect(draft).toHaveCount(0);
+      await expect(page.getByRole("button", approve)).toBeEnabled();
       await expect(page.getByRole("button", cancel)).toBeEnabled();
       expect(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.includes("pos.count.")))).toEqual([]);
       if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/manager-review-" + locale + ".png" });
@@ -258,3 +269,57 @@ for (const locale of ["ar", "en"] as const) {
     } finally { await counter.close(); }
   });
 }
+
+test.describe("enlarged count entry", () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 568 } });
+  for (const locale of ["ar", "en"] as const) {
+    test("keeps the item and total together · " + locale, async ({ page, request }) => {
+      const ar = locale === "ar";
+      const { post, product, session } = await stock(request);
+      const count = await post("/stock-counts", { type: "cycle", name: "Shelf", productIds: [product.id] });
+      await visit(page, session.token, "/stock-counts?count=" + count.id, locale);
+      const scanner = page.locator("main [data-barcode]");
+      await expect(page.locator("[data-scan-ready]")).toHaveAttribute("data-scan-ready", "true");
+      await page.evaluate(async () => {
+        document.documentElement.style.fontSize = "200%";
+        await document.fonts.ready;
+      });
+      const quantity = page.getByRole("textbox", { name: ar ? /الفعلي.*حليب/ : /Counted.*Milk/ });
+      const save = page.getByRole("button", { name: ar ? "حفظ العد" : "Save counts" });
+      const checkLayout = async (step: string) => {
+        if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/" + step + "-" + locale + ".png" });
+        expect(await page.getByRole("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await expect(save).toBeInViewport({ ratio: 1 });
+      };
+      await scanner.fill("000510");
+      await scanner.press("Enter");
+      await expect(quantity).toHaveValue("1");
+      await checkLayout("each");
+      await page.getByRole("button", { name: "+1", exact: true }).tap();
+      await expect(quantity).toHaveValue("2");
+      await page.getByRole("button", { name: ar ? "تراجع" : "Undo", exact: true }).tap();
+      await expect(quantity).toHaveValue("1");
+      await page.getByRole("button", { name: ar ? "إدخال المجموع" : "Enter total" }).tap();
+      await scanner.fill("000510");
+      await scanner.press("Enter");
+      await expect(quantity).toBeFocused();
+      await quantity.fill("٨");
+      const line = page.getByRole("main").getByRole("listitem").filter({ hasText: "000510" });
+      const name = line.getByText(ar ? "حليب" : "Milk", { exact: true });
+      await checkLayout("total");
+      for (const control of [name, quantity]) {
+        await expect(control).toBeInViewport({ ratio: 1 });
+        expect(await control.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.bottom - 2));
+        })).toBeTruthy();
+      }
+      await quantity.press("Enter");
+      await expect(scanner).toBeFocused();
+      await save.tap();
+      await expect(page.getByRole("button", { name: ar ? "إرسال للمراجعة" : "Submit for review" })).toBeEnabled();
+      await page.reload();
+      await expect(quantity).toHaveValue("8");
+    });
+  }
+});

@@ -375,6 +375,62 @@ class CatalogInventoryApiTest extends TestCase
         $this->assertDatabaseCount('products', 2);
     }
 
+    public function test_stock_adjustment_rechecks_the_scanned_identifier_but_replays_the_original_movement(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $category = $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $product = $store->products()->create([
+            'category_id' => $category->id, 'name' => 'Water', 'price' => 3, 'cost' => 1, 'barcode' => '000123',
+            'unit' => 'piece', 'track_stock' => true, 'stock_qty' => 1, 'active' => true,
+        ]);
+        $path = '/api/v1/products/'.$product->id.'/stock-movements';
+        $body = ['delta' => -1, 'reason' => 'damage', 'expectedScanCode' => '٠٠٠١٢٣'];
+        $this->withToken($token)->withHeader('Idempotency-Key', 'damaged')->postJson($path, $body)->assertCreated();
+        $product->update(['barcode' => '123']);
+        $this->postJson($path, $body)->assertOk();
+        $this->withHeader('Idempotency-Key', 'outdated')->postJson($path, ['delta' => 1, 'reason' => 'restock'] + $body)
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['expectedScanCode']]]);
+        $this->assertSame(0.0, $product->refresh()->stock_qty);
+        $this->assertSame(1, $product->stockMovements()->count());
+    }
+
+    public function test_stock_and_bulk_edits_reject_changed_sale_units_under_the_write_lock(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $category = $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $create = fn ($name) => $store->products()->create([
+            'category_id' => $category->id, 'name' => $name, 'price' => 10, 'cost' => 5,
+            'unit' => 'kg', 'track_stock' => true, 'stock_qty' => 0, 'active' => true,
+        ]);
+        $dates = $create('Jericho dates');
+        $oil = $create('Olive oil');
+        $path = '/api/v1/products/'.$oil->id;
+        $this->withToken($token)->patchJson($path, ['unit' => 'liter', 'expectedSaleUnit' => 'kg', 'lowStockThreshold' => 0])
+            ->assertOk()->assertJsonPath('data.unit', 'liter');
+
+        foreach (['set_price' => 1000, 'set_cost' => 500] as $operation => $cents) {
+            $this->withHeader('Idempotency-Key', $operation)->patchJson('/api/v1/products/bulk', [
+                'productIds' => [$dates->id, $oil->id], 'operation' => $operation, 'value' => 12,
+                'expectedValues' => [$dates->id => $cents, $oil->id => $cents],
+                'expectedSaleUnits' => [$dates->id => 'kg', $oil->id => 'kg'],
+            ])->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['expectedSaleUnits']]]);
+        }
+        foreach ([$dates, $oil] as $product) {
+            $this->assertSame(10.0, $product->refresh()->price);
+            $this->assertSame(5.0, $product->cost);
+        }
+
+        $movement = ['delta' => 12, 'reason' => 'restock', 'expectedSaleUnit' => 'kg'];
+        $this->withHeader('Idempotency-Key', 'old-unit')->postJson($path.'/stock-movements', $movement)
+            ->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['expectedSaleUnit']]]);
+        $this->assertSame(0, $oil->stockMovements()->count());
+        $movement['expectedSaleUnit'] = 'liter';
+        $this->withHeader('Idempotency-Key', 'reviewed-unit')->postJson($path.'/stock-movements', $movement)->assertCreated();
+        $this->postJson($path.'/stock-movements', $movement)->assertOk();
+        $this->assertSame(1, $oil->stockMovements()->count());
+        $this->assertSame(12.0, $oil->refresh()->stock_qty);
+    }
+
     public function test_bulk_price_change_has_one_effect_and_preserves_exact_cents(): void
     {
         [$store, , $token] = $this->merchant('owner');
@@ -491,6 +547,21 @@ class CatalogInventoryApiTest extends TestCase
         $this->postJson('/api/v1/products/'.$first['id'].'/archive')->assertOk();
         $this->postJson('/api/v1/products/import/preview', ['rows' => [$rows[0]], 'policy' => 'update'])
             ->assertOk()->assertJsonPath('data.rows.0.errors.0', 'archived_product');
+    }
+
+    public function test_quantity_grouping_cannot_rescale_imported_stock_thresholds_or_costs(): void
+    {
+        [$store, , $token] = $this->merchant('owner');
+        $store->categories()->create(['name' => 'Food', 'active' => true]);
+        $row = [
+            'name' => 'Olive oil', 'category' => 'Food', 'price' => '١٢٫٥٠', 'unit' => 'liter',
+            'trackStock' => 'yes', 'openingQty' => '١٢،٠٠٠', 'lowStockThreshold' => '٣،٠٠٠',
+            'costAmount' => '١٠٠', 'costQuantity' => '١٢،٠٠٠',
+        ];
+        $this->withToken($token)->postJson('/api/v1/products/import/preview', ['policy' => 'create', 'rows' => [$row]])
+            ->assertOk()->assertJsonPath('data.summary.invalid', 1)
+            ->assertJsonFragment(['errors' => ['lowStockThreshold_invalid', 'openingQty_invalid', 'cost_basis_invalid']]);
+        $this->assertSame(0, $store->products()->count());
     }
 
     public function test_import_new_stock_is_traceable_to_one_batch_and_recovers_a_lost_response(): void

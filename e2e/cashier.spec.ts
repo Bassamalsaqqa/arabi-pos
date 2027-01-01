@@ -65,6 +65,32 @@ async function startCashier(request: APIRequestContext, page: Page, locale: "ar"
 }
 
 for (const locale of ["ar", "en"] as const) {
+  test(`${locale} cashier corrects the last scan and asks for help without losing the ticket`, async ({ page, request }) => {
+    const ar = locale === "ar";
+    await page.setViewportSize({ width: 390, height: 844 });
+    await startCashier(request, page, locale);
+    const writes: string[] = [];
+    page.on("request", req => {
+      if (req.method() !== "GET" && /\/(products|orders)(\/|$)/.test(req.url())) writes.push(req.method());
+    });
+    const search = page.locator(".till-search input");
+    await scan(page);
+    await scan(page);
+    const added = page.getByTestId("ticket-add");
+    await expect(added).toContainText(/2|٢/);
+    await page.getByRole("button", { name: ar ? "تراجع عن المسح" : "Undo scan" }).click();
+    await expect(search).toBeFocused();
+    await scan(page, "009999");
+    await expect(page.getByText(ar ? /اطلب مساعدة/ : /Show this code to a manager/)).toBeVisible();
+    await expect(page.getByRole("button", { name: ar ? "إضافة منتج" : "Add product" })).toHaveCount(0);
+    await expect(search).toHaveValue("009999");
+    await page.keyboard.type("000003");
+    await page.keyboard.press("Enter");
+    await expect(added).toContainText(/2|٢/);
+    await expect(search).toHaveValue("");
+    expect(writes).toEqual([]);
+  });
+
   test(`${locale} cashier sees items, controls and change at twelve counter sizes`, async ({ page, request }) => {
     test.setTimeout(100_000);
     const requests: string[] = [];
@@ -83,6 +109,7 @@ for (const locale of ["ar", "en"] as const) {
         const change = page.getByTestId("change-due");
         await expect(change).toContainText("7.00");
         await expect(change).toBeInViewport({ ratio: 1 });
+        await expect(page.locator(".till-line-actions > div > bdi")).toBeInViewport({ ratio: 1 });
         await expect(page.locator(".pos-action-primary")).toBeEnabled();
         expect(await page.locator(".till-payment").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
         if (process.env.POS_EVIDENCE_DIR) {

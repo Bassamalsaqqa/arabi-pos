@@ -5,10 +5,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ReceiptText, Wallet, PauseCircle } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/app/AuthProvider";
+import { hasAbility } from "@/app/abilities";
+import { useTillBranchGuard } from "@/app/useBranchSelection";
 import { useStore } from "@/app/StoreProvider";
 import { useNetworkStatus } from "@/app/NetworkStatusProvider";
 import { ManagerApprovalDialog } from "@/features/auth/ManagerApprovalDialog";
 import { RecordedTenders } from "@/components/RecordedTenders";
+import { QuickProduct } from "@/components/QuickProduct";
 import { saleReview } from "@/utils/saleReview";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -22,7 +25,10 @@ import { scanEvent, ScanFeedbackContext } from "@/hooks/useScannerGuard";
 import { measuredUnit, readMoney, toWesternDigits } from "@/utils/numbers";
 import { createClientId } from "@/utils/runtime";
 import { catalogName, stockLabel } from "@/utils/catalog";
+import { codeKey, matchesCode, resolveScan } from "@/utils/resolveScan";
 import type { Order, Product } from "@/types";
+import { BarcodeScanDialog } from "./components/BarcodeScanDialog";
+import { ScanFeedback } from "./components/ScanFeedback";
 import { TicketFeedback } from "./components/TicketFeedback";
 import { CartPanel } from "./components/CartPanel";
 import { TicketQuantities } from "./ticketQuantities";
@@ -69,7 +75,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   const { t, locale } = useI18n();
   const money = useMoney();
   const navigate = useNavigate();
-  const { user, register, restricted } = useAuth();
+  const { user, register, restricted, selectedStore, abilities } = useAuth();
   const { store } = useStore();
   const network = useNetworkStatus();
   const qc = useQueryClient();
@@ -102,6 +108,13 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   };
   const [lastReceipt, setLastReceipt] = useState<Order | null>(null);
   const [scans, setScans] = useState(0);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanError, setScanError] = useState<string>();
+  const [createCode, setCreateCode] = useState<string>();
+  const openScanner = useCallback(() => {
+    setScanError(undefined);
+    setScannerOpen(true);
+  }, []);
   const [pane, setPane] = useState<"products" | "ticket" | "pay">("products");
   const [separatePayment, setSeparatePayment] = useState(false);
   const activePane = pane === "pay" && !separatePayment ? "ticket" : pane;
@@ -188,7 +201,9 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   });
 
   const reconcileClaim = needsRegister && claims.ended && !!cart.snapshot.heldOrderId;
-  const busy = restricted || (!ready && !reconcileClaim) || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval.review || !claims.exclusive;
+  const switching = useTillBranchGuard(cart.storageFailed || checkout.corrupt || hold.corrupt
+    ? t("pos.storageFailed") : scans ? t("pos.scan.lookup") : undefined);
+  const busy = switching || restricted || (!ready && !reconcileClaim) || checkout.busy || !!checkout.pending || checkout.corrupt || hold.isPending || hold.unresolved || hold.corrupt || cart.stale || claims.pending || !!approval.review || !claims.exclusive;
   const discountIssue = invalidDiscount(cart.lines, cart.orderDiscount);
   const groupStatus = modifiers.fetchStatus !== "idle" || modifiers.isPending ? "loading" : modifiers.isError ? "error" : undefined;
   const waitingForOptions = !!groupStatus
@@ -243,11 +258,17 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     });
   }, []);
   const canAdd = (item: Product) => lineAvailable(item, quantities, measuredUnit(item.unit) ? 0.001 : 1);
+  const rejectScan = (message: string) => {
+    setScanError(message);
+    toast.error(message);
+  };
   const onProductClick = (product: Product, scan?: BarcodeScan) => {
     if (busy || modifierProduct || !session) return;
     if (cart.locked || cart.paidCash) { toast.error(t("pos.countedPayment")); return; }
-    if (!canAdd(product)) { toast.error(t("pos.stock.out")); return; }
+    if (!canAdd(product)) { rejectScan(t("pos.stock.out")); return "excess" as const; }
+    setScanError(undefined);
     if (needsOptions(product)) {
+      setScannerOpen(false);
       // Reserve this turn even while the groups load. Only confirmation adds the item.
       let resolve!: () => void;
       const done = new Promise<void>(finish => { resolve = finish; });
@@ -264,17 +285,22 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
   // A lookup or queued scan must not outlive an interruption or a change of shift.
   useLayoutEffect(() => {
     scanGeneration.current++;
+    setScannerOpen(false);
+    setCreateCode(undefined);
     if (options.current) closeOptions();
   }, [scanSession, closeOptions]);
   const active = useRef(true);
   const choose = useRef(onProductClick);
   const canResumeSearch = !!scanSession && !cart.locked && !cart.paidCash && !cart.otherPayment && !cart.storageFailed && claims.valid;
-  const committed = useRef({ catalog, canAdd, canResumeSearch });
+  const canCreate = !restricted && selectedStore?.id === storeId && hasAbility(abilities, "catalog.write");
+  const snapshot = { catalog, canAdd, canResumeSearch, addition: cart.addition, storageFailed: cart.storageFailed };
+  const committed = useRef(snapshot);
   useLayoutEffect(() => {
     active.current = true;
     return () => { active.current = false; options.current?.resolve(); acceptBarcode.current?.(); };
   }, []);
-  const handleScanCode = (text: string) => {
+  type ScanResult = "accepted" | "rejected" | "ambiguous" | "excess" | "measurement" | "recognized";
+  const handleScanCode = (text: string, expected?: Product, report?: (result: ScanResult) => void) => {
     const code = toWesternDigits(text).trim();
     if (!code) return;
     // A keyboard wedge can still send F9 while the product controls are hidden.
@@ -289,14 +315,28 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       warn("pos.scan.notReady");
       return false;
     };
-    const key = code.toLowerCase();
-    const matches = catalog.codes.get(key);
+    const key = codeKey(code);
+    // "Use existing product" follows a registration race. Verify the exact
+    // product the operator just reviewed against the till's current lookup.
+    const matches = expected ? undefined : catalog.codes.get(key);
     const restoreSearch = clearSearch.current?.();
     // Commit each plain scan before the next barcode checks combined stock.
     // With no lookup or choice pending there is no wait to lock the till for.
-    const addScan = (item: Product, scan: BarcodeScan) => needsOptions(item)
-      ? choose.current(item, scan)
-      : flushSync(() => choose.current(item, scan));
+    const addScan = (item: Product, scan: BarcodeScan) => {
+      const before = committed.current.addition;
+      const result = needsOptions(item) ? choose.current(item, scan) : flushSync(() => choose.current(item, scan));
+      if (result === "excess") {
+        report?.("excess");
+        return;
+      }
+      if (result) {
+        report?.(measuredUnit(item.unit) ? "measurement" : "recognized");
+        return result;
+      }
+      // Admission can still fail after lookup (another till, storage or row limit).
+      const { addition, storageFailed } = committed.current;
+      if (addition && addition !== before && addition.code === code && !storageFailed) report?.("accepted");
+    };
     if (!scanQueue.current && !options.current && matches?.length === 1 && !needsOptions(matches[0])) {
       addScan(matches[0], { code, items: matches, source: catalog });
       return;
@@ -307,17 +347,24 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
       if (!stillCurrent()) return;
       // Keep a known barcode bound to the products that owned it when scanned.
       const source = matches ? catalog : committed.current.catalog;
-      const local = source.codes.get(key);
-      const items = local ?? (await api.products.matches(code)).filter(p => p.active && p.storeId === storeId);
+      const local = expected ? undefined : source.codes.get(key);
+      const items = local ?? await api.products.matches(code);
       if (!stillCurrent()) return;
-      if (!items.length) {
+      // An inconsistent reply is neither a saleable match nor a free code.
+      if ((!local && items.some(p => p.storeId !== storeId || !p.active || !matchesCode(p, code)))
+        || (expected && (items.length !== 1 || items[0].id !== expected.id || items[0].unit !== expected.unit))) {
         restoreSearch?.(code);
+        rejectScan(t("pos.scan.changed", { code }));
+        return;
+      }
+      if (!items.length) {
+        if (restoreSearch?.(code, true)) setScannerOpen(false);
         toast.error(t("pos.scan.notFound"));
         return;
       }
-      if (!local) void productQuery.refetch();
+      if (!local && !expected) void productQuery.refetch();
       const scan = { code, source, items };
-      let selected = items.length === 1 ? items[0] : undefined;
+      let selected = expected ?? (items.length === 1 ? items[0] : undefined);
       // Keep this turn until the cashier accepts a still-current price or cancels.
       while (stillCurrent()) {
         // A tile can open its options while the barcode lookup is in flight.
@@ -327,7 +374,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         }
         const latest = currentScanItems(scan, committed.current.catalog);
         if (!latest) {
-          toast.error(t("pos.scan.changed", { code }));
+          rejectScan(t("pos.scan.changed", { code }));
           return;
         }
         const current = latest.find(p => p.id === selected?.id);
@@ -337,31 +384,53 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
         }
         // A price prompt with no available unit would block every later scan.
         if (current && !committed.current.canAdd(current)) {
-          toast.error(t("pos.stock.out"));
+          report?.("excess");
+          rejectScan(t("pos.stock.out"));
           return;
         }
+        report?.(current ? "recognized" : "ambiguous");
         selected = await new Promise<Product | undefined>(resolve => {
           acceptBarcode.current = resolve;
+          setScannerOpen(false);
           setBarcodeChoice({ code, items: current ? [current] : latest });
         });
         if (!selected) return;
       }
-    }).catch(() => { if (stillCurrent()) toast.error(t("common.loadError")); })
+    }).catch(() => {
+      if (!stillCurrent()) return;
+      restoreSearch?.(code);
+      rejectScan(t("common.loadError"));
+    })
       .finally(() => {
         if (scanQueue.current === pending) scanQueue.current = undefined;
         if (active.current) setScans(n => n - 1);
       });
     scanQueue.current = pending;
+    return pending;
   };
   const scan = useRef(handleScanCode);
+  const undoLastScan = !blocked && !scannerOpen && cart.addition?.code ? cart.undoScan : undefined;
+  const undo = useRef(undoLastScan);
   // Keep grid callbacks stable while clicks and queued scans use the latest committed ticket and locks.
   useLayoutEffect(() => {
-    committed.current = { catalog, canAdd, canResumeSearch };
+    committed.current = snapshot;
     choose.current = onProductClick;
     scan.current = handleScanCode;
+    undo.current = undoLastScan;
   });
   const chooseProduct = useCallback((product: Product) => choose.current(product), []);
-  const scanCode = useCallback((code: string) => scan.current(code), []);
+  const scanCode = useCallback((code: string) => { void scan.current(code); }, []);
+  const cameraScan = useCallback((code: string) => new Promise<ScanResult>(resolve => {
+    // Resolve on a prompt even though the queue waits for the cashier's decision.
+    const pending = scan.current(code, undefined, resolve);
+    void Promise.resolve(pending).then(() => resolve("rejected"), () => resolve("rejected"));
+  }), []);
+  const undoScan = useCallback(() => {
+    undo.current?.();
+    setScanError(undefined);
+  }, []);
+  const lastCode = scannerOpen && cart.addition?.code;
+  const repeat = lastCode && resolveScan(catalog.codes.get(codeKey(lastCode)) ?? [], lastCode);
   useLayoutEffect(() => {
     const receive = (event: Event) => scanCode((event as CustomEvent<string>).detail);
     window.addEventListener(scanEvent, receive);
@@ -525,7 +594,10 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
             <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} products={products}
               categories={categoryQuery.data ?? []} categoryId={activeCategoryId} onCategory={setCategory}
               searchIndex={catalog.search} clearSearchRef={clearSearch} onProductClick={chooseProduct}
-              onScanCode={scanCode} searchInputRef={searchInputRef} money={money} />
+              onUndoScan={undoLastScan && undoScan}
+              onScanCode={scanCode} onOpenScanner={canResumeSearch ? openScanner : undefined}
+              onCreate={canCreate && canResumeSearch ? setCreateCode : undefined}
+              searchInputRef={searchInputRef} money={money} />
           </TicketQuantities.Provider>
         </div>
         <CartPanel compactPayment={activePane === "pay"} storeReady={!!store} cart={{ ...cart, canComplete }} cashReturn={cashReturn} productsById={catalog.byId}
@@ -537,6 +609,27 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           }}
           onClear={claims.clear} claimEnded={claims.ended} />
       </div>
+      {scannerOpen && canResumeSearch && <BarcodeScanDialog pending={scans > 0} onClose={() => setScannerOpen(false)} onSubmit={cameraScan}>
+        <ScanFeedback cart={cart} pending={scans > 0} error={scanError}
+          onUndo={cart.undoScan && (() => { cart.undoScan?.(); setScanError(undefined); })}
+          onRepeat={lastCode && repeat && repeat !== "ambiguous" && repeat.id === cart.addition?.product.id
+            && !needsOptions(repeat) && canAdd(repeat) && !reviewRequired ? () => scanCode(lastCode) : undefined} />
+      </BarcodeScanDialog>}
+      {createCode && canCreate && <QuickProduct code={createCode}
+        onClose={() => setCreateCode(undefined)}
+        onCreated={product => {
+          setCreateCode(undefined);
+          if (!active.current || product.storeId !== storeId) return;
+          // New products start at zero. Only an explicitly chosen, already
+          // stocked product can go through the scan queue.
+          void productQuery.refetch({ cancelRefetch: false });
+          if (product.trackStock && !product.stockQty) {
+            clearSearch.current?.();
+            focusSearch();
+            toast.info(locale === "ar" ? "تم الحفظ. سجّل استلام المخزون قبل البيع." : "Saved. Receive stock before selling this item.");
+          } else if (committed.current.canResumeSearch) scan.current(createCode, product);
+          else warn("pos.scan.notReady");
+        }} />}
       {barcodeChoice && <Dialog open onOpenChange={open => { if (!open) selectBarcode(); }}>
         <DialogContent data-modifier-options="" onCloseAutoFocus={event => {
           event.preventDefault();
@@ -596,9 +689,9 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
           else if (approval.review?.kind === "hold") hold.submit(grant.token);
           else if (cart.canComplete && claims.valid && !cart.storageFailed) checkout.submit(cart.snapshot, grant.token);
         }} />}
-      {!lastReceipt && needsRegister && !reconcileClaim && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
+      {!switching && !lastReceipt && needsRegister && !reconcileClaim && !checkout.pending && !hold.unresolved && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
         assign={!register && cart.lines.length ? cart.snapshot : undefined} />}
-      {!lastReceipt && shift.isSuccess && !session && !checkout.pending && !hold.unresolved && !shift.isFetching && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
+      {!switching && !lastReceipt && shift.isSuccess && !session && !checkout.pending && !hold.unresolved && !shift.isFetching && <OpenSessionDialog open onClose={() => navigate("/cash-sessions")}
         submitting={openSession.isPending} onSubmit={(openingFloat, note) => openSession.mutate({ openingFloat, note })} />}
       {lastReceipt && store && <ReceiptDialog key={lastReceipt.id} order={lastReceipt} autoPrint={store?.settings?.receipt.autoPrint ?? false}
         onClose={() => { setLastReceipt(null); focusSearch(); }} />}

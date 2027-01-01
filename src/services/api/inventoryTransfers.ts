@@ -1,16 +1,17 @@
+import { stockCostSnapshot } from "./costs.mock";
 import type { InventoryTransfer, InventoryTransferDraftInput, InventoryTransferReceiptInput, InventoryTransferItem, Product, TransferResolutionInput } from "@/types";
-import { fitsUnit, toWesternDigits } from "@/utils/numbers";
+import { fitsUnit } from "@/utils/numbers";
+import { codeKey as code } from "@/utils/resolveScan";
 import { qtyUnits } from "@/utils/purchases";
 import { inventoryTransfers, products, stores } from "./mockData";
 import { getCurrentStoreId, getCurrentUser, ok, uid } from "./_utils";
-import { recordStock } from "./stock.mock";
+import { recordStock, scanStillMatches } from "./stock.mock";
 
 function check(condition: unknown): asserts condition {
   if (!condition) throw new Error("transfer/invalid");
 }
 const dispatchCurrency = new WeakMap<InventoryTransfer, string>();
 const now = () => new Date().toISOString();
-const code = (s?: string) => toWesternDigits(s ?? "").toLowerCase().trim();
 
 function branch(id: string) {
   const user = getCurrentUser();
@@ -41,23 +42,22 @@ function match(storeId: string, row: Pick<Product, "sku" | "barcode" | "unit">) 
   return found ? p : undefined;
 }
 
-function transferCost(product: Product) {
-  return { unitCostSnapshot: product.cost ?? null, costRounded: !!product.costBasis };
-}
-
 function build(data: InventoryTransferDraftInput, existing?: InventoryTransfer): InventoryTransfer {
   const from = branch(getCurrentStoreId());
   const to = branch(data.destinationStoreId);
   if (from.currency !== to.currency) throw new Error("transfer/currency");
   check(from.id !== to.id && data.items.length && new Set(data.items.map(i => i.productId)).size === data.items.length);
-  const items = data.items.map(({ productId, quantity }) => {
+  const items = data.items.map(({ productId, quantity, expectedSaleUnit, scannedCodes }) => {
     const product = source(productId);
+    if ((expectedSaleUnit !== undefined && expectedSaleUnit !== (product.unit ?? "piece")) || !scanStillMatches(product, scannedCodes)) {
+      throw new Error("transfer/rescan");
+    }
     check(quantity > 0 && fitsUnit(quantity, product.unit));
     const destination = match(to.id, product);
     return {
       id: uid("ti"), sourceProductId: product.id, destinationProductId: destination?.id,
       productName: product.name, productNameAr: product.nameAr, sku: product.sku, barcode: product.barcode, unit: product.unit ?? "piece",
-      ...transferCost(product), requestedQuantity: quantity, sentQuantity: 0, receivedQuantity: 0, destinationMatched: !!destination,
+      ...stockCostSnapshot(product), requestedQuantity: quantity, sentQuantity: 0, receivedQuantity: 0, destinationMatched: !!destination,
       inTransitQuantity: 0, receivableQuantity: 0, rejectedQuantity: 0, returnedQuantity: 0, damagedQuantity: 0, missingQuantity: 0,
     };
   });
@@ -110,12 +110,13 @@ function send(id: string, revision: number) {
   const changes = next.items.map(row => {
     const product = source(row.sourceProductId);
     const target = match(destination.id, row);
+    check(scanStillMatches(product, [row.sku, row.barcode].filter((value): value is string => !!value)));
     check(target && !seen.has(target.id) && (!row.destinationProductId || row.destinationProductId === target.id) &&
       product.barcode === row.barcode && product.sku === row.sku && (product.unit ?? "piece") === row.unit);
     seen.add(target.id);
     row.destinationProductId = target.id;
     row.destinationMatched = true;
-    Object.assign(row, transferCost(product));
+    Object.assign(row, stockCostSnapshot(product));
     row.sentQuantity = row.requestedQuantity;
     recalculate(row);
     return { product, delta: -row.sentQuantity, reason: "transfer_out" as const, transferItem: row, note: next.transferNumber };

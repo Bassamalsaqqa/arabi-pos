@@ -45,6 +45,21 @@ async function parseResponse(response: Response) {
   return response.json() as Promise<unknown>;
 }
 
+// Branch selection replaces the current session. A focus read can see the
+// previous session expire while the successful response is still in transit.
+let selectingBranch: Promise<unknown> | undefined;
+
+export async function selectMerchantBranch<T>(select: () => Promise<T>): Promise<T> {
+  if (selectingBranch) throw new Error("Branch selection in progress");
+  try {
+    const result = select();
+    selectingBranch = result;
+    return await result;
+  } finally {
+    selectingBranch = undefined;
+  }
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   if (runtimeConfig.apiMode !== "remote") {
     throw new Error("apiRequest is only available when VITE_API_MODE=remote");
@@ -85,6 +100,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
   const payload = await parseResponse(response);
   const reason = (payload as ApiErrorBody | null)?.error?.code;
+  if (response.status === 401 && method === "GET" && options.auth === "merchant" && selectingBranch) {
+    // Always reject the read. Only expire the session if it still owns this
+    // request after selection settles. Never retry reads on a different branch.
+    await selectingBranch.catch(() => undefined);
+  }
   const revoked = response.status === 403 && ["tenant_suspended", "account_inactive", "role_changed"].includes(reason ?? "");
   if ((response.status === 401 || revoked) && options.auth && headers.get("Authorization") === "Bearer " + authTokens.get(options.auth)) {
     authTokens.clear(options.auth);

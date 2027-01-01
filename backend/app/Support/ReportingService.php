@@ -12,8 +12,17 @@ use Illuminate\Support\Facades\DB;
 
 final class ReportingService
 {
-    // Damaged or discarded returns give the buyer money but restore no asset.
-    public const RECOVERS_COST = "o.refund_of_order_id IS NULL OR i.return_disposition = 'restock' OR i.return_disposition IS NULL";
+    // At 2^46 currency units consecutive cents can collapse into the same JSON number.
+    private const CENT_PRECISION_LIMIT = (1 << 46) * 100;
+
+    // Match ReturnStock::lines even for older clients that requested a restock
+    // on untracked goods. Only pre-snapshot rows need original sale evidence.
+    // Missing dispositions retain the separate uncertain_returns check below.
+    public const RECOVERS_COST = "o.refund_of_order_id IS NULL OR i.return_disposition IS NULL OR
+        (i.return_disposition = 'restock' AND (i.stock_tracked = 1 OR
+            (i.stock_tracked IS NULL AND EXISTS (SELECT 1 FROM stock_movements sm
+                WHERE sm.store_id = o.store_id AND sm.product_id = i.product_id
+                AND sm.reference_id = o.refund_of_order_id AND sm.reference_type = 'order' AND sm.reason = 'sale'))))";
 
     private const ITEM_TOTALS = 'COUNT(*) AS line_count,
         COUNT(CASE WHEN (i.cost_basis_units IS NULL AND i.cost_basis_cents IS NULL)
@@ -44,6 +53,8 @@ final class ReportingService
                 'totalCash' => $net['cash'], 'totalCard' => $net['card'], 'totalDebt' => $net['debt'], 'totalCredit' => $net['store_credit'],
                 'totalDiscount' => $summary['discountAmount'], 'totalExpenses' => $summary['expenseAmount'],
                 'estimatedProfit' => $summary['estimatedProfit'],
+                'inventoryLosses' => $summary['inventoryLosses'],
+                'estimatedProfitAfterLosses' => $summary['estimatedProfitAfterLosses'],
                 'topProducts' => $this->items($ledger, $costs, false, $allProducts ? null : 5)->map(fn (array $row) => [
                     'productId' => $row['id'], 'name' => $row['name'], 'unit' => $row['unit'], 'nameAr' => $row['nameAr'],
                     'quantity' => $row['quantity'], 'total' => $row['sales'],
@@ -53,12 +64,12 @@ final class ReportingService
         });
     }
 
-    public function exceptions(Store $store, CarbonImmutable $date): array
+    public function exceptions(Store $store, CarbonImmutable $date, bool $dashboard = false): array
     {
-        return DB::transaction(function () use ($store, $date) {
+        return DB::transaction(function () use ($store, $date, $dashboard) {
             $ledger = new PeriodLedger($store, StoreTime::rangeBoundsUtc($store, $date, $date));
 
-            return ReportExceptions::for($ledger, $date->toDateString() === StoreTime::today($store), false);
+            return ReportExceptions::for($ledger, $date->toDateString() === StoreTime::today($store), false, $dashboard);
         });
     }
 
@@ -113,6 +124,13 @@ final class ReportingService
         $costs = $items->fractional_lines ? new DiscountedCosts($this->lines($ledger)) : null;
         $margin = (int) $items->documents === $sales['orders'] + $sales['refunds']
             + $sales['priorVoidCount'] && (int) $items->sales_cents === Money::cents($sales['totalSales']) ? $this->margin($items, $costs) : null;
+        $profit = $margin === null ? null : Money::cents($margin) - Money::cents($activity['expenseAmount']);
+        $inventory = $ledger->inventoryLosses();
+        $losses = $inventory['cents'];
+        if ($losses !== null && abs($losses) >= self::CENT_PRECISION_LIMIT) {
+            $losses = null;
+        }
+        $afterLosses = $profit === null || $losses === null ? null : $profit - $losses;
         $summary = [
             'netSales' => $sales['totalSales'], 'grossSales' => $sales['grossSales'],
             'orderCount' => $sales['orders'], 'averageOrderValue' => $sales['averageSale'],
@@ -124,12 +142,15 @@ final class ReportingService
             ...$activity,
             'costKnownLines' => (int) $items->known_lines, 'costLines' => (int) $items->line_count,
             'grossMargin' => $margin,
-            'estimatedProfit' => $margin === null ? null : Money::decimal(Money::cents($margin) - Money::cents($activity['expenseAmount'])),
+            'estimatedProfit' => $profit === null ? null : Money::decimal($profit),
+            'inventoryLosses' => $losses === null ? null : Money::decimal($losses),
+            'estimatedProfitAfterLosses' => $afterLosses === null || abs($afterLosses) >= self::CENT_PRECISION_LIMIT
+                ? null : Money::decimal($afterLosses),
         ];
         $payments = collect(['cash' => 'cashSales', 'card' => 'cardSales', 'debt' => 'debtSales', 'store_credit' => 'storeCreditSales'])
             ->map(fn ($key, $method) => ['method' => $method, 'amount' => $sales[$key]])->values();
 
-        return ['summary' => $summary, 'payments' => $payments];
+        return ['summary' => $summary, 'payments' => $payments, 'hasInventoryAdjustments' => $inventory['active']];
     }
 
     private function range(CarbonImmutable $from, CarbonImmutable $to): array

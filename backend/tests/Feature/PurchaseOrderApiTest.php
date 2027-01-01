@@ -23,6 +23,67 @@ class PurchaseOrderApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_draft_rechecks_original_unit_and_scan_ownership_before_replacing_lines(): void
+    {
+        [, $product, $path, $line, $draft] = $this->purchase(12, send: false);
+        $product->update(['unit' => 'box', 'barcode' => '001204']);
+        $draft['items'][0]['expectedSaleUnit'] = 'piece';
+        $draft['items'][0]['scannedCodes'] = ['001204'];
+        $this->withHeader('Idempotency-Key', 'changed-unit')->patchJson($path, $draft)
+            ->assertUnprocessable()->assertJsonValidationErrors('items.0.expectedSaleUnit', 'error.fields');
+        $product->update(['unit' => 'piece', 'barcode' => '1204']);
+        $this->withHeader('Idempotency-Key', 'changed-code')->patchJson($path, $draft)
+            ->assertUnprocessable()->assertJsonValidationErrors('items.0.scannedCodes', 'error.fields');
+        $this->getJson($path)->assertOk()->assertJsonPath('data.revision', 1)->assertJsonPath('data.items.0.id', $line);
+    }
+
+    public function test_recheck_receipt_codes_after_retry_lookup_under_the_store_lock(): void
+    {
+        [, $product, $path, $line] = $this->purchase(12);
+        $product->update(['barcode' => '001204', 'sku' => 'B-001']);
+        $input = ['expectedRevision' => 2, 'items' => [[
+            'itemId' => $line, 'acceptedQuantity' => 4, 'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0,
+            'unitCost' => 3, 'scannedCodes' => ['001204', 'b-001'],
+        ]]];
+        $this->withHeader('Idempotency-Key', 'accepted')->postJson("$path/receipts", $input)->assertCreated();
+        $product->update(['barcode' => '1204']);
+        $this->postJson("$path/receipts", $input)->assertOk();
+        $input['expectedRevision'] = 3;
+        $this->withHeader('Idempotency-Key', 'fresh')->postJson("$path/receipts", $input)
+            ->assertUnprocessable()->assertJsonValidationErrors('items', 'error.fields');
+        $this->assertEquals(4, $product->refresh()->stock_qty);
+        $this->assertDatabaseCount('purchase_receipts', 1);
+    }
+
+    public function test_delivery_without_a_prior_order_requires_explicit_complete_review_and_posts_once(): void
+    {
+        [, $product, $path, $line] = $this->purchase(12, send: false);
+        $row = ['itemId' => $line, 'acceptedQuantity' => 10, 'damagedQuantity' => 1, 'rejectedQuantity' => 1, 'backorderedQuantity' => 0, 'unitCost' => 3];
+        $body = ['items' => [$row], 'supplierInvoiceNumber' => 'DEL-1', 'createBill' => true, 'billTotal' => 30];
+        $this->withHeader('Idempotency-Key', 'ordinary')->postJson("$path/receipts", $body)->assertConflict();
+        $body['directDelivery'] = true;
+        $this->withHeader('Idempotency-Key', 'unversioned')->postJson("$path/receipts", $body)->assertUnprocessable();
+        $this->withHeader('Idempotency-Key', 'stale')->postJson("$path/receipts", ['expectedRevision' => 2] + $body)->assertConflict();
+        $body['expectedRevision'] = 1;
+        $partial = $body;
+        $partial['items'][0]['damagedQuantity'] = 0;
+        $this->withHeader('Idempotency-Key', 'partial')->postJson("$path/receipts", $partial)->assertUnprocessable();
+        $partial['items'][0]['backorderedQuantity'] = 1;
+        $this->withHeader('Idempotency-Key', 'backorder')->postJson("$path/receipts", $partial)->assertUnprocessable();
+        $this->assertEquals(0, $product->refresh()->stock_qty);
+        $this->assertDatabaseCount('supplier_bills', 0);
+
+        $receipt = $this->withHeader('Idempotency-Key', 'received')->postJson("$path/receipts", $body)->assertCreated()
+            ->assertJsonPath('data.status', 'received')->assertJsonPath('data.receipts.0.bill.remainingAmount', 30)
+            ->json('data.posting.receiptId');
+        $this->postJson("$path/receipts", $body)->assertOk()->assertJsonPath('data.posting.receiptId', $receipt);
+        $this->assertEquals(10, $product->refresh()->stock_qty);
+        $this->assertDatabaseCount('purchase_receipts', 1);
+        $this->assertDatabaseCount('supplier_bills', 1);
+        $this->assertDatabaseHas('purchase_orders', ['status' => 'received', 'sent_at' => null]);
+        $this->assertDatabaseCount('stock_movements', 1);
+    }
+
     public function test_replay_identifies_the_original_posting_even_after_an_equal_delivery_and_return(): void
     {
         [$store, $product, $path, $line] = $this->purchase(8);

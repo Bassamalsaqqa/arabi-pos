@@ -338,7 +338,10 @@ export interface StockBalance {
   returnedDamaged: number;
 }
 
+export type StockAdjustment = Pick<StockMovement, "delta" | "reason" | "note"> & { expectedSaleUnit?: ProductUnit; expectedScanCode?: string };
+
 export interface StockMovement {
+  costBasis?: Product["costBasis"];
   costRounded?: boolean;
   unitCostSnapshot?: number | null;
   productNameAr?: string;
@@ -516,6 +519,8 @@ export interface CountStartDraft extends CountInput {
 }
 
 export interface CountObservation {
+  /** Undefined only when replaying a pre-version reservation. */
+  reviewVersion: number | undefined;
   scannedCodes?: string[];
   countedQuantity: number;
   revision: number;
@@ -906,12 +911,13 @@ export interface PurchaseOrder extends PurchaseOrderSummary {
 }
 export interface PurchaseOrderDraftInput {
   supplierId: ID; expectedDate?: string; note?: string; expectedRevision?: number;
-  items: { productId: ID; quantity: number; unitCost: number; supplierCostEntered?: true }[];
+  items: { productId: ID; quantity: number; unitCost: number; supplierCostEntered?: true; expectedSaleUnit?: ProductUnit; scannedCodes?: string[] }[];
 }
 export interface PurchaseReceiptInput {
+  directDelivery?: true;
   supplierInvoiceNumber?: string; createBill?: boolean; billDueDate?: string; note?: string;
   expectedRevision: number; billTotal?: number; discountAmount?: number;
-  items: (PurchaseReceiptRow & { supplierCostEntered?: true })[];
+  items: (PurchaseReceiptRow & { supplierCostEntered?: true; scannedCodes?: string[] })[];
 }
 export interface PurchaseBillInput {
   expectedRevision: number; invoiceNumber: string; amount: number; billId?: ID; billDueDate?: string;
@@ -967,7 +973,7 @@ export interface InventoryTransferDraftInput {
   destinationStoreId: ID;
   expectedRevision?: number;
   note?: string;
-  items: Array<{ productId: ID; quantity: number }>;
+  items: Array<{ productId: ID; quantity: number; expectedSaleUnit?: ProductUnit; scannedCodes?: string[] }>;
 }
 
 export interface InventoryTransferReceiptInput {
@@ -1218,7 +1224,10 @@ export interface DailySalesSummary {
   totalDebt: number;
   totalDiscount: number;
   totalExpenses: number;
+  /** Before inventory losses, retained for existing clients. */
   estimatedProfit: number | null;
+  inventoryLosses: number | null;
+  estimatedProfitAfterLosses: number | null;
   topProducts: Array<ReportQuantity & { productId: ID; name: string; nameAr?: string; total: number }>;
   discountBreakdown: Array<{ reasonCode: DiscountReasonCode | "unclassified"; amount: number; count: number | null }>;
 }
@@ -1477,7 +1486,10 @@ export interface ReportSummary {
   costLines: number;
   costKnownLines: number;
   grossMargin: number | null;
+  /** Before inventory losses, retained for existing clients. */
   estimatedProfit: number | null;
+  inventoryLosses: number | null;
+  estimatedProfitAfterLosses: number | null;
 }
 
 export type ReportSummaryMetric = keyof ReportSummary;
@@ -1499,6 +1511,7 @@ export interface ReportException {
 }
 
 export interface SalesRangeReport {
+  hasInventoryAdjustments?: boolean;
   current: CurrentBalances | null;
   asOf: ISODate;
   range: ReportRange;

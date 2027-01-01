@@ -33,7 +33,7 @@ final class ProductCode
     }
 
     /** One lookup for the whole ticket while the caller holds the store lock. */
-    public static function verifyScans(Store $store, array $items): void
+    public static function verifyScans(Store $store, array $items, ?string $errorField = null): void
     {
         $keys = [];
         foreach ($items as $index => $line) {
@@ -62,7 +62,7 @@ final class ProductCode
             foreach ($lines as [$index, $field, $expected]) {
                 // A confirmed choice can disambiguate a legacy collision, but must still own that code.
                 if (! isset($matches[$code][$expected]) || ($field === 'scannedCodes' && count($matches[$code]) !== 1)) {
-                    throw ValidationException::withMessages(["items.$index.$field" => ['The scanned identifier changed. Choose the item again.']]);
+                    throw ValidationException::withMessages([($errorField ?? "items.$index.$field") => ['The scanned identifier changed. Choose the item again.']]);
                 }
             }
         }

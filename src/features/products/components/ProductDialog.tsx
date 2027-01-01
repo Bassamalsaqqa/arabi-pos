@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Minus, Plus } from "lucide-react";
 import { AmountInput } from "@/components/AmountInput";
+import { CameraScan } from "@/components/CameraScan";
 import { Money } from "@/components/Money";
 import { QuantityInput } from "@/components/QuantityInput";
 import { QueryState } from "@/components/QueryState";
@@ -16,9 +17,12 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import type { Category, Product, ProductType, ProductUnit } from "@/types";
+import { cn } from "@/lib/utils";
 import { catalogImage, catalogName } from "@/utils/catalog";
-import { fitsUnit, formatQuantity, quantityDraft, readQuantityDraft } from "@/utils/numbers";
+import { fitsUnit, formatQuantity, quantityDraft, readQuantityDraft, toWesternDigits } from "@/utils/numbers";
 import { costPreview } from "@/utils/purchases";
+import { resolveScan } from "@/utils/resolveScan";
+import { createClientId } from "@/utils/runtime";
 import { PurchaseCost } from "./PurchaseCost";
 import { useCatalogSave } from "@/hooks/useCatalogSave";
 import { changeProductUnit, productChanges, productDraft, readProduct, types, units } from "../utils/productDraft";
@@ -27,6 +31,8 @@ interface Props {
   product?: Product;
   copyFrom?: Product;
   categories: Category[];
+  products?: readonly Product[];
+  canAdjust?: boolean;
   onClose: () => void;
   onChanged: () => void;
 }
@@ -36,6 +42,36 @@ const grid = "grid min-w-0 gap-3 sm:grid-cols-2";
 const toggle = "flex min-h-11 cursor-pointer items-center justify-between gap-3 font-medium";
 const sectionBtn = "flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-2 py-2 text-start text-base font-semibold hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring";
 
+// A phone keyboard can cover the sheet while 100dvh stays unchanged.
+// With little room or a long warning, scroll the entire form as in landscape.
+function useProductSheet(hasNotice: boolean) {
+  const dialog = useRef<HTMLDivElement>(null);
+  const [scrollAll, setScrollAll] = useState(false);
+  useLayoutEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const fit = () => {
+      const sheet = dialog.current;
+      if (!sheet) return;
+      const adjust = window.matchMedia("(max-width: 639px)").matches && view.scale === 1 && view.height < window.innerHeight;
+      sheet.style.bottom = adjust ? Math.max(0, window.innerHeight - view.height - view.offsetTop) + "px" : "";
+      sheet.style.maxHeight = adjust ? `calc(${view.height}px - 1rem)` : "";
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      setScrollAll(adjust && (hasNotice || view.height < 20 * rem));
+      const field = document.activeElement;
+      if (adjust && field instanceof HTMLInputElement && sheet.contains(field)) field.scrollIntoView({ block: "nearest" });
+    };
+    fit();
+    view.addEventListener("resize", fit);
+    view.addEventListener("scroll", fit);
+    return () => {
+      view.removeEventListener("resize", fit);
+      view.removeEventListener("scroll", fit);
+    };
+  }, [hasNotice, scrollAll]);
+  return { dialog, scrollAll };
+}
+
 export function ProductDialog(props: Props) {
   // An explicit reload replaces the whole editing session, including its original unit and retry state.
   const [reload, setReload] = useState<{ product: Product; version: number }>();
@@ -43,7 +79,7 @@ export function ProductDialog(props: Props) {
     onReload={product => setReload({ product, version: (reload?.version ?? 0) + 1 })} />;
 }
 
-function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onReload }: Props & { onReload: (product: Product) => void }) {
+function ProductEditor({ product, copyFrom, products, canAdjust = true, categories, onClose, onChanged, onReload }: Props & { onReload: (product: Product) => void }) {
   const { locale, t } = useI18n();
   const client = useQueryClient();
   const [opened] = useState(() => product && { ...product, costBasis: product.costBasis && { ...product.costBasis } });
@@ -97,7 +133,17 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
     ? productChanges({ ...before, cost: reviewed.cost ?? undefined, costBasis: exactCost }, data) : {};
   const sameName = copyFrom && data && !data.barcode && !data.sku &&
     (["ar", "en"] as const).some(lang => catalogName(copyFrom, lang).trim().toLowerCase() === catalogName(data, lang).trim().toLowerCase());
-  const disabled = unitConflict || !data || !!sameName || (reviewed && !Object.keys(patch).length) || invalidPhoto;
+  const conflict = useMemo(() => {
+    if (!products) return;
+    const codes = { barcode: draft.barcode, sku: draft.sku };
+    for (const key of ["barcode", "sku"] as const) {
+      if (!codes[key].trim() || codes[key] === initial[key]) continue;
+      const match = resolveScan(products, codes[key]);
+      if (match && (match === "ambiguous" || match.id !== opened?.id)) return { key, match };
+    }
+  }, [draft.barcode, draft.sku, initial, opened, products]);
+  const tooLong = draft.barcode.trim().length > 80;
+  const disabled = unitConflict || !data || !!sameName || !!conflict || tooLong || (reviewed && !Object.keys(patch).length) || invalidPhoto;
   const { submit, error, errorKey, pending, resetError } = useCatalogSave(async () => {
     if (!reviewed) return api.products.create(data!);
     const unitSensitive = "unit" in patch || "price" in patch || "cost" in patch
@@ -115,6 +161,7 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
     }
   }, onChanged);
   const stale = errorKey === "catalog.costChanged";
+  const { dialog, scrollAll } = useProductSheet(!!(conflict || error || unitConflict || refresh.data || copyFrom));
   const change = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) => {
     if (error && !stale) resetError();
     setDraft(old => ({ ...old, [key]: value }));
@@ -131,8 +178,8 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
   </label>;
   const costKey = replaceBasis ? "newUnitCost" : "cost";
   const cost = <div className={field}><label htmlFor="product-cost">{t("common.cost")}
-    {replaceBasis && " / " + t(`products.unit.${draft.unit}`)}</label>
-    <AmountInput id="product-cost" value={draft[costKey] ?? ""} onValueChange={v => change(costKey, v)}
+    {" / " + t(`products.unit.${draft.unit}`)}</label>
+    <AmountInput explainMoneyError id="product-cost" value={draft[costKey] ?? ""} onValueChange={v => change(costKey, v)}
       placeholder={replaceBasis ? undefined : "0.00"} disabled={draft[costKey] === null}
       aria-describedby={replaceBasis ? "product-cost-review" : undefined} aria-invalid={replaceBasis && draft.newUnitCost === ""} />
     {replaceBasis && <>
@@ -166,7 +213,7 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
     const whole = amount != null && !fitsUnit(amount, draft.unit);
     const id = "product-" + key;
     return <div className={field}>
-      <QuantityInput id={id} label={t(key === "opening" ? "catalog.opening" : "products.lowStockThreshold")}
+      <QuantityInput showConversion id={id} label={t(key === "opening" ? "catalog.opening" : "products.lowStockThreshold")}
         unit={draft.unit} value={value} onValueChange={v => change(key, v)} placeholder="0"
         aria-invalid={missing || whole} aria-describedby={missing || whole ? id + "-error" : undefined} />
       {(missing || whole) && <span role="alert" id={id + "-error"} className="text-destructive">
@@ -175,13 +222,18 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
     </div>;
   };
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <DialogContent className="max-w-2xl gap-3 rounded-3xl [@media(min-height:32rem)]:grid-rows-[auto_minmax(0,1fr)_auto] [@media(min-height:32rem)]:overflow-hidden" aria-busy={pending}>
+    <DialogContent ref={dialog} aria-busy={pending} className={cn("max-w-2xl gap-3 rounded-3xl",
+      !scrollAll && "[@media(min-height:32rem)]:grid-rows-[auto_minmax(0,1fr)_auto] [@media(min-height:32rem)]:overflow-hidden")}>
       <DialogHeader>
         <DialogTitle>{copyFrom ? <>{t("products.duplicate")} · <bdi>{catalogName(copyFrom, locale)}</bdi></>
           : t(product ? "common.edit" : "products.add")}</DialogTitle>
         {copyFrom && <p className="text-sm text-muted-foreground">{t("catalog.copyDraft")}</p>}
       </DialogHeader>
-      <div className="scroll-soft min-w-0 p-1 [@media(min-height:32rem)]:overflow-y-auto">
+      <div className={cn("scroll-soft min-w-0 p-1 [&_input]:scroll-my-10", !scrollAll && "[@media(min-height:32rem)]:overflow-y-auto")}
+        onFocusCapture={event => {
+          // Leave the focused field and its conversion above the fixed action row.
+          if (event.target instanceof HTMLInputElement) event.target.scrollIntoView?.({ block: "nearest" });
+        }}>
         <fieldset className="min-w-0 space-y-3" disabled={pending || unitConflict}>
           {image && image !== badPhoto && <div className="flex justify-center rounded-2xl bg-muted/40 p-3">
             <img src={image} loading="lazy" key={image} alt="" referrerPolicy="no-referrer"
@@ -191,9 +243,16 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
             <label className={field}>{t("common.name")}
               <Input autoFocus dir="auto" maxLength={160} autoComplete="off" {...bind("primary")} /></label>
             <div className={field}><label htmlFor="product-price">{t("common.price")}</label>
-              <AmountInput id="product-price" value={draft.price} onValueChange={v => change("price", v)} placeholder="0.00" /></div>
-            <label className={field}>{t("products.barcode")}
-              <Input data-barcode="" dir="ltr" autoComplete="off" maxLength={80} {...bind("barcode")} /></label>
+              <AmountInput explainMoneyError id="product-price" value={draft.price} onValueChange={v => change("price", v)} placeholder="0.00" /></div>
+            <div className={field}>
+              <label htmlFor="product-barcode">{t("products.barcode")}</label>
+              <div className="flex min-w-0 items-center gap-2">
+                <Input id="product-barcode" data-barcode="" dir="ltr" autoComplete="off" className="min-w-0 flex-1"
+                  aria-invalid={tooLong || conflict?.key === "barcode"} {...bind("barcode")} />
+                {products && <CameraScan disabled={pending || unitConflict} onScan={code => change("barcode", toWesternDigits(code.trim()))} />}
+              </div>
+              {tooLong && <span role="alert" className="text-destructive">{locale === "ar" ? "الحد الأقصى 80 حرفاً." : "Use up to 80 characters."}</span>}
+            </div>
             {category}
           </div>
           {sameName && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t("catalog.copyCode")}</p>}
@@ -205,8 +264,8 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
             {draft.trackStock && <div className="space-y-2 pb-3 pt-1">
               <div className={grid + " [overflow-wrap:anywhere]"}>
                 {unit}
-                {product ? <div className={field}>{t("products.stock.current")}
-                  <bdi className="py-2 text-lg font-bold">{formatQuantity(product.stockQty ?? 0, product.unit, locale)}</bdi></div> : quantity("opening")}
+                {product || !canAdjust ? <div className={field}>{t(product ? "products.stock.current" : "catalog.opening")}
+                  <bdi className="py-2 text-lg font-bold">{formatQuantity(product?.stockQty ?? 0, draft.unit, locale)}</bdi></div> : quantity("opening")}
                 {cost}
                 {quantity("threshold")}
               </div>
@@ -225,7 +284,14 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
               <div className={grid}>
                 <label className={field}>{t(locale === "ar" ? "catalog.english" : "catalog.arabic")}
                   <Input dir="auto" maxLength={160} {...bind("secondary")} /></label>
-                <label className={field}>{t("products.sku")}<Input dir="ltr" maxLength={80} {...bind("sku")} /></label>
+                <div className={field}>
+                  <label htmlFor="product-sku">{t("products.sku")}</label>
+                  <Input id="product-sku" dir="ltr" maxLength={80} aria-invalid={conflict?.key === "sku"} {...bind("sku")} />
+                  {!draft.sku.trim() && !draft.barcode.trim() && <Button type="button" size="sm" variant="outline"
+                    onClick={() => change("sku", "P-" + createClientId().replace(/-/g, "").slice(0, 12).toUpperCase())}>
+                    {locale === "ar" ? "إنشاء رمز للملصق" : "Generate label code"}
+                  </Button>}
+                </div>
                 {!draft.trackStock && !exactCost && <>{unit}{cost}</>}
                 <label className={field}>{t("products.type")}
                   <NativeSelect value={draft.productType} onChange={event => change("productType", event.target.value as ProductType)}>
@@ -277,6 +343,11 @@ function ProductEditor({ product, copyFrom, categories, onClose, onChanged, onRe
         </fieldset>
       </div>
       <div className="space-y-2">
+        {conflict && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">
+          {t(conflict.key === "sku" ? "products.sku" : "products.barcode")} · {t("catalog.duplicate")}
+          {conflict.match !== "ambiguous" && <> <bdi>{catalogName(conflict.match, locale)}</bdi>
+            {!conflict.match.active && " · " + t("common.inactive")}</>}
+        </p>}
         {unitConflict ? <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">
           {refresh.isError && (locale === "ar" ? "تعذّر تحميل المنتج. " : "Couldn’t reload the product. ")}
           {locale === "ar" ? "تغيّرت وحدة البيع. أعد تحميل المنتج وأدخل تعديلاتك من جديد." :

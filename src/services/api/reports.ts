@@ -1,8 +1,8 @@
-import { lineCost, margin } from "./costs.mock";
+import { lineCost, margin, totalCost } from "./costs.mock";
 import type { CurrentBalances, DailySalesSummary, Order, PaymentMethod, ReportEntry, ReportEntryType, PageResult, ReportException, ReportSummary, SalesRangeReport } from "@/types";
 import { cents } from "@/features/pos/utils/cart";
 import { addDays } from "@/utils/storeTime";
-import { orders, expenses, products, categories, customers, customerDebts, supplierBills, cashSessions, users } from "./mockData";
+import { orders, expenses, products, categories, customers, customerDebts, supplierBills, cashSessions, users, stockMovements, inventoryTransfers } from "./mockData";
 import { getCurrentStore, getCurrentStoreId, ok } from "./_utils";
 import { branchDay, mockCsv, postingSign } from "./receipts.mock";
 
@@ -56,6 +56,26 @@ function documents(from: string, to: string, type: ReportEntryType): ReportEntry
   });
 }
 
+function netInventoryLosses(sid: string, includes: (at: string) => boolean) {
+  const costs = stockMovements
+    .filter(m => m.storeId === sid && (m.reason === "damage" || m.reason === "waste" ||
+      (m.reason === "correction" && (m.referenceType === "manual" || m.referenceType === "stock_count"))) &&
+      includes(m.createdAt))
+    .map(m => lineCost(m, -Math.round(m.delta * 1000)));
+
+  // A destination can report damage, but the sending branch bears the loss at dispatch cost.
+  for (const transfer of inventoryTransfers) {
+    if (transfer.sourceStoreId !== sid || !transfer.sentAt) continue;
+    for (const event of transfer.resolutions) {
+      if ((event.action !== "damaged" && event.action !== "missing") || !includes(event.createdAt)) continue;
+      const item = transfer.items.find(row => row.id === event.itemId);
+      costs.push(item ? lineCost(item, Math.round(event.quantity * 1000)) : null);
+    }
+  }
+  const loss = totalCost(costs);
+  return { inventoryLosses: loss === null ? null : loss / 100, hasInventoryAdjustments: costs.length > 0 };
+}
+
 function period(from: string, to: string) {
   const sid = getCurrentStoreId();
   const zone = getCurrentStore()?.settings?.localization.timezone ?? "Asia/Hebron";
@@ -76,10 +96,13 @@ function period(from: string, to: string) {
   const expenseAmount = sum(expensesPosted.map(e => e.amount));
   const lines = entries.flatMap(({ o, sign }) => o.items.map(item => {
     const units = sign * Math.round(item.quantity * 1000);
-    const cost = lineCost(item, o.refundOfOrderId && item.returnDisposition !== "restock" ? 0 : units);
+    const recover = !o.refundOfOrderId || (item.returnDisposition === "restock" && item.stockTracked === true);
+    const cost = lineCost(item, recover ? units : 0);
     return { item, units, cost, amount: sign * (cents(item.lineTotal) - cents(item.discountShare ?? 0)) };
   }));
   const grossMargin = margin(lines);
+  const { inventoryLosses, hasInventoryAdjustments } = netInventoryLosses(sid, includes);
+  const estimatedProfit = grossMargin === null ? null : (cents(grossMargin) - cents(expenseAmount)) / 100;
   const summary: ReportSummary = {
     grossSales, netSales: sum(entries.map(({ o, sign }) => o.total * sign)), orderCount: sales.length,
     averageOrderValue: sales.length ? Math.round(cents(grossSales) / sales.length) / 100 : 0,
@@ -87,7 +110,9 @@ function period(from: string, to: string) {
     voidAmount: sum(voids.map(o => o.total)), voidCount: voids.length,
     priorVoidAmount: sum(entries.filter(e => e.sign < 0).map(e => e.o.total)),
     discountAmount: sum(sales.map(o => o.discount)), expenseAmount, grossMargin,
-    estimatedProfit: grossMargin === null ? null : (cents(grossMargin) - cents(expenseAmount)) / 100,
+    estimatedProfit, inventoryLosses,
+    estimatedProfitAfterLosses: estimatedProfit === null || inventoryLosses === null ? null
+      : (cents(estimatedProfit) - cents(inventoryLosses)) / 100,
     costLines: lines.length, costKnownLines: lines.filter(row => row.cost !== null).length,
     cashReceived: tender(sales,"cash"), cashReturned: Math.abs(tender(refunds,"cash")),
     expenseCount: expensesPosted.length, collectionCount: collections.length,
@@ -136,7 +161,7 @@ function period(from: string, to: string) {
     orders: rows.filter(({o, sign}) => sign > 0 && !o.refundOfOrderId).length, sales: sum(rows.map(e => e.sign * e.o.total)),
   });
   return {
-    summary, payments, products: byItem(false), categories: byItem(true),
+    summary, payments, hasInventoryAdjustments, products: byItem(false), categories: byItem(true),
     hours: group(entries, ({o,sign}) => hour.format(new Date(sign < 0 ? o.voidedAt! : o.createdAt)) + ":00")
       .map(([hour, rows]) => ({ hour, ...performance(rows) })).sort((a,b) => a.hour.localeCompare(b.hour)),
     cashiers: group(entries, e => e.o.cashierId).map(([cashierId, rows]) => ({
@@ -147,7 +172,7 @@ function period(from: string, to: string) {
   };
 }
 
-function rangeReport(from: string, to: string): SalesRangeReport {
+function rangeReport(from: string, to: string, dashboard = false): SalesRangeReport {
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
   if (!Number.isInteger(days) || days < 1 || days > 366) throw new Error("Invalid report period");
   const previous = { from: addDays(from, -days), to: addDays(from, -1), days };
@@ -166,6 +191,7 @@ function rangeReport(from: string, to: string): SalesRangeReport {
   }
   for (const o of orders.filter(o => o.storeId === sid && postingSign(o,from,to) > 0)) {
     const percent = 100 * o.discount / o.subtotal;
+    if (dashboard && o.refundOfOrderId) continue;
     if (o.refundOfOrderId) flag("refund", o.id, o.receiptNumber, -o.total, false, o.createdAt);
     else if (percent > (getCurrentStore()?.settings?.discounts.cashierMaxPercent ?? 10)) flag("high_discount",o.id,o.receiptNumber,percent,false,o.createdAt);
   }
@@ -194,7 +220,7 @@ function summaryCsv(from: string, to: string, daily = false) {
     ...report[section].map(p => [p.id, p.name, p.quantity, p.sales.toFixed(2), p.margin?.toFixed(2), p.nameAr, p.unit]),
   ];
   return ok(mockCsv("sales-" + from + "-" + to + ".csv", [["metric","value"],
-    ...Object.entries(report.summary).map(([key, value]) => [key, value == null || /Count|Lines/.test(key) ? value : value.toFixed(2)]),
+    ...Object.entries(report.summary).map(([key, value]) => [key, value == null || /Count|Lines/.test(key) ? value : { money: value }]),
     [], ["method", "amount"], ...report.payments.map(p => [p.method,p.amount.toFixed(2)]),
     ...(daily ? [
       [], ["productId", "name", "quantity", "total", "nameAr", "unit"],
@@ -217,12 +243,13 @@ export const reportsApi = {
       totalSales: summary.netSales, totalOrders: summary.orderCount, totalCredit: payments[3].amount, totalCash: payments[0].amount,
       totalCard: payments[1].amount, totalDebt: payments[2].amount, totalDiscount: summary.discountAmount,
       totalExpenses: summary.expenseAmount, estimatedProfit: summary.estimatedProfit,
+      inventoryLosses: summary.inventoryLosses, estimatedProfitAfterLosses: summary.estimatedProfitAfterLosses,
       topProducts: products.slice(0,5).map(p => ({ productId: p.id, name: p.name, nameAr: p.nameAr, unit: p.unit, quantity: p.quantity, total: p.sales })),
       discountBreakdown: discounts,
     });
   },
   csv: (date = branchDay()) => summaryCsv(date, date, true),
-  exceptions: (date: string) => ok(rangeReport(date, date).exceptions),
+  exceptions: (date: string) => ok(rangeReport(date, date, true).exceptions),
   range: (from: string, to: string) => ok(rangeReport(from,to)),
   entries: (from: string, to: string, type: ReportEntryType, cursor?: string) => {
     const offset = Number(cursor) || 0;

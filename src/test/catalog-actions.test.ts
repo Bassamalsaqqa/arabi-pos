@@ -151,3 +151,16 @@ describe("demo catalog", () => {
     expect((await productsApi.findByCode(data.sku))?.stockQty).toBe(0.25);
   });
 });
+
+it("never converts Arabic grouping into a decimal stock or purchase quantity during import", async () => {
+  const [row] = parseCatalogCsv("name,category,price,unit,trackStock,openingQty,lowStockThreshold,costAmount,costQuantity\n" +
+    `Olive oil,${category.name},١٢٫٥٠,liter,yes,١٢،٠٠٠,٣،٠٠٠,١٠٠,١٢،٠٠٠`);
+  expect(row.price).toBe("12.50");
+  expect(row.openingQty).toBe("12،000");
+  for (const input of [row, { ...row, openingQty: "١٢،٠٠٠", lowStockThreshold: "٣،٠٠٠", costQuantity: "١٢،٠٠٠" }]) {
+    const preview = await productsApi.previewImport([input], "create");
+    expect(preview.rows[0].errors).toEqual(expect.arrayContaining([
+      "openingQty_invalid", "lowStockThreshold_invalid", "cost_basis_invalid",
+    ]));
+  }
+});

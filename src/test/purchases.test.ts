@@ -24,6 +24,23 @@ beforeEach(() => {
   expenses.length = orders.length = supplierCredits.length = stockMovements.length = purchaseOrders.length = supplierBills.length = 0;
   suppliers.splice(0, suppliers.length, { id: "supplier", storeId: STORE_ID, name: "Supplier" });
 });
+it("reconciles a complete direct delivery without treating the draft as a sent order", async () => {
+  const draft = await purchases.create({ supplierId: "supplier", items: [{ productId: "a", quantity: 12, unitCost: 3 }] });
+  const row = { itemId: draft.items[0].id, acceptedQuantity: 10, damagedQuantity: 1, rejectedQuantity: 1, backorderedQuantity: 0, unitCost: 3 };
+  const input = { expectedRevision: draft.revision, createBill: true, supplierInvoiceNumber: "D1", billTotal: 30, items: [row] };
+  expect(() => purchases.receive(draft.id, input)).toThrow();
+  const delivery = { ...input, directDelivery: true as const };
+  expect(() => purchases.receive(draft.id, { ...delivery, items: [{ ...row, damagedQuantity: 0 }] })).toThrow();
+  expect(products[0].stockQty).toBe(0);
+  expect(supplierBills).toHaveLength(0);
+  const received = await purchases.receive(draft.id, delivery);
+  expect(received.status).toBe("received");
+  expect(received.sentAt).toBeUndefined();
+  expect(() => purchases.receive(draft.id, delivery)).toThrow();
+  expect(products[0].stockQty).toBe(10);
+  expect(supplierBills).toMatchObject([{ remainingAmount: 30 }]);
+});
+
 async function sent() {
   const draft = await purchases.create({ supplierId: "supplier", items: ["a", "b"].map(productId => ({ productId, quantity: 10, unitCost: 3 })) });
   return purchases.send(draft.id, draft.revision);

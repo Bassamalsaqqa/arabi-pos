@@ -9,6 +9,7 @@ use App\Models\Store;
 use App\Support\BranchAction;
 use App\Support\Money;
 use App\Support\Posting;
+use App\Support\ProductCode;
 use App\Support\PurchaseAmounts;
 use App\Support\PurchaseBills;
 use App\Support\PurchasePayload;
@@ -68,7 +69,10 @@ class PurchaseOrderController extends Controller
             'note' => ['nullable', 'string', 'max:2000'], 'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.productId' => ['required', 'ulid', 'distinct'], 'items.*.quantity' => ['required', 'numeric', Money::QUANTITY, 'gt:0'],
             'items.*.unitCost' => ['required', 'numeric', Money::AMOUNT],
+            'items.*.expectedSaleUnit' => ['sometimes', 'string', 'in:piece,box,kg,liter'],
             'items.*.supplierCostEntered' => ['sometimes', 'boolean'],
+            'items.*.scannedCodes' => ['sometimes', 'array', 'min:1', 'max:2'],
+            'items.*.scannedCodes.*' => ['required', 'string', 'max:80'],
         ]);
         $action = $orderId ? 'purchase_order.updated' : 'purchase_order.created';
         $log = BranchAction::record($request, $store, $action, 'purchase_order', function () use ($request, $store, $orderId, $data) {
@@ -88,9 +92,13 @@ class PurchaseOrderController extends Controller
                 ]);
             }
             $products = $this->products($store, array_column($data['items'], 'productId'));
+            ProductCode::verifyScans($store, $data['items']);
             $total = 0;
             foreach ($data['items'] as $index => $input) {
                 $product = $products->get($input['productId']);
+                if (isset($input['expectedSaleUnit']) && $input['expectedSaleUnit'] !== $product->unit) {
+                    throw ValidationException::withMessages(["items.$index.expectedSaleUnit" => ['Review the current sale unit.']]);
+                }
                 $quantity = StockQuantity::units($input['quantity']);
                 StockQuantity::check("items.$index.quantity", $product->unit, $quantity);
                 $price = Money::cents($input['unitCost']);
@@ -174,9 +182,12 @@ class PurchaseOrderController extends Controller
             'items.*.rejectedQuantity' => $quantity, 'items.*.backorderedQuantity' => $quantity,
             'items.*.unitCost' => ['required', 'numeric', Money::AMOUNT], 'supplierInvoiceNumber' => ['nullable', 'string', 'max:120'],
             'items.*.supplierCostEntered' => ['sometimes', 'boolean'],
+            'items.*.scannedCodes' => ['sometimes', 'array', 'min:1', 'max:2'],
+            'items.*.scannedCodes.*' => ['required', 'string', 'max:80'],
+            'directDelivery' => ['sometimes', 'boolean'],
             'createBill' => ['boolean'], 'billDueDate' => ['nullable', 'date_format:Y-m-d'], 'note' => ['nullable', 'string', 'max:2000'],
             'discountAmount' => ['sometimes', 'numeric', Money::AMOUNT], 'billTotal' => ['sometimes', 'numeric', Money::AMOUNT],
-            'expectedRevision' => ['sometimes', 'integer', 'min:1'],
+            'expectedRevision' => ['required_if:directDelivery,true', 'integer', 'min:1'],
         ]);
 
         return $this->post($request, $store, $orderId, $data, false);
@@ -242,14 +253,24 @@ class PurchaseOrderController extends Controller
                 if ($product->unit !== $item->unit) {
                     throw ValidationException::withMessages(['items' => ['The product unit has changed.']]);
                 }
+                if (($data['directDelivery'] ?? false) && ($item->barcode !== $product->barcode || $item->sku !== $product->sku)) {
+                    throw ValidationException::withMessages(['items' => ['Review the updated identifiers before accepting this delivery.']]);
+                }
                 $item->setRelation('product', $product);
             }
             if ($isReturn) {
                 $return = $this->returns->post($locked, $order, $request->user(), $data, $key, $hash);
                 $meta = ['returnId' => $return->id, 'creditId' => $return->credit?->id, 'reason' => $return->reason];
             } else {
+                $byLine = $affected->keyBy('id');
+                ProductCode::verifyScans($locked, array_map(static fn ($row) => [
+                    'productId' => $byLine->get($row['itemId'])->product_id, 'scannedCodes' => $row['scannedCodes'] ?? [],
+                ], $data['items']), 'items');
                 $receipt = $this->receiving->receive($locked, $order, $request->user(), $data, $key, $hash);
                 $meta = ['receiptId' => $receipt->id, 'billId' => $receipt->bill?->id];
+                if ($data['directDelivery'] ?? false) {
+                    $meta['directDelivery'] = true;
+                }
             }
             $this->audit($request, $locked, $action, $order, $meta);
 

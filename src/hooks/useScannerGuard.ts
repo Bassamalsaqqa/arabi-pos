@@ -9,7 +9,9 @@ export const ScanFeedbackContext = createContext<(key: ScanWarning) => void>(() 
 
 const popupSelector = '[role="dialog"],[role="alertdialog"],[role="listbox"]';
 const burstGapMs = 55;
+const amountIdleMs = 80;
 const wholeCodeMs = 500;
+const longCodeDigits = 6;
 
 function feedbackHost() {
   // Radix hides everything outside the active dialog from assistive technology.
@@ -45,6 +47,7 @@ const input = (target: EventTarget | null): target is Field =>
   target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 
 type Burst = { keys: string; numpad: boolean; original: string; paused?: boolean };
+type DigitRun = { start: number; length: number; quickKeys: number };
 
 // Only for fast, unprefixed bursts. A wedge can also type a perfectly ordinary amount or PIN.
 function looksLikeScan(field: Field, { keys, numpad, original }: Burst, value = field.value) {
@@ -54,6 +57,8 @@ function looksLikeScan(field: Field, { keys, numpad, original }: Burst, value = 
   if (field.inputMode === "decimal") {
     const digits = moneyText(keys);
     const full = moneyText(value);
+    // A wedge can emit Numpad keys even for a valid numeric barcode.
+    if (normalized.length >= longCodeDigits && /^\d+$/.test(normalized)) return true;
     // Allow the fractional tail of a paused entry such as 1. followed by 05.
     if (/^0\d$/.test(digits)) return full === digits;
     const amount = numpad && full === moneyText(original) + digits ? full : digits;
@@ -93,12 +98,23 @@ export function useScannerGuard() {
     let typedAmount: { first: KeyboardEvent; field: Field; text: string; numpad: boolean; idle?: boolean } | undefined;
     let whole: {
       first: KeyboardEvent; target: Field; original: string; keys: string; start: number; quickKeys: number;
-      before: string; after: string; paused: boolean;
+      before: string; after: string; paused: boolean; prefix?: DigitRun;
     } | undefined;
     let timer: number;
-    const reset = () => {
+    // An idle save changes the rollback point, not the timing evidence.
+    // Count the prefix only while the whole run fits the scan window.
+    const digitRun = (part: NonNullable<typeof whole>, time: number): DigitRun => {
+      const prefix = part.prefix && time - part.prefix.start <= wholeCodeMs ? part.prefix : undefined;
+      return {
+        start: prefix?.start ?? part.start, length: (prefix?.length ?? 0) + part.keys.length,
+        quickKeys: (prefix?.quickKeys ?? 0) + part.quickKeys,
+      };
+    };
+    const shortAmount = () => whole && capture && !whole.keys.startsWith("0")
+      && digitRun(whole, capture.time).length < longCodeDigits;
+    const reset = (keepDigits = false) => {
       capture = undefined;
-      whole = undefined;
+      if (!keepDigits) whole = undefined;
       window.clearTimeout(timer);
     };
     // Match the inserted code together with any untouched text on both sides.
@@ -114,7 +130,11 @@ export function useScannerGuard() {
       if (fractionalTail()) return;
       const { keys, quickKeys, start, original } = whole;
       // A busy till can stall if at least half of a long code arrived rapidly.
-      if (keys.length >= 6) return quickKeys * 2 >= keys.length ? whole : undefined;
+      const run = digitRun(whole, capture.time);
+      // EAN-8 is already long enough to be hazardous as cash. An unbroken
+      // keyboard wedge can be slower than our rapid-key heuristic.
+      if (run.length >= 8 || (run.length >= longCodeDigits && run.quickKeys * 2 >= run.length)) return whole;
+      if (keys.length >= longCodeDigits) return quickKeys * 2 >= keys.length ? whole : undefined;
       if (!/^0\d+$/.test(keys)) return;
       // Allow a delayed suffix after fast digits. When replacing a selection,
       // protect the existing amount if the overall pace is fast even when
@@ -136,7 +156,10 @@ export function useScannerGuard() {
       const interrupt = reason === "interrupt";
       const burst = capture;
       const entry = burst && rollbacks.get(burst.first);
-      if (!entry || !burst || !input(burst.target) || !burst.target.isConnected) return reset();
+      // Short payments still settle after 80 ms. A stalled scanner can
+      // complete a long code within the original half-second window.
+      const keepDigits = reason === "idle" && shortAmount();
+      if (!entry || !burst || !input(burst.target) || !burst.target.isConnected) return reset(keepDigits);
       const typed = typedAmount;
       typedAmount = undefined;
       if (burst.suspended) return interrupt ? true : reset();
@@ -155,7 +178,7 @@ export function useScannerGuard() {
       } else if (interrupt && whole && !fractionalTail() && /^0+$/.test(whole.keys)) {
         // A leading zero alone is ambiguous. Let the existing timer settle it.
         return true;
-      } else reset();
+      } else reset(!suspect && keepDigits);
       const original = code && rollbacks.get(code.first);
       // An idle save only records where a fresh numpad edit paused. Its
       // continuation still needs an explicit choice if it resembles a scan.
@@ -234,10 +257,12 @@ export function useScannerGuard() {
       if (suffix) {
         const burst = capture;
         const code = rapidWholeCode(target, interrupted, time);
-        if (!burst) return;
+        if (!burst) return reset();
         if (!burst.prefixed) {
           if (burst.target !== target || !burst.keys) return reset();
-          if (code && (burst.lostInput || time - code.start <= wholeCodeMs)) {
+          // The digit run already fit the scan window. Give its suffix
+          // the same grace period as the idle timer, from the last digit.
+          if (code && (burst.lostInput || time - burst.time <= wholeCodeMs)) {
             burst.first = code.first;
             burst.original = code.original;
           } else if (!burst.lostInput && (burst.wholeOnly || time - burst.time > burstGapMs ||
@@ -306,15 +331,19 @@ export function useScannerGuard() {
       typedAmount = amount && interrupted === undefined && (replace || previous) && /^[1-9]\d*(?:\.\d*)?$/.test(text)
         ? { first: previous?.first ?? event, field: amount, text, numpad } : undefined;
       if (amount && interrupted === undefined) tracked.add(event);
-      if (whole && whole.target === amount && time - whole.start <= wholeCodeMs &&
-        (interrupted !== undefined || /^\d$/.test(character)) && matches(interrupted)) {
-        if (capture && time - capture.time <= burstGapMs) whole.quickKeys++;
-        whole.keys += character;
-        whole.paused &&= numpad && /^\d$/.test(character);
-      } else if (amount && character === "0" && (replace || (fresh && !continuing)) && interrupted === undefined) {
+      const digit = /^\d$/.test(character);
+      const uninterrupted = capture && capture.target === target && time - capture.time < amountIdleMs;
+      const prior = whole && whole.target === amount && (time - whole.start <= wholeCodeMs || uninterrupted) &&
+        (interrupted !== undefined || digit) && matches(interrupted) ? whole : undefined;
+      if (prior && !paused) {
+        if (capture && time - capture.time <= burstGapMs) prior.quickKeys++;
+        prior.keys += character;
+        prior.paused &&= numpad && digit;
+      } else if (amount && digit && (replace || (fresh && !continuing)) && interrupted === undefined) {
         const before = moneyText(amount.value.slice(0, amount.selectionStart ?? 0));
         const after = moneyText(amount.value.slice(amount.selectionEnd ?? amount.value.length));
-        whole = { first: event, target: amount, original: amount.value, keys: character, start: time, quickKeys: 0, before, after, paused };
+        whole = { first: event, target: amount, original: amount.value, keys: character, start: time, quickKeys: 0,
+          before, after, paused, prefix: prior && digitRun(prior, time) };
       } else whole = undefined;
       if (capture?.prefixed) consume();
       else if (capture && interrupted !== undefined) {
@@ -328,8 +357,8 @@ export function useScannerGuard() {
             whole?.paused || capture.paused ? capture.interruptedText : undefined);
           capture.lostInput = true;
         }
-        // After a pause only the full zero-prefixed code can identify the
-        // failed edit as a scan. A new burst on the body cannot undo it.
+        // After a pause only the full code can identify a failed edit
+        // as a scan. A new burst on the body cannot undo it.
         if (time - capture.time > burstGapMs) capture.wholeOnly = true;
       } else if (!capture || fresh) {
         capture = {
@@ -341,7 +370,7 @@ export function useScannerGuard() {
       capture.keys += event.key;
       capture.time = time;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => finishTyping(undefined, "idle"), capture.prefixed ? 1500 : whole ? wholeCodeMs : 80);
+      timer = window.setTimeout(() => finishTyping(undefined, "idle"), capture.prefixed ? 1500 : whole && !shortAmount() ? wholeCodeMs : amountIdleMs);
     };
     window.addEventListener("pagehide", cancelBurst);
     window.addEventListener("keydown", onKey, true);

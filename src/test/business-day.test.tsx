@@ -85,10 +85,10 @@ it("fetches only the branch day for both dashboard panels, then rolls both over"
   expect(api.reports.daily).not.toHaveBeenCalled();
   expect(api.orders.page).not.toHaveBeenCalled();
   await hydrate();
-  expect(vi.mocked(api.reports.daily).mock.calls).toEqual([[before]]);
+  expect(vi.mocked(api.reports.daily).mock.calls).toEqual([[before, expect.any(AbortSignal)]]);
   expect(vi.mocked(api.orders.page).mock.calls.map(([filters]) => filters)).toEqual([{ from: before, to: before, limit: 5 }]);
   await midnight();
-  expect(vi.mocked(api.reports.daily).mock.calls).toEqual([[before], [after]]);
+  expect(vi.mocked(api.reports.daily).mock.calls).toEqual([[before, expect.any(AbortSignal)], [after, expect.any(AbortSignal)]]);
   expect(vi.mocked(api.orders.page).mock.calls[1][0]).toMatchObject({ from: after, to: after });
 });
 
@@ -98,11 +98,11 @@ it("rolls over at Cairo's skipped midnight and again after the 23-hour day", asy
   await midnight();
   vi.setSystemTime(new Date("2026-04-24T20:59:59Z"));
   fireEvent.focus(window);
-  expect(vi.mocked(api.reports.daily).mock.calls).toEqual([["2026-04-23"], ["2026-04-24"]]);
+  expect(vi.mocked(api.reports.daily).mock.calls).toEqual([["2026-04-23", expect.any(AbortSignal)], ["2026-04-24", expect.any(AbortSignal)]]);
   // A resumed device may have missed the scheduled check.
   vi.setSystemTime(new Date("2026-04-24T21:00:00Z"));
   fireEvent(document, new Event("visibilitychange"));
-  expect(vi.mocked(api.reports.daily).mock.calls).toEqual([["2026-04-23"], ["2026-04-24"], ["2026-04-25"]]);
+  expect(vi.mocked(api.reports.daily).mock.calls).toEqual([["2026-04-23", expect.any(AbortSignal)], ["2026-04-24", expect.any(AbortSignal)], ["2026-04-25", expect.any(AbortSignal)]]);
 });
 
 it("waits for the branch month for reports and drill-down entries, including after resume", async () => {

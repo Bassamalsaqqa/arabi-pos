@@ -1,5 +1,21 @@
 import { defineConfig, loadEnv, normalizePath, type Plugin } from "vite";
+import { readFileSync } from "node:fs";
 import path from "path";
+
+// Vite removes license comments during minification. Ship the reader notices
+// with its lazy chunk, without adding any files to the public web root.
+const cameraNotices: Plugin = {
+  name: "camera-reader-notices",
+  renderChunk: {
+    order: "post",
+    handler(code, chunk) {
+      if (!chunk.moduleIds.some(id => normalizePath(id).includes("/node_modules/@zxing/library/"))) return;
+      const notices = ["@zxing/library", "ts-custom-error"].map(name =>
+        name + "\n" + readFileSync(path.resolve(__dirname, "node_modules", name, "LICENSE"), "utf8"));
+      return { code: code + "\n/*! " + notices.join("\n") + " */", map: null };
+    },
+  },
+};
 
 function remoteModules(): Plugin {
   const root = normalizePath(path.resolve(__dirname, "src")) + "/";
@@ -43,7 +59,7 @@ export default defineConfig(({ command, mode }) => {
         "/api": process.env.VITE_DEV_API_PROXY || "http://127.0.0.1:8000",
       },
     },
-    plugins: [remote && remoteModules()],
+    plugins: [remote && remoteModules(), cameraNotices],
     resolve: {
       alias: [
         ...(remote ? [{ find: /^@\/services\/api$/, replacement: path.resolve(__dirname, "src/services/api/remote.ts") }] : []),

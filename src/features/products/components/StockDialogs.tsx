@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { Minus, Plus } from "lucide-react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/app/AuthProvider";
+import { useCsvFilename } from "@/hooks/useCsvFilename";
+import { useMoney } from "@/hooks/useMoney";
+import { downloadCsv } from "../utils/catalogCsv";
+import { movementCsv } from "../utils/movementCsv";
 import { useStore } from "@/app/StoreProvider";
 import { QuantityInput } from "@/components/QuantityInput";
 import { QueryState } from "@/components/QueryState";
@@ -12,6 +17,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { formatDateTime, useI18n } from "@/i18n/I18nProvider";
 import type { TranslationKey } from "@/i18n/dictionaries";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import { documentScope } from "@/services/preferences";
 import type { Product, StockBalance, StockMovement, StockMovementReason } from "@/types";
 import { catalogName } from "@/utils/catalog";
@@ -60,13 +66,21 @@ export function ChangeDirection({ label, text, decrease, onChange }: {
   </div>;
 }
 
-export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onChanged: () => void }) {
+export function AdjustStockDialog({ product, expectedScanCode, onClose, onChanged }: Props & {
+  expectedScanCode?: string;
+  onChanged: () => void;
+}) {
   const { t, locale } = useI18n();
+  const client = useQueryClient();
   const [scope] = useState(documentScope);
   const [retry, setRetry] = useState(() => api.products.pendingAdjustment(product.id));
+  const [scanChanged, setScanChanged] = useState(false);
   const original = retry === "unavailable" ? null : retry?.body;
+  const scanCode = original ? original.expectedScanCode : expectedScanCode;
+  const unit = original?.expectedSaleUnit ?? product.unit ?? "piece";
   const [reason, setReason] = useState<(typeof manual)[number]>(() => manual.find(key => key === original?.reason) ?? "restock");
-  const [quantity, setQuantity] = useState(() => quantityDraft(product.unit, original ? (reason === "correction" ? original.delta : Math.abs(original.delta)) : undefined));
+  const [quantity, setQuantity] = useState(() => original
+    ? quantityDraft(unit, reason === "correction" ? original.delta : Math.abs(original.delta)) : quantityDraft());
   const [note, setNote] = useState(original?.note ?? "");
   const [decrease, setDecrease] = useState(false);
   const correction = reason === "correction";
@@ -80,16 +94,21 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
   const { submit, error, pending } = useCatalogSave(async () => {
     if (retry === "unavailable" || scope !== documentScope()) throw new Error("Session changed");
     try {
-      return await api.products.adjustStock(product.id, original ?? { delta, reason, note: note.trim() || undefined }, retry?.key);
+      return await api.products.adjustStock(product.id, original ?? {
+        delta, reason, expectedSaleUnit: unit, note: note.trim() || undefined,
+        ...(expectedScanCode && { expectedScanCode }),
+      }, retry?.key);
     } catch (cause) {
       if (scope === documentScope()) {
+        if (cause instanceof ApiError && cause.fields?.expectedScanCode) setScanChanged(true);
+        void client.invalidateQueries({ queryKey: ["products"] });
         const saved = api.products.pendingAdjustment(product.id);
         setRetry(saved);
         if (saved && saved !== "unavailable") {
           const reason = manual.find(key => key === saved.body.reason) ?? "restock";
           setReason(reason);
           setDecrease(false);
-          setQuantity(quantityDraft(product.unit, reason === "correction" ? saved.body.delta : Math.abs(saved.body.delta)));
+          setQuantity(quantityDraft(unit, reason === "correction" ? saved.body.delta : Math.abs(saved.body.delta)));
           setNote(saved.body.note ?? "");
         }
       }
@@ -99,12 +118,14 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
   return <Dialog open onOpenChange={next => { if (!next && !pending) onClose(); }}>
     <DialogContent aria-busy={pending} className="max-w-xl rounded-3xl [overflow-wrap:anywhere]">
       <DialogHeader><DialogTitle>{t("products.adjustStock")}</DialogTitle>
-        <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
+        <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi>
+        {scanCode && <bdi dir="ltr" className="text-sm text-muted-foreground">{scanCode}</bdi>}
+      </DialogHeader>
       <div className="grid grid-cols-2 gap-3 rounded-2xl bg-muted/60 p-3.5 text-sm">
         <div>{t("products.stock.current")}<bdi className="mt-0.5 block text-xl font-bold tabular-nums">{formatQuantity(current, product.unit, locale)}</bdi></div>
         <div aria-live="polite">{t("products.stock.preview")}<bdi className="mt-0.5 block text-xl font-bold tabular-nums">{valid && !retry ? formatQuantity(after, product.unit, locale) : "—"}</bdi></div>
       </div>
-      <fieldset disabled={pending || !!retry} className={`grid min-w-0 gap-3 text-sm font-medium ${correction ? "" : "sm:grid-cols-2"}`}>
+      <fieldset disabled={pending || !!retry || scanChanged} className={`grid min-w-0 gap-3 text-sm font-medium ${correction ? "" : "sm:grid-cols-2"}`}>
         <label className="grid min-w-0 content-start gap-1">{t("products.adjust.reason")}
           <NativeSelect value={reason} onChange={event => {
             setReason(event.target.value as typeof reason);
@@ -116,7 +137,7 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
         {correction && <ChangeDirection label={t("products.adjust.delta")} text={quantity.text} decrease={decrease}
           onChange={(subtract, text) => { setDecrease(subtract); setQuantity({ ...quantity, text }); }} />}
         <div className="grid min-w-0 gap-1">
-          <QuantityInput id="adjust-quantity" autoFocus unit={product.unit ?? "piece"} signed={correction}
+          <QuantityInput showConversion id="adjust-quantity" autoFocus unit={unit} signed={correction}
             label={t(correction ? "products.adjust.delta" : "products.stockQty")} value={quantity} onValueChange={setQuantity} />
           {!retry && after < 0 && <span role="alert" className="text-destructive">{t("products.stock.negativeInvalid")}</span>}
           {!fitsUnit(delta, product.unit) && <span role="alert" className="text-destructive">{t("catalog.whole")}</span>}
@@ -124,11 +145,13 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
         <label className="col-span-full grid gap-1">{t("common.note")}<Input dir="auto" value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label>
       </fieldset>
       {(retry || error) && <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">
-        {retry === "unavailable" ? t("tender.cannotSave") : retry ? t("catalog.noSave") : error}
+        {scanChanged ? (locale === "ar" ? "تغيّر المنتج المرتبط بالرمز. لم يتغيّر المخزون. أغلق النافذة وامسح الرمز من جديد."
+          : "This code no longer identifies the product. Stock was not changed. Close and scan again.")
+          : retry === "unavailable" ? t("tender.cannotSave") : retry ? t("catalog.noSave") : error}
       </p>}
       <DialogFooter className="flex-row [&>button]:w-auto">
         <Button variant="outline" onClick={onClose} disabled={pending}>{t(retry ? "common.close" : "common.cancel")}</Button>
-        <Button disabled={pending || retry === "unavailable" || (!original && !valid)} className="flex-1 sm:flex-none" onClick={() => submit()}>{t(pending ? "common.loading" : retry ? "common.retry" : "common.save")}</Button>
+        <Button disabled={pending || scanChanged || retry === "unavailable" || error === t("catalog.stale") || (!original && !valid)} className="flex-1 sm:flex-none" onClick={() => submit()}>{t(pending ? "common.loading" : retry ? "common.retry" : "common.save")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;
@@ -137,19 +160,45 @@ export function AdjustStockDialog({ product, onClose, onChanged }: Props & { onC
 export function HistoryDialog({ product, onClose }: Props) {
   const { t, locale } = useI18n();
   const { store } = useStore();
+  const { user, tenant, selectedStore } = useAuth();
+  const scoped = store && store.id === selectedStore?.id && product.storeId === store.id;
+  const owner = user?.role === "owner" && scoped;
+  const money = useMoney();
+  const filename = useCsvFilename();
+  const ar = locale === "ar";
   const query = useInfiniteQuery({
-    queryKey: ["stockMovements", product.id],
+    queryKey: ["stockMovements", product.id, selectedStore?.id, user?.id, user?.role],
+    enabled: !!scoped,
+    staleTime: 0,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => api.products.movements(product.id, pageParam),
+    queryFn: async ({ pageParam }) => {
+      const page = await api.products.movements(product.id, pageParam);
+      if (page.some(row => row.storeId !== product.storeId || row.productId !== product.id)) {
+        throw new Error("Stock history scope changed");
+      }
+      return page;
+    },
     getNextPageParam: rows => rows.length === 50 ? rows[rows.length - 1].id : undefined,
   });
-  const rows = query.data?.pages.flat();
+  const rows = scoped && (!query.isError || query.isFetchNextPageError) ? query.data?.pages.flat() : undefined;
   return <Dialog open onOpenChange={next => { if (!next) onClose(); }}>
     <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-3xl">
       <DialogHeader><DialogTitle>{t("products.history")}</DialogTitle>
         <bdi className="break-words font-semibold">{catalogName(product, locale)}</bdi></DialogHeader>
       <div className="scroll-soft min-h-0 overflow-y-auto px-1">
-        <Balance product={product} />
+        {product.storeId === selectedStore?.id && <Balance product={product} />}
+        {owner && rows?.length && query.isSuccess ? <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 flex-1 basis-44 text-sm [overflow-wrap:anywhere]">
+            <bdi>{catalogName(store, locale)}</bdi> · {query.hasNextPage
+              ? (ar ? "الحركات المحمّلة فقط، تحقّق من وجود حركات أقدم" : "Loaded rows only, check for older movements")
+              : (ar ? "كل حركات هذا الصنف في الفرع" : "All movements for this product at this branch")} ({rows.length})
+          </p>
+          <Button variant="secondary" className="min-h-11" disabled={query.isFetching || !tenant}
+            onClick={() => downloadCsv(movementCsv(rows, store.currency, !!tenant?.isPractice, query.hasNextPage),
+              filename(`movements-${store.id}-${product.id}${query.hasNextPage ? "-partial" : ""}.csv`))}>
+            {ar ? "تنزيل CSV" : "Download CSV"}
+          </Button>
+        </div> : null}
         {query.isSuccess && rows?.length === 0 && <p className="py-8 text-center text-muted-foreground">{t("products.emptyHistory")}</p>}
         <ol className="divide-y">
           {rows?.map(row => <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,max-content)] items-start [overflow-wrap:anywhere] gap-x-2 gap-y-1 py-3">
@@ -159,7 +208,15 @@ export function HistoryDialog({ product, onClose }: Props) {
               <time dateTime={row.createdAt}>{formatDateTime(row.createdAt, locale, store?.settings?.localization.timezone)}</time>
               {row.balanceAfter != null && <span>{t("catalog.after")} <bdi className="font-medium text-foreground">{formatQuantity(row.balanceAfter, row.unit, locale)}</bdi></span>}
             </span>
-            {row.unitCostSnapshot !== undefined && <span className="col-span-full min-w-0"><TransferUnitCost unit={row.unit} cost={row.unitCostSnapshot} rounded={row.costRounded} /></span>}
+            {row.referenceId && <span className="col-span-full text-sm text-muted-foreground">
+              {ar ? "المرجع" : "Reference"} <bdi dir="ltr">{row.referenceId}</bdi>
+            </span>}
+            {owner && row.costBasis ? <span className="col-span-full text-sm">
+              {ar ? "التكلفة المسجّلة" : "Recorded cost"} <bdi>{money(row.costBasis.amount)}</bdi> / <bdi>{formatQuantity(row.costBasis.quantity, row.unit, locale)}</bdi>
+            </span> : (owner || (row.reason.startsWith("transfer_") && row.unitCostSnapshot !== undefined)) &&
+              <span className="col-span-full min-w-0"><TransferUnitCost
+                label={row.reason.startsWith("transfer_") ? undefined : ar ? "تكلفة الوحدة المسجّلة" : "Recorded unit cost"}
+                unit={row.unit} cost={row.unitCostSnapshot ?? null} rounded={row.costRounded} /></span>}
             {row.createdByName && <bdi className="col-span-full text-sm text-muted-foreground">{row.createdByName}</bdi>}
             {row.note && <bdi className="col-span-full text-sm [overflow-wrap:anywhere]">{row.note}</bdi>}
           </li>)}

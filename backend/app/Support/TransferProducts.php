@@ -77,9 +77,13 @@ final class TransferProducts
         if ($products->count() !== count($inputs)) {
             self::unmatched();
         }
+        ProductCode::verifyScans($source, $inputs);
         $lookup = new self($destination, $products, false);
         foreach ($inputs as $index => $input) {
             $product = $products->get($input['productId']);
+            if (isset($input['expectedSaleUnit']) && $input['expectedSaleUnit'] !== $product->unit) {
+                throw ValidationException::withMessages(["items.$index.expectedSaleUnit" => ['Review the current sale unit.']]);
+            }
             $quantity = StockQuantity::units($input['quantity']);
             StockQuantity::check("items.$index.quantity", $product->unit, $quantity);
             $transfer->items()->create([
@@ -96,6 +100,12 @@ final class TransferProducts
         $items = $transfer->items;
         $products = $source->products()->whereKey($items->pluck('source_product_id'))->where('active', true)->where('track_stock', true)
             ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        // Both saved identifiers drive branch matching. A second owner can appear
+        // without changing either value on the selected source product.
+        ProductCode::verifyScans($source, $items->map(fn ($item) => [
+            'productId' => $item->source_product_id,
+            'scannedCodes' => array_filter([$item->sku, $item->barcode], fn ($code) => $code !== null && $code !== ''),
+        ])->all(), 'items');
         $lookup = new self($destination, $items);
         $matched = [];
         foreach ($items as $item) {

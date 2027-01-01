@@ -68,7 +68,8 @@ export function BulkDialog({ selected, onClose, onChanged }: {
     return { product, original, after };
   });
   const { submit, pending, error, resetError } = useCatalogSave(async () => {
-    const shared = { productIds: products.map(p => p.id), expectedValues };
+    const expectedSaleUnits = Object.fromEntries(products.map(p => [p.id, p.unit ?? "piece"]));
+    const shared = { productIds: products.map(p => p.id), expectedValues, expectedSaleUnits };
     try {
       return await api.products.bulkUpdate(operation === "set_sold_out"
         ? { ...shared, operation, value: draft === "true" } : { ...shared, operation, value: amount! });
@@ -103,14 +104,16 @@ export function BulkDialog({ selected, onClose, onChanged }: {
             </NativeSelect>
           </label> : <div className="grid content-start gap-1.5">
             <label htmlFor="bulk-value">{t(percent ? "catalog.percent" : price ? "common.price" : "common.cost")}</label>
-            <AmountInput id="bulk-value" signed={percent} value={draft} onValueChange={setDraft} />
+            <AmountInput explainMoneyError id="bulk-value" signed={percent} value={draft} onValueChange={setDraft} />
           </div>}
         </fieldset>
         <div className="divide-y rounded-2xl bg-muted/40 px-3">
           <div className={columns + " font-semibold text-muted-foreground"}><span>{t("common.name")}</span>
             <span>{t("catalog.before")}</span><span>{t("catalog.new")}</span></div>
           {preview.map(({ product, original, after }) => <div key={product.id} className={columns}>
-            <bdi className="font-medium">{catalogName(product, locale)}</bdi>{original}
+            <span className="font-medium"><bdi>{catalogName(product, locale)}</bdi>
+              {!availability && <span className="block text-sm text-muted-foreground">{t(`products.unit.${product.unit ?? "piece"}`)}</span>}
+            </span>{original}
             <span className="font-bold">{noChange ? original : <bdi>{validation ? "—" : encode(after)}</bdi>}</span>
           </div>)}
         </div>

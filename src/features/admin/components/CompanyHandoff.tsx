@@ -16,7 +16,8 @@ import { PracticeBadge, RetirementChecklist } from "./Practice";
 export function OwnerLogin({ tenant, username }: { tenant: Tenant; username: string }) {
   const { text, time } = usePlatform();
   // Only the public default username may be prefilled. No credentials in the invitation.
-  const url = "/login?setup=" + encodeURIComponent(tenant.companyCode ?? "") + (username === "owner" ? "&owner=1" : "");
+  const defaultOwner = username === "owner";
+  const url = "/login?setup=" + encodeURIComponent(tenant.companyCode ?? "") + (defaultOwner ? "&owner=1" : "");
   const link = new URL(url, location.origin).href;
   const subscription = useQuery(subscriptionQuery(tenant.id));
   const sub = subscription.data;
@@ -24,10 +25,10 @@ export function OwnerLogin({ tenant, username }: { tenant: Tenant; username: str
   const end = grace ? sub.access.graceEndsAt : sub?.access.endsAt;
   const endLabel = text(grace ? "graceUntil" : sub?.status === "trialing" ? "trialEnd" : "validTo");
   const deadline = end && [endLabel, time(end), text("hebron")].join(" · ");
-  const invitation = [text(tenant.isPractice ? "practiceInvite" : "realInvite"), link, deadline, text("inviteHelp")].filter(Boolean).join("\n");
+  const invitation = [text(tenant.isPractice ? "practiceInvite" : "realInvite"), link, deadline, !defaultOwner && text("customInvite"), text("inviteHelp")].filter(Boolean).join("\n");
   const [copy, setCopy] = useState<{ value: string; status: "done" | "manual" }>();
   const status = copy?.value === invitation && copy.status;
-  if (!subscription.isSuccess || !subscription.isFetchedAfterMount) return <QueryState query={subscription} />;
+  if (subscription.isFetching || !subscription.isSuccess || !subscription.isFetchedAfterMount) return <QueryState query={subscription} />;
   return <div className="grid gap-3">
     {end && <p className="text-sm font-medium" data-testid="trial-deadline">
       {endLabel} · <time className="inline-block" dateTime={end}><bdi>{time(end)}</bdi></time> · <span className="whitespace-nowrap">{text("hebron")}</span>

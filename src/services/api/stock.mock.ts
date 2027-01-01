@@ -2,15 +2,17 @@ import type { InventoryTransferItem, Order, Product, StockBalance, StockMovement
 import { ApiError } from "@/services/http";
 import type { RefundLineInput } from "./orders";
 import { pendingReservations, trackedAtSale } from "./cardRecovery.mock";
-import { fitsUnit, toWesternDigits } from "@/utils/numbers";
+import { stockCostSnapshot } from "./costs.mock";
+import { matchesCode } from "@/utils/resolveScan";
+import { fitsUnit } from "@/utils/numbers";
 import { getCurrentUserId, uid } from "./_utils";
 import { inventoryTransfers, orders, products, stockMovements } from "./mockData";
 
 export function scanStillMatches(product: Product, codes?: string[], chosen?: string[]) {
-  if (chosen?.some(code => ![product.sku, product.barcode].some(value => value && toWesternDigits(value).trim().toLowerCase() === code))) return false;
+  if (chosen?.some(code => !matchesCode(product, code))) return false;
   return !codes?.length || codes.every(code => {
     const matches = products.filter(p => p.storeId === product.storeId && p.active &&
-      [p.sku, p.barcode].some(value => value && toWesternDigits(value).trim().toLowerCase() === code));
+      matchesCode(p, code));
     return matches.length === 1 && matches[0].id === product.id;
   });
 }
@@ -81,6 +83,7 @@ export function recordStock(changes: Change[], referenceType: string, referenceI
     return {
       id: uid("sm"), storeId: product.storeId, productId: product.id, productName: product.name,
       productNameAr: product.nameAr, unit: product.unit, delta, balanceAfter: units / 1000, reason, note,
+      ...((referenceType === "manual" || referenceType === "stock_count") && stockCostSnapshot(product)),
       ...(transferItem && { unitCostSnapshot: transferItem.unitCostSnapshot, costRounded: transferItem.costRounded }),
       referenceType, referenceId, createdAt: new Date().toISOString(), createdByUserId: getCurrentUserId() ?? undefined,
     };

@@ -1,3 +1,4 @@
+import { keyboardInset } from "./keyboard";
 import { expect, test } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
 import { base, shop, visit } from "./shop";
@@ -10,7 +11,40 @@ for (const locale of ["ar", "en"] as const) {
   const decrease = ar ? "إنقاص" : "Decrease";
   const sale = ar ? "وحدة البيع" : "Sale unit";
 
+  test("a short phone keyboard leaves the duplicate-code warning and actions reachable · " + locale, async ({ page, request }) => {
+    const { session, headers } = await shop(request, "blank");
+    const existing = await request.post(base + "/products", {
+      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
+      data: { name: "Extra virgin olive oil from Ramallah in a glass bottle", nameAr: "زيت زيتون بلدي من رام الله في زجاجة كبيرة",
+        barcode: "001204", price: 25, unit: "piece", active: true, trackStock: true, stockQty: 0 },
+    });
+    expect(existing.status()).toBe(201);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await visit(page, session.token, "/products?new=1", locale);
+    const dialog = page.getByRole("dialog");
+    const code = dialog.locator("#product-barcode");
+    await code.fill("001204");
+    const warning = dialog.getByRole("alert");
+    await expect(warning).toContainText(ar ? "رام الله" : "Ramallah");
+    await keyboardInset(page, 388);
+    await expect(code).toBeFocused();
+    await expect.poll(() => code.evaluate(el => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return top >= 0 && bottom <= window.visualViewport!.height;
+    })).toBe(true);
+    await warning.scrollIntoViewIfNeeded();
+    expect(await warning.evaluate(el => el.clientHeight > parseFloat(getComputedStyle(el).lineHeight))).toBe(true);
+    const cancel = dialog.getByRole("button", { name: ar ? "إلغاء" : "Cancel", exact: true });
+    await cancel.scrollIntoViewIfNeeded();
+    await expect(dialog.getByRole("button", { name: ar ? "حفظ" : "Save", exact: true })).toBeDisabled();
+    expect(await cancel.evaluate(el => el.getBoundingClientRect().bottom <= window.visualViewport!.height)).toBe(true);
+    await cancel.tap();
+    await expect(dialog).toBeHidden();
+    await keyboardInset(page, 0);
+  });
+
   test("measured opening, threshold and touch correction survive reload · " + locale, async ({ page, request }) => {
+    test.setTimeout(90_000); // Two complete create, edit, adjust and reload cycles.
     const { session, headers } = await shop(request, "blank");
     await page.setViewportSize({ width: 1280, height: 720 });
     await visit(page, session.token, "/products", ar ? "en" : "ar");
@@ -33,6 +67,47 @@ for (const locale of ["ar", "en"] as const) {
       await dialog.locator("#product-price").fill("10");
       await dialog.getByRole("switch", { name: ar ? "تتبع المخزون" : "Track stock" }).tap();
       await unit.selectOption(baseUnit);
+      const alertUnit = dialog.getByRole("combobox", { name: ar ? /حد التنبيه/ : /Low-stock threshold/ });
+      await expect(entryUnit).toHaveValue("base");
+      await expect(alertUnit).toHaveValue("base");
+      const amount = baseUnit === "liter" ? "12" : "15";
+      await opening.fill(amount);
+      await threshold.fill("3");
+      await expect(opening).toHaveAccessibleDescription(amount + "000 " + suffix);
+      await expect(threshold).toHaveAccessibleDescription("3000 " + suffix);
+      await expect(threshold).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByText("3000 " + suffix, { exact: true })).toBeInViewport({ ratio: 1 });
+      if (process.env.POS_EVIDENCE_DIR && baseUnit === "liter") {
+        await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/opening-" + locale + ".png", animations: "disabled" });
+      }
+      if (baseUnit === "liter") {
+        // Chrome on Android can resize only the visual viewport. Keep
+        // the focused field, conversion and both actions above its keyboard.
+        await keyboardInset(page, 210);
+        const hint = dialog.getByText("3000 " + suffix, { exact: true });
+        const cancel = button(ar ? "إلغاء" : "Cancel");
+        for (const control of [threshold, hint, cancel, save]) {
+          await expect.poll(() => control.evaluate(el => {
+            const rect = el.getBoundingClientRect();
+            return rect.top >= 0 && rect.bottom <= window.visualViewport!.height
+              && el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+          })).toBe(true);
+        }
+        await expect(threshold).toBeFocused();
+        await keyboardInset(page, 0);
+        await expect(threshold).toHaveValue("3");
+        // Short viewports scroll the full dialog instead of its inner fieldset.
+        await page.setViewportSize({ width: 683, height: 384 });
+        await opening.focus();
+        await threshold.focus();
+        await expect(threshold).toBeInViewport({ ratio: 1 });
+        await expect(dialog.getByText("3000 " + suffix, { exact: true })).toBeInViewport({ ratio: 1 });
+        await page.setViewportSize({ width: 320, height: 568 });
+      }
+      await entryUnit.selectOption("small");
+      await expect(opening).toHaveValue(amount + "000");
+      await alertUnit.selectOption("small");
+      await expect(threshold).toHaveValue("3000");
       await expect(opening).toHaveAccessibleName(new RegExp(" " + suffix + "$"));
       await expect(threshold).toHaveAccessibleName(new RegExp(" " + suffix + "$"));
       await opening.fill(ar ? "٢٥٠" : "250");
@@ -65,6 +140,9 @@ for (const locale of ["ar", "en"] as const) {
       await dialog.getByRole("combobox", { name: ar ? "السبب" : "Reason", exact: true }).selectOption("correction");
       const qty = dialog.locator("#adjust-quantity");
       const preview = dialog.locator('[aria-live="polite"]');
+      const correctionUnit = dialog.locator('select:has(option[value="small"])');
+      await expect(correctionUnit).toHaveValue("base");
+      await correctionUnit.selectOption("small");
       await button(decrease).tap();
       await qty.fill("251");
       await expect(save).toBeDisabled();

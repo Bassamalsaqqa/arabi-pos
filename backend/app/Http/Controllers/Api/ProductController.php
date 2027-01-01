@@ -130,6 +130,7 @@ class ProductController extends Controller
             'operation' => ['required', Rule::in(['set_price', 'set_cost', 'adjust_price_percent', 'adjust_cost_percent', 'set_sold_out'])],
             'value' => ['required'],
             'expectedValues' => ['sometimes', 'array', 'max:500'],
+            'expectedSaleUnits' => ['sometimes', 'array', 'max:500'],
         ]);
         $operation = $data['operation'];
         $percent = str_ends_with($operation, '_percent');
@@ -148,6 +149,10 @@ class ProductController extends Controller
                 throw ValidationException::withMessages(['productIds' => ['Choose active products from this store.']]);
             }
             foreach ($products as $product) {
+                if (isset($data['expectedSaleUnits']) && (count($data['expectedSaleUnits']) !== $products->count()
+                    || ($data['expectedSaleUnits'][$product->id] ?? null) !== $product->unit)) {
+                    throw ValidationException::withMessages(['expectedSaleUnits' => ['Review the current sale units.']]);
+                }
                 $cost = str_contains($operation, 'cost') ? CostBasis::snapshot($product) : null;
                 // A rounded legacy preview cannot authorize replacing a fractional cost.
                 if (isset($data['expectedValues']) || ($cost && $product->cost_basis_units !== null)) {
@@ -188,7 +193,7 @@ class ProductController extends Controller
                 $product->update([$field => Money::decimal($value)]);
             }
 
-            unset($data['expectedValues']);
+            unset($data['expectedValues'], $data['expectedSaleUnits']);
 
             return [$store->id, [...$data, 'count' => $products->count()]];
         });
@@ -372,9 +377,25 @@ class ProductController extends Controller
             ->latest()->orderByDesc('id')->limit($limit)->get();
         $costs = TransferCosts::forHistory($store, $product, $movements);
 
-        return response()->json(['data' => $movements->map(fn ($row) => CatalogPayload::stockMovement($row)
-            + (array_key_exists($row->id, $costs) ? ['unitCostSnapshot' => $costs[$row->id],
-                ...($row->cost_basis_units ? ['costRounded' => true] : [])] : []))->values()]);
+        $owner = $store->pivot->role === 'owner';
+
+        return response()->json(['data' => $movements->map(function ($row) use ($costs, $owner) {
+            $data = CatalogPayload::stockMovement($row);
+            // A legacy transfer zero may be a placeholder. Keep its verified result, even null.
+            if (array_key_exists($row->id, $costs)) {
+                $data['unitCostSnapshot'] = $costs[$row->id];
+            } elseif ($owner) {
+                $data['unitCostSnapshot'] = $row->unit_cost_snapshot;
+            }
+            if ($row->cost_basis_units && isset($data['unitCostSnapshot'])) {
+                $data['costRounded'] = true;
+                if ($owner) {
+                    $data['costBasis'] = ['amount' => Money::decimal($row->cost_basis_cents), 'quantity' => $row->cost_basis_units / 1000];
+                }
+            }
+
+            return $data;
+        })->values()]);
     }
 
     public function adjustStock(
@@ -382,6 +403,8 @@ class ProductController extends Controller
     ): JsonResponse {
         $data = $request->validate([
             'delta' => ['required', 'numeric', StockQuantity::SIGNED, 'not_in:0'],
+            'expectedScanCode' => ['sometimes', 'required', 'string', 'max:80'],
+            'expectedSaleUnit' => ['sometimes', Rule::in(self::UNITS)],
             'reason' => ['required', Rule::in(['restock', 'correction', 'damage', 'waste'])],
             'note' => ['nullable', 'string', 'max:500'],
         ]);
@@ -392,7 +415,15 @@ class ProductController extends Controller
         }
         $log = BranchAction::record($request, $store, 'stock.adjusted', 'stock_movement', function () use ($request, $store, $productId, $stock, $approvals, $data, $delta): array {
             $grant = $approvals->authorize($request, $store, 'inventory.adjust');
-            $product = $store->products()->whereKey($productId)->firstOrFail();
+            $product = $store->products()->whereKey($productId)->lockForUpdate()->firstOrFail();
+            if (isset($data['expectedSaleUnit']) && $data['expectedSaleUnit'] !== $product->unit) {
+                throw ValidationException::withMessages(['expectedSaleUnit' => ['Review the current sale unit.']]);
+            }
+            if (isset($data['expectedScanCode'])) {
+                ProductCode::verifyScans($store, [[
+                    'productId' => $product->id, 'scannedCodes' => [$data['expectedScanCode']],
+                ]], 'expectedScanCode');
+            }
             $movement = $stock->adjust($product, $delta / 1000, $data['reason'], $data['note'] ?? null, $request->user(), 'manual', $product->id);
 
             return [$movement->id, ['productId' => $product->id, 'delta' => $data['delta'], 'reason' => $data['reason'], 'approvedByUserId' => $grant?->approved_by_user_id]];

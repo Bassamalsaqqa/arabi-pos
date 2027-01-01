@@ -128,3 +128,86 @@ it("keeps the original key and sample body available while recovery is still pen
   await waitFor(() => expect(admin.createTenantStore).toHaveBeenCalledTimes(2));
   expect(admin.createTenantStore.mock.calls).toEqual([["shop", body, "old-key"], ["shop", body, "old-key"]]);
 });
+
+it("refreshes 13 to 21 on window return and ignores a slower earlier snapshot", async () => {
+  const client = mount("en", true);
+  await screen.findByText("Add branch");
+  const snapshot = (productsCount: number) => ({
+    ...details(true), tenant: { ...details(true).tenant, productsCount },
+  });
+  const key = companyQuery("shop").queryKey;
+  act(() => client.setQueryData(key, snapshot(13)));
+  expect(await screen.findByText("13 / —")).toBeVisible();
+  vi.useFakeTimers();
+  try {
+    admin.company.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(snapshot(13)), 5000)))
+      .mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(snapshot(21)), 1200)));
+    void client.invalidateQueries({ queryKey: key });
+    fireEvent(window, new Event("focus"));
+    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await tick(1199);
+    expect(screen.getByText("13 / —")).toBeVisible();
+    expect(screen.getByText(/Updating usage/)).toBeVisible();
+    await tick(2);
+    expect(screen.getByText("21 / —")).toBeVisible();
+    expect(screen.queryByText(/Updating usage/)).toBeNull();
+    await tick(3800);
+    expect(screen.getByText("21 / —")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("labels failed usage refreshes and recovers on visibility return", async () => {
+  mount("en", true);
+  await screen.findByText("Add branch");
+  admin.company.mockRejectedValueOnce(new Error("unreachable"));
+  fireEvent(window, new Event("focus"));
+  expect(await screen.findByText(/Refresh failed. Showing previous counts/)).toBeVisible();
+  admin.company.mockResolvedValue({ ...details(true), tenant: { ...details(true).tenant, productsCount: 21 } });
+  fireEvent(document, new Event("visibilitychange"));
+  expect(await screen.findByText("21 / —")).toBeVisible();
+  expect(screen.queryByText(/Refresh failed/)).toBeNull();
+});
+
+it("refreshes usage on a same-session branch save without a second submission", async () => {
+  const client = mount("en", true);
+  fireEvent.click(await screen.findByText("Add branch"));
+  fireEvent.change(screen.getByLabelText("Branch name"), { target: { value: "فرع" } });
+  const save = screen.getByText("Save branch");
+  const snapshot = (storesCount: number) => ({
+    ...details(true), tenant: { ...details(true).tenant, storesCount },
+  });
+  act(() => client.setQueryData(companyQuery("shop").queryKey, snapshot(1)));
+  expect(await screen.findByText("1 / —")).toBeVisible();
+  vi.useFakeTimers();
+  try {
+    admin.company.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(snapshot(2)), 1200)));
+    fireEvent.click(save);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1199); });
+    expect(screen.getByText(/Updating usage/)).toBeVisible();
+    expect(screen.getByText("1 / —")).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2); });
+    expect(screen.getByText("2 / —")).toBeVisible();
+    expect(admin.createTenantStore).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("replaces a first company read still in flight when the operator returns", async () => {
+  const snapshot = (productsCount: number) => ({
+    ...details(true), tenant: { ...details(true).tenant, productsCount },
+  });
+  let finish!: (value: ReturnType<typeof snapshot>) => void;
+  admin.company.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(snapshot(21));
+  mount("en", true);
+  expect(admin.company).toHaveBeenCalledOnce();
+  fireEvent(window, new Event("focus"));
+  await waitFor(() => expect(admin.company).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText("21 / —")).toBeVisible();
+  await act(async () => { finish(snapshot(13)); });
+  expect(screen.getByText("21 / —")).toBeVisible();
+  expect(screen.queryByText("13 / —")).toBeNull();
+});

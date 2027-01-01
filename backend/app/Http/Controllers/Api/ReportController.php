@@ -31,7 +31,7 @@ class ReportController extends Controller
     {
         $date = $this->date($request, $store);
 
-        return response()->json(['data' => $this->reports->exceptions($store, $date)]);
+        return response()->json(['data' => $this->reports->exceptions($store, $date, $request->boolean('dashboard'))]);
     }
 
     public function range(Request $request, Store $store): JsonResponse

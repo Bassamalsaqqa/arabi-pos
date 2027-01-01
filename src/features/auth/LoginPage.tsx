@@ -40,6 +40,7 @@ export default function LoginPage() {
   const [remembered] = useState(() => api.auth.rememberedCompanyCode());
   const [companyCode, setCompanyCode] = useState(setup ?? remembered ?? (mock ? "demo-cafe" : ""));
   const defaultOwner = !!setup && params.get("owner") === "1";
+  const needsUsername = setup && !defaultOwner && companyCode === setup;
   const [username, setUsername] = useState(defaultOwner || (mock && !setup) ? "owner" : "");
   const [password, setPassword] = useState(mock && !setup ? "owner123" : "");
   const [visible, show] = useState(false);
@@ -83,7 +84,8 @@ export default function LoginPage() {
             </div>
             <div className="grid min-w-0 gap-1.5">
               <Label htmlFor="username" className="text-base">{t("login.username")}</Label>
-              <Input id="username" name="username" required dir="auto" maxLength={80}
+              {needsUsername && <p id="username-help" className="text-sm text-muted-foreground">{t("login.invitedUsername")}</p>}
+              <Input aria-describedby={needsUsername ? "username-help" : undefined} id="username" name="username" required dir="auto" maxLength={80}
                 autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!defaultOwner && !!(setup ?? remembered)}
                 value={username} onChange={event => setUsername(event.target.value)} className="h-12 md:text-base" />
             </div>

@@ -365,6 +365,28 @@ class MysqlConcurrentCheckoutTest extends TestCase
         $this->assertDatabaseCount('supplier_credits', 1);
     }
 
+    public function test_two_clerks_cannot_register_the_same_barcode_twice(): void
+    {
+        [$store, $first] = $this->fixture();
+        $second = User::create(['tenant_id' => $store->tenant_id, 'name' => 'Second', 'username' => 'second',
+            'password' => Str::random(24), 'active' => true]);
+        $second->stores()->attach($store->id, ['role' => 'owner']);
+        $create = function (User $user, string $barcode) use ($store): Closure {
+            $token = $user->createToken('catalog', ['catalog.write', 'store:'.$store->id])->plainTextToken;
+
+            return $this->branchPost('/api/v1/products', $token, 'registration-'.$user->id, [
+                'name' => 'Water', 'price' => 3.50, 'unit' => 'piece', 'barcode' => $barcode,
+                'active' => true, 'trackStock' => true, 'stockQty' => 0,
+            ]);
+        };
+        $responses = Concurrency::driver('process')->run([$create($first, '٠٠١٢٠٤'), $create($second, '001204')]);
+        $this->assertEqualsCanonicalizing([201, 422], $responses);
+        $water = $store->products()->where('barcode', '001204')->sole();
+        $this->assertEquals(0, $water->stock_qty);
+        $this->assertNull($water->cost);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
     public function test_product_edit_rechecks_the_exact_cost_after_a_concurrent_delivery(): void
     {
         [$store, $user, , $product] = $this->fixture();

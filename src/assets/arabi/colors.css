@@ -1,34 +1,34 @@
 /* Channels for hsl(var(--arabi-…)) */
 :root {
-  --arabi-canvas: 240.00 23.81% 95.88%;
+  --arabi-canvas: 240.00 60.00% 97.06%;
   --arabi-paper: 0.00 0.00% 100.00%;
   --arabi-well: 228.00 23.81% 95.88%;
-  --arabi-text: 248.18 26.19% 16.47%;
+  --arabi-text: 225.41 44.58% 16.27%;
   --arabi-muted: 248.57 9.95% 41.37%;
   --arabi-rule: 246.67 20.00% 91.18%;
-  --arabi-rail: 252.86 31.82% 17.25%;
+  --arabi-rail: 228.95 43.18% 17.25%;
   --arabi-rail-text: 251.43 91.30% 95.49%;
   --arabi-selected: 253.47 100.00% 90.39%;
   --arabi-on-selected: 256.00 52.63% 22.35%;
-  --arabi-brand: 254.12 55.74% 52.16%;
+  --arabi-brand: 254.17 57.14% 49.41%;
   --arabi-on-brand: 0.00 0.00% 100.00%;
   --arabi-tint: 253.64 100.00% 95.69%;
   --arabi-purple: 255.48 54.39% 44.71%;
-  --arabi-pay: 163.22 100.00% 23.14%;
+  --arabi-pay: 160.53 87.69% 25.49%;
   --arabi-on-pay: 0.00 0.00% 100.00%;
   --arabi-green: 162.12 100.00% 20.39%;
   --arabi-mint: 151.20 58.14% 91.57%;
   --arabi-lime: 88.04 91.45% 77.06%;
   --arabi-warn: 29.77 100.00% 26.08%;
   --arabi-honey: 37.96 100.00% 90.39%;
-  --arabi-red: 352.06 62.39% 42.75%;
+  --arabi-red: 351.37 59.15% 46.08%;
   --arabi-rose: 351.43 100.00% 95.88%;
   --arabi-blue: 209.53 74.42% 33.73%;
   --arabi-sky: 214.29 100.00% 94.51%;
   --arabi-focus: 252.89 66.22% 55.88%;
-  --arabi-chart-1: 254.12 55.74% 52.16%;
-  --arabi-chart-2: 163.22 100.00% 23.14%;
-  --arabi-chart-3: 29.48 100.00% 33.92%;
+  --arabi-chart-1: 254.17 57.14% 49.41%;
+  --arabi-chart-2: 160.53 87.69% 25.49%;
+  --arabi-chart-3: 32.28 90.80% 34.12%;
   --arabi-chart-4: 211.94 65.26% 37.25%;
 }
 .dark {

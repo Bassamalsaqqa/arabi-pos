@@ -5,7 +5,7 @@ import { ApiError } from "@/services/http";
 import { runtimeConfig } from "@/config/env";
 
 /** A reconnect can refetch the document between a lost response and a deliberate retry. */
-export function useDocumentSave<T>(submit: () => Promise<T>, onSuccess: (value: T) => void) {
+export function useDocumentSave<T>(submit: () => Promise<T>, onSuccess: (value: T) => void, retrySource: "memory" | "checkpoint" = "memory") {
   const network = useNetworkStatus();
   const retry = useRef<() => Promise<T>>();
   const save = useMutation({
@@ -18,7 +18,8 @@ export function useDocumentSave<T>(submit: () => Promise<T>, onSuccess: (value: 
         return value;
       } catch (error) {
         const rejected = error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408;
-        retry.current = runtimeConfig.apiMode === "remote" && !rejected ? request : undefined;
+        // Durable forms freeze the exact command only after reserving it. Earlier failures must revalidate.
+        retry.current = retrySource === "memory" && runtimeConfig.apiMode === "remote" && !rejected ? request : undefined;
         throw error;
       }
     },

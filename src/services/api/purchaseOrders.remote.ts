@@ -1,5 +1,7 @@
 import type { PageResult, PurchaseBillInput, PurchaseOrder, PurchaseOrderDraftInput, PurchaseOrderSummary } from "@/types";
-import { postDocument } from "@/services/documentPost";
+import { postDocument, postSaved } from "@/services/documentPost";
+import { authTokens } from "@/services/authTokens";
+import { documentOwner, documentScope } from "@/services/preferences";
 import { apiRequest } from "@/services/http";
 import { deliveries, returns } from "./purchasePosting.remote";
 
@@ -16,7 +18,18 @@ export const remotePurchaseOrdersApi = {
   page: (cursor?: string) => apiRequest<PageResult<PurchaseOrderSummary>>("purchase-orders?summary=1" +
     (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""), { auth: "merchant" }),
   get: (id: string) => apiRequest<PurchaseOrder>(path(id), { auth: "merchant" }),
-  create: (data: PurchaseOrderDraftInput) => postDocument<PurchaseOrder>("purchase-orders", data),
+  async create(data: PurchaseOrderDraftInput, key?: string) {
+    if (!key) return postDocument<PurchaseOrder>("purchase-orders", data);
+    // A durable direct count keeps its own key across tab closure. A late
+    // reply must never open the resulting order under a different login.
+    const scope = documentScope();
+    const login = authTokens.get("merchant");
+    const result = await postSaved<PurchaseOrder>("purchase-orders", data, key);
+    if (scope !== documentScope() || login !== authTokens.get("merchant") || result.storeId !== documentOwner()?.storeId) {
+      throw new Error("Session changed");
+    }
+    return result;
+  },
   update: (id: string, data: PurchaseOrderDraftInput) => postDocument<PurchaseOrder>(path(id), data, undefined, "PATCH"),
   send: (id: string, revision: number, reviewedItemIds?: string[]) => transition(id, "send", revision, undefined, reviewedItemIds),
   cancel: (id: string, revision: number, reason?: string) => transition(id, "cancel", revision, reason),

@@ -20,7 +20,7 @@
   outline: 3px solid currentColor;
   outline-offset: -4px;
 }
-.pos-canvas button:disabled { cursor: not-allowed; opacity: .65; }
+.pos-canvas button:disabled { cursor: not-allowed; }
 .till-products button:disabled { opacity: 1; background-color: hsl(var(--muted)); }
 /* Let main scroll past stacked alerts without collapsing the ticket tools and lines. */
 .pos-canvas:has(> [role=alert]) .till-workspace { min-height: 11rem; }
@@ -62,7 +62,8 @@
   grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 100%), 1fr));
   gap: 12px;
 }
-.till-grid > div > button:first-child { box-shadow: 0 2px 4px hsl(var(--arabi-text) / .04); }
+/* Blurring every product shadow delays WebKit frames as ticket quantities change. */
+.till-grid > div > button:first-child { box-shadow: 0 1px 0 hsl(var(--arabi-text) / .05); }
 .till-quantity {
   display: inline-grid;
   place-items: center;
@@ -241,6 +242,10 @@
   .till-line { margin-inline: 8px; }
   .till-line-actions button { padding-inline: 4px; }
   .till-methods button svg, .till-tools button:not([aria-label], .pos-action-secondary) svg { display: none; }
+}
+/* Keep two touch targets and a short line total beside one another at 320px. */
+@container ticket (19rem <= width < 24rem) {
+  .till-line { grid-template-columns: minmax(0, 1fr) minmax(148px, 46%); }
 }
 @container ticket (width < 19rem) {
   .till-line { grid-template-columns: minmax(0, 1fr); }
@@ -466,4 +471,21 @@
     overscroll-behavior: contain;
   }
   .till-workspace[data-pane=products] .till-results { overflow: visible; }
+}
+
+
+/* Leave short landscape layouts their tested space for the amount and Finish. */
+@media (min-height: 700px) {
+  .till-actions button, .cash-chip, .till-switch button {
+    min-height: 48px;
+    min-width: 48px;
+  }
+}
+
+/* Keep the amount/action legible even when no sale can be submitted. */
+.pos-canvas button:disabled:not(.till-grid button) {
+  opacity: 1;
+  color: hsl(var(--muted-foreground));
+  background: hsl(var(--muted));
+  box-shadow: inset 0 0 0 1px hsl(var(--border-strong));
 }

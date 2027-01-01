@@ -1,3 +1,4 @@
+import { refreshMerchantReads } from "@/hooks/merchantReads";
 import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -85,6 +86,8 @@ function makeReport(overrides: Partial<SalesRangeReport> = {}): SalesRangeReport
       costLines: 10,
       costKnownLines: 8,
       grossMargin: null,
+      inventoryLosses: 0,
+      estimatedProfitAfterLosses: null,
       estimatedProfit: null,
     },
     comparison: {
@@ -119,6 +122,8 @@ function makeReport(overrides: Partial<SalesRangeReport> = {}): SalesRangeReport
         costLines: 0,
         costKnownLines: 0,
         grossMargin: null,
+        inventoryLosses: 0,
+        estimatedProfitAfterLosses: null,
         estimatedProfit: null,
       },
       changes: {} as SalesRangeReport["comparison"]["changes"],
@@ -179,7 +184,9 @@ function makeDaily(report: SalesRangeReport): DailySalesSummary {
     totalDebt: 210,
     totalCredit: 0,
     totalDiscount: 20,
-    totalExpenses: 100,
+    totalExpenses: report.summary.expenseAmount,
+    inventoryLosses: report.summary.inventoryLosses,
+    estimatedProfitAfterLosses: report.summary.estimatedProfitAfterLosses,
     estimatedProfit: null,
     topProducts: [{ productId: "p1", name: "Coffee", nameAr: "قهوة", unit: "piece", quantity: 20, total: 120 }],
     discountBreakdown: [],
@@ -192,7 +199,7 @@ function mount(node: React.ReactNode, route = "/", locale: "en" | "ar" = "en") {
     defaultOptions: { queries: { retry: false } },
   });
   vi.mocked(api.store.getCurrentStore).mockResolvedValue(makeStore(locale));
-  return render(
+  const view = render(
     <MemoryRouter initialEntries={[route]}>
       <QueryClientProvider client={queryClient}>
         <I18nProvider>
@@ -201,6 +208,7 @@ function mount(node: React.ReactNode, route = "/", locale: "en" | "ar" = "en") {
       </QueryClientProvider>
     </MemoryRouter>,
   );
+  return { ...view, queryClient };
 }
 
 beforeEach(() => {
@@ -354,7 +362,8 @@ describe("ReportsPage", () => {
     const summary = await screen.findByRole("menuitem", { name: locale === "en" ? "Sales summary" : "ملخص المبيعات" });
     expect(summary).toHaveAccessibleDescription(locale === "en"
       ? /after discounts.*Net sales also deduct returns.*excludes change/ : /بعد الخصم.*المرتجعات.*بعد ردّ الباقي/);
-    expect(screen.getByRole("menu")).not.toHaveTextContent(/grossSales|cashReceived/);
+    expect(summary).toHaveAccessibleDescription(locale === "en" ? /second.*net inventory losses/ : /الثاني.*صافي خسائر المخزون/);
+    expect(screen.getByRole("menu")).not.toHaveTextContent(/grossSales|cashReceived|estimatedProfit/);
     expect(screen.getAllByText(/90\.00/).length).toBeGreaterThanOrEqual(2);
   });
 
@@ -468,5 +477,91 @@ describe("DashboardPage", () => {
 
     mount(<DashboardPage />, "/", "en");
     await waitFor(() => expect(screen.getByLabelText("Drawer readiness")).toHaveTextContent("Revealed after closing"));
+  });
+});
+
+it.each(["write", "return"])("hides cached figures after a %s and ignores a superseded read", async mode => {
+  const range = vi.mocked(api.reports.range);
+  range.mockResolvedValue(makeReport());
+  const { queryClient } = mount(<ReportsPage />, `/reports?from=${DAY}&to=${DAY}`);
+  await screen.findByText("Al Balad Mills");
+  const refresh = () => {
+    if (mode === "write") refreshMerchantReads(queryClient);
+    else fireEvent(document, new Event("visibilitychange"));
+  };
+  let finish!: (report: SalesRangeReport) => void;
+  range.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  refresh();
+  await waitFor(() => expect(screen.queryByText("Al Balad Mills")).toBeNull());
+  expect(screen.getByText("Loading…")).toBeVisible();
+  const fresh = makeReport();
+  fresh.exceptions.items[1].label = "Updated supplier";
+  range.mockResolvedValue(fresh);
+  refresh();
+  await screen.findByText("Updated supplier");
+  finish(makeReport());
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(screen.queryByText("Al Balad Mills")).toBeNull();
+});
+
+describe("Profit after inventory losses and expenses", () => {
+  it.each(["ar", "en"] as const)("shows bakery and busy-day estimates on dashboard and reports · %s", async locale => {
+    const ar = locale === "ar";
+    const title = ar ? "الربح التقديري" : "Estimated profit";
+    const result = ar ? "الربح التقديري بعد خسائر المخزون والمصروفات" : "Estimated profit after inventory losses and expenses";
+    const loss = ar ? "صافي خسائر المخزون" : "Net inventory losses";
+    const bakery = makeReport();
+    Object.assign(bakery.summary, { grossMargin: 11.25, expenseAmount: 0, estimatedProfit: 11.25,
+      inventoryLosses: 3.75, estimatedProfitAfterLosses: 7.5, costKnownLines: 10 });
+    vi.mocked(api.reports.daily).mockResolvedValue(makeDaily(bakery));
+    vi.mocked(api.reports.exceptions).mockResolvedValue(bakery.exceptions);
+    const dashboard = mount(<DashboardPage />, "/", locale);
+    const today = within(await screen.findByRole("region", { name: title }));
+    expect(today.getByText(loss).closest("li")).toHaveTextContent("3.75");
+    expect(today.getByText(result).closest("li")).toHaveTextContent("7.50");
+    dashboard.unmount();
+
+    const market = makeReport();
+    Object.assign(market.summary, { grossMargin: 20.2, expenseAmount: 0, estimatedProfit: 20.2,
+      inventoryLosses: 11, estimatedProfitAfterLosses: 9.2, costKnownLines: 10 });
+    vi.mocked(api.reports.range).mockResolvedValue(market);
+    mount(<ReportsPage />, "/reports?from=2026-12-01&to=" + DAY, locale);
+    const range = within(await screen.findByRole("region", { name: title }));
+    expect(range.getByText(loss).closest("li")).toHaveTextContent("11.00");
+    expect(range.getByText(result).closest("li")).toHaveTextContent("9.20");
+    expect(range.getByText(ar ? "مجمل الربح التقديري" : "Estimated gross profit").closest("li")).toHaveTextContent("20.20");
+  });
+
+  it.each([null, undefined])("withholds legacy profit for unknown or absent loss values · %s", async inventoryLosses => {
+    const report = makeReport();
+    Object.assign(report.summary, { grossMargin: 11.25, expenseAmount: 1, estimatedProfit: 10.25,
+      inventoryLosses, estimatedProfitAfterLosses: inventoryLosses, costKnownLines: 10 });
+    vi.mocked(api.reports.range).mockResolvedValue(report);
+    mount(<ReportsPage />, "/reports");
+    const section = await screen.findByRole("region", { name: "Estimated profit" });
+    expect(section).toHaveTextContent("11.25");
+    expect(section).toHaveTextContent("Profit unavailable");
+    expect(section).not.toHaveTextContent("10.25");
+    expect(within(section).getByText("Net inventory losses").closest("li")).toHaveTextContent("—");
+  });
+
+  it("keeps the statement when losses and count gains balance exactly", async () => {
+    const report = makeReport();
+    report.summary = { ...report.comparison!.summary, grossMargin: 0, inventoryLosses: 0, estimatedProfitAfterLosses: 0 };
+    report.hasInventoryAdjustments = true;
+    vi.mocked(api.reports.range).mockResolvedValue(report);
+    mount(<ReportsPage />, "/reports");
+    expect(await screen.findByRole("region", { name: "Estimated profit" })).toHaveTextContent("Net inventory losses");
+    expect(screen.queryByText("No transactions in this period")).toBeNull();
+  });
+
+  it("shows loss-only days even without receipts", async () => {
+    const report = makeReport();
+    report.summary = { ...report.comparison!.summary, grossMargin: 0, inventoryLosses: 2, estimatedProfitAfterLosses: -2 };
+    vi.mocked(api.reports.range).mockResolvedValue(report);
+    mount(<ReportsPage />, "/reports");
+    const section = await screen.findByRole("region", { name: "Estimated profit" });
+    expect(section).toHaveTextContent(/[-−].*2\.00/);
+    expect(screen.queryByText("No transactions in this period")).toBeNull();
   });
 });

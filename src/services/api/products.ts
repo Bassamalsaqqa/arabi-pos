@@ -2,8 +2,9 @@ import { catalogAccess } from "./catalogAccess.mock";
 import { adjustedPrice, editProduct, matchesBasis } from "./costs.mock";
 import { ApiError } from "@/services/http";
 import { costPreview } from "@/utils/purchases";
-import type { CostPreview, Product, ProductPatch, StockMovement, StockMovementReason } from "@/types";
-import { matchesCode, previewCatalog, applyCatalog } from "./catalogImport.mock";
+import type { CostPreview, Product, ProductPatch, ProductUnit, StockAdjustment, StockMovement } from "@/types";
+import { matchesCode } from "@/utils/resolveScan";
+import { previewCatalog, applyCatalog } from "./catalogImport.mock";
 import { recordStock, stockBalance } from "./stock.mock";
 import { fitsUnit, readMoney } from "@/utils/numbers";
 import { categories, orders, products, stockMovements } from "./mockData";
@@ -55,6 +56,7 @@ export interface CatalogImportPreview {
 }
 
 export type ProductBulkUpdate = {
+  expectedSaleUnits?: Record<string, ProductUnit>;
   expectedValues?: Record<string, CostPreview | boolean>;
 } & (
   | { productIds: string[]; operation: "set_price" | "set_cost" | "adjust_price_percent" | "adjust_cost_percent"; value: number }
@@ -213,8 +215,15 @@ export const productsApi = {
     return ok({ ok: true });
   },
   pendingAdjustment: () => null,
-  adjustStock: (id: string, data: { delta: number; reason: StockMovementReason; note?: string; userId?: string }, _retryKey?: string) => {
+  adjustStock: (id: string, data: StockAdjustment & { userId?: string }, _retryKey?: string) => {
     catalogAccess("inventory.adjust");
+    if (data.expectedScanCode !== undefined) {
+      const owners = codeMatches(data.expectedScanCode);
+      if (owners.length !== 1 || owners[0].id !== id) {
+        throw new ApiError(422, "validation_failed", "Scan the product again.", { expectedScanCode: ["Changed"] });
+      }
+    }
+    if (data.expectedSaleUnit && data.expectedSaleUnit !== (item(id).unit ?? "piece")) stalePreview();
     const allowed = data.reason === "correction" || (data.reason === "restock" && data.delta > 0) ||
       (["damage", "waste"].includes(data.reason) && data.delta < 0);
     if (!allowed) throw new Error("Check movement");
@@ -240,10 +249,12 @@ export const productsApi = {
   bulkUpdate: (input: ProductBulkUpdate) => {
     catalogAccess("catalog.write");
     if (!input.productIds.length || new Set(input.productIds).size !== input.productIds.length) throw new Error("Check products");
+    if (input.expectedSaleUnits && Object.keys(input.expectedSaleUnits).length !== input.productIds.length) stalePreview();
     if (input.expectedValues && Object.keys(input.expectedValues).length !== input.productIds.length) stalePreview();
     const staged = input.productIds.map(id => {
       const p = item(id);
       if (!p.active) throw new Error("Inactive product");
+      if (input.expectedSaleUnits && input.expectedSaleUnits[id] !== (p.unit ?? "piece")) stalePreview();
       const costEdit = input.operation === "set_cost" || input.operation === "adjust_cost_percent";
       if (costEdit && p.costBasis) {
         if (!matchesBasis(p.costBasis, input.expectedValues?.[id])) stalePreview();

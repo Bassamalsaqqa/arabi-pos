@@ -6,7 +6,7 @@ import { changedEstimates, draftNeedsQuote, lineAmount, minor, outstanding, qtyU
 import { products, purchaseOrders, supplierBills, suppliers } from "./mockData";
 import { getCurrentStoreId, ok, uid } from "./_utils";
 import { creditReturn } from "./supplierBills";
-import { recordStock } from "./stock.mock";
+import { recordStock, scanStillMatches } from "./stock.mock";
 
 const scoped = () => purchaseOrders.filter(order => order.storeId === getCurrentStoreId());
 const now = () => new Date().toISOString();
@@ -48,6 +48,7 @@ function draft(data: PurchaseOrderDraftInput, existing?: PurchaseOrder): Purchas
   check(supplier && data.items.length && new Set(data.items.map(row => row.productId)).size === data.items.length);
   const items = data.items.map(row => {
     const product = productFor(row.productId);
+    check((!row.expectedSaleUnit || (product.unit ?? "piece") === row.expectedSaleUnit) && scanStillMatches(product, row.scannedCodes));
     if (draftNeedsQuote(product, row.unitCost) && row.supplierCostEntered !== true) requireQuote();
     check(row.quantity > 0 && fitsUnit(row.quantity, product.unit) && readMoney(String(row.unitCost)) != null);
     return { id: uid("poi"), productId: product.id, productName: product.name, productNameAr: product.nameAr, sku: product.sku, barcode: product.barcode,
@@ -78,7 +79,8 @@ function transition(id: string, revision: number, status: PurchaseOrderStatus, f
 }
 
 function receive(id: string, data: PurchaseReceiptInput) {
-  const current = get(id, data.expectedRevision, ["sent", "partial"]);
+  const current = get(id, data.expectedRevision, data.directDelivery ? ["draft"] : ["sent", "partial"]);
+  if (data.directDelivery) check(data.expectedRevision === current.revision && data.items.length === current.items.length);
   const order = structuredClone(current);
   const receiptId = uid("pr");
   const discountAmount = data.discountAmount ?? 0;
@@ -90,10 +92,13 @@ function receive(id: string, data: PurchaseReceiptInput) {
     const parts = [row.acceptedQuantity, row.damagedQuantity, row.rejectedQuantity, row.backorderedQuantity];
     const units = parts.reduce((n, x) => n + qtyUnits(x), 0);
     check(parts.every(q => q >= 0 && fitsUnit(q, item.unit)) && units > 0 && units <= qtyUnits(outstanding(item)));
+    if (data.directDelivery) check(!row.backorderedQuantity && units === qtyUnits(outstanding(item)));
     item.acceptedQuantity = (qtyUnits(item.acceptedQuantity) + qtyUnits(row.acceptedQuantity)) / 1000;
     item.damagedQuantity = (qtyUnits(item.damagedQuantity) + qtyUnits(row.damagedQuantity)) / 1000;
     item.rejectedQuantity = (qtyUnits(item.rejectedQuantity) + qtyUnits(row.rejectedQuantity)) / 1000;
     const product = productFor(item.productId, item.unit);
+    check(scanStillMatches(product, row.scannedCodes));
+    if (data.directDelivery) check(product.barcode === item.barcode && product.sku === item.sku);
     const unsafeEstimate = row.unitCost === item.estimatedUnitCost && (product.costBasis || changed.has(item.id));
     if (row.acceptedQuantity && (row.unitCost === 0 || unsafeEstimate) && row.supplierCostEntered !== true) requireQuote();
     return product;
