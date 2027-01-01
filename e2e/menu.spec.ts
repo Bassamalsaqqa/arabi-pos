@@ -406,12 +406,13 @@ test("showcase QR keeps a local preview across languages and reload without a ha
   const sheet = page.getByRole("dialog");
   await expect(sheet).toContainText("لن يُرسل طلب");
   await sheet.getByRole("radio", { name: /شوفان/ }).check();
-  await sheet.getByRole("button", { name: /أضف للطلب/ }).click();
+  await sheet.getByRole("button", { name: /أضف للمعاينة/ }).click();
+  await expect(page.getByRole("button", { name: /معاينة السلة/ })).toBeVisible();
   await page.getByRole("button", { name: "English" }).click();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Al-Manara Branch" })).toBeVisible();
   await expect(page.getByText("Open for requests")).toHaveCount(0);
-  await page.getByRole("button", { name: /Review request/ }).click();
+  await page.getByRole("button", { name: /Preview basket/ }).click();
   await expect(sheet).toContainText("Practice menu · No request will be sent");
   await expect(sheet).toContainText("6.75");
   await expect(sheet).toContainText("Table 12");
@@ -432,7 +433,7 @@ test("showcase QR keeps a local preview across languages and reload without a ha
   await expect(sheet).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Al-Manara Branch" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Review request/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Preview basket/ })).toHaveCount(0);
   expect(publicCalls.every(call => call.startsWith("GET "))).toBe(true);
   expect(urls).toEqual([]);
   expect(await ledger()).toEqual(initial);

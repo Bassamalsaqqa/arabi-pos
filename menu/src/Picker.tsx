@@ -100,7 +100,7 @@ export function Picker({ practiceNotice, product, language, add, close, subtotal
         <Stepper ar={ar} count={count} onChange={setCount} />
         <button type="button" className="pay-btn primary" disabled={!validLine(line) || !validPrice} onClick={() => add(line)}>
           <Check aria-hidden />
-          <span>{ar ? "أضف للطلب" : "Add to request"}</span>
+          <span>{practiceNotice ? ar ? "أضف للمعاينة" : "Add to preview" : ar ? "أضف للطلب" : "Add to request"}</span>
           {validPrice && <bdi dir="ltr" className="money">{money(value)}</bdi>}
         </button>
       </div>
