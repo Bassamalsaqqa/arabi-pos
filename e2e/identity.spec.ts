@@ -126,6 +126,8 @@ for (const locale of ["en", "ar"] as const) {
     await page.getByRole("menuitem", { name: /Ramallah|رام الله/ }).press("Enter");
     await expect(selectAll).not.toBeChecked();
     await expect(selectAll).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await proof(page, "branch-products-" + locale);
     expect(drawer).toEqual([]);
   });
 }
