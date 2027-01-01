@@ -1,0 +1,28 @@
+@container (max-width: 15rem) {
+  .count-balances {
+    grid-template-columns: 1fr;
+  }
+  .count-balances > div {
+    flex-flow: row wrap;
+    column-gap: .5rem;
+  }
+
+  /* With enlarged text, keep just the primary action pinned so the operator
+     can still see the product and quantity. Keep blocking alerts in view. */
+  .count-buttons {
+    grid-template-columns: 1fr;
+  }
+  .count-buttons > button {
+    width: 100%;
+    padding-inline: .25rem;
+  }
+  .count-actions:has(> .count-buttons:only-child),
+  .count-buttons:only-child {
+    display: contents;
+  }
+  .count-buttons:only-child > button:last-child {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+  }
+}

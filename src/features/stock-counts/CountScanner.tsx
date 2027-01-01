@@ -51,17 +51,18 @@ export function CountScanner({ scanner, focus, search, onSearch, hasResults, pro
 
   function scan(raw: string, fromCamera = false) {
     const key = code(raw);
-    if (!key) return;
+    if (!key) return "rejected" as const;
     onSearch("");
-    const reject = (reason: string) => {
+    const reject = (reason: string, outcome: "rejected" | "ambiguous" = "rejected") => {
       const message = raw + " · " + reason;
       setWarning(message);
       toast.warning(message);
+      return outcome;
     };
     if (!ready || !edits.inScope()) return reject(ar ? "انتظر حتى يجهز الجرد وأعد المسح." : "Wait for the count to load and scan again.");
     const match = resolveScan(products.data, key);
     const target = codes.get(key);
-    if (match === "ambiguous" || target === null) return reject(t("count.several"));
+    if (match === "ambiguous" || target === null) return reject(t("count.several"), "ambiguous");
     if (match && !target && !match.active) return reject(ar ? "الصنف غير نشط." : "This product is inactive.");
     if (!target) return reject(t("count.unknown"));
     if (!match || match.id !== target.productId) return reject(t("count.codeChanged"));
@@ -80,6 +81,8 @@ export function CountScanner({ scanner, focus, search, onSearch, hasResults, pro
     // Stop continuous capture before handing a measured item to its quantity field.
     if (manual && each && fromCamera) setCamera(n => n + 1);
     onMatch(target.id, manual);
+    if (measured) return "measurement" as const;
+    return manual ? "recognized" as const : "accepted" as const;
   }
 
   useLayoutEffect(() => {
@@ -91,22 +94,22 @@ export function CountScanner({ scanner, focus, search, onSearch, hasResults, pro
 
   const feedback = <>
     {warning && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]"><bdi>{warning}</bdi></p>}
-    {row && draft && last && <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-xl bg-muted px-2 py-1 text-foreground">
-      <div role="status" aria-atomic="true" className="min-w-0 flex-1 text-sm font-semibold [overflow-wrap:anywhere]">
+    {row && draft && last && <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-xl bg-muted p-1 text-foreground [&>button]:px-1">
+      <div role="status" aria-atomic="true" className="min-w-0 flex-[1_1_7rem] text-base font-semibold [overflow-wrap:anywhere]">
         <span className="sr-only">{ar ? "آخر صنف" : "Last item"} </span>
         <bdi>{itemName(row, locale)}</bdi>{" · "}
-        <bdi dir="ltr" className="tabular-nums">{draft.entry?.text || draft.text || "—"} {measuredUnit(row.unit)
+        <bdi dir="ltr" className="font-bold tabular-nums">{draft.entry?.text || draft.text || "—"} {measuredUnit(row.unit)
           ? metricLabel(row.unit, !!draft.entry?.small, locale) : t(`products.unit.${row.unit}`)}</bdi>
       </div>
       {each && !last.manual && <Button size="sm" variant="outline" className="min-w-11" dir="ltr" disabled={!ready || !canCorrect}
         onClick={() => { focus(); scan(last.key); }}>+1</Button>}
-      <Button size="sm" variant="ghost" disabled={busy || !canCorrect}
+      <Button size="sm" className="min-w-11" variant="ghost" disabled={busy || !canCorrect}
         onClick={() => { edits.undo(row); setWarning(""); focus(); }}>{ar ? "تراجع" : "Undo"}</Button>
     </div>}
   </>;
-  return <div className="mb-3 grid min-w-0 gap-2 rounded-2xl bg-card p-3" data-scan-ready={ready}>
-    <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
-      <div role="group" aria-label={ar ? "طريقة العدّ" : "Scan mode"} className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+  return <div className="mb-3 grid min-w-0 grid-cols-1 gap-2 rounded-2xl bg-card p-2 [overflow-wrap:anywhere] sm:p-3" data-scan-ready={ready}>
+    <div className="grid min-w-0 grid-cols-1 gap-2 [@container(min-width:34rem)]:grid-cols-[minmax(0,1fr)_14rem]">
+      <div role="group" aria-label={ar ? "طريقة العدّ" : "Scan mode"} className="grid grid-cols-2 gap-1 rounded-xl [@container(max-width:14rem)]:grid-cols-1 bg-muted p-1">
         {[true, false].map(value => <Button key={String(value)} variant={each === value ? "default" : "ghost"}
           size="sm" className="whitespace-normal px-1" disabled={busy} aria-pressed={each === value}
           onClick={() => { edits.chooseTotals(!value); setWarning(""); focus(); }}>
@@ -121,8 +124,8 @@ export function CountScanner({ scanner, focus, search, onSearch, hasResults, pro
     {!products.isSuccess && <QueryState query={products} />}
     <div className="flex min-w-0 items-center gap-2">
       <div className="relative min-w-0 flex-1">
-        <ScanBarcode aria-hidden className="pointer-events-none absolute start-3 top-3 size-5 text-muted-foreground" />
-        <Input ref={scanner} className="scroll-mt-2 ps-10 md:text-base" aria-describedby="count-scan-hint"
+        <ScanBarcode aria-hidden className="pointer-events-none absolute start-3 top-3 size-5 text-muted-foreground [@container(max-width:15rem)]:hidden" />
+        <Input ref={scanner} className="scroll-mt-2 ps-10 md:text-base [@container(max-width:15rem)]:ps-2" aria-describedby="count-scan-hint"
           data-barcode="" disabled={busy || products.isPending} value={search} autoComplete="off" aria-label={t("count.scan")} placeholder={t("count.scan")}
           onPointerDown={e => { e.currentTarget.inputMode = "text"; }}
           onChange={e => onSearch(e.target.value)}

@@ -663,7 +663,7 @@ for (const locale of ["ar", "en"] as const) {
     await expect(accepted).toHaveValue("2");
     await expect(confirm).toBeDisabled();
     const unknown = main.getByRole("listitem").filter({ hasText: "009999" });
-    await expect(unknown).toContainText("× 2");
+    await expect(unknown.getByRole("button", { name: ar ? "استبعاد (2)" : "Leave out (2)" })).toBeVisible();
     await expect(button(ar ? "إضافة منتج" : "Add product")).toHaveCount(0);
     const correct = ar ? "صحّح الرمز" : "Correct code";
     await button(correct).click();
@@ -671,7 +671,7 @@ for (const locale of ["ar", "en"] as const) {
     await replacement.fill("001204");
     await replacement.press("Enter");
     await expect(accepted).toHaveValue("3");
-    await expect(unknown).toContainText("× 1");
+    await expect(unknown.getByRole("button", { name: ar ? "استبعاد (1)" : "Leave out (1)" })).toBeVisible();
     await expect(confirm).toBeDisabled();
 
     await scanBarcode(page, "001204");

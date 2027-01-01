@@ -21,7 +21,7 @@ export type CameraState = "starting" | "ready" | "held" | "multiple" | "denied" 
 type Handlers = {
   status: (state: CameraState) => void;
   close: () => void;
-  scan: (code: string) => void;
+  scan: (code: string) => Promise<void>;
 };
 
 export async function watchCamera(video: HTMLVideoElement, signal: AbortSignal, handlers: Handlers) {
@@ -112,7 +112,7 @@ export async function watchCamera(video: HTMLVideoElement, signal: AbortSignal, 
     const fresh = code !== undefined && code !== last;
     if (fresh) last = code;
     handlers.status(codes.length > 1 ? "multiple" : last ? "held" : "ready");
-    if (fresh) handlers.scan(code);
+    if (fresh) await handlers.scan(code);
     if (current()) timer = window.setTimeout(sample, 100);
   }
 

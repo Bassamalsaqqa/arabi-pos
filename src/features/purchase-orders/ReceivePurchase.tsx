@@ -13,6 +13,9 @@ import type { PurchaseOrderItem, PurchaseReceiptInput } from "@/types";
 import { quantityDraft, readMoney } from "@/utils/numbers";
 import { changedEstimates, outstanding, qtyUnits, receiptAmounts } from "@/utils/purchases";
 import { purchaseError, type PurchaseEdit } from "./purchase";
+import { readReceipt, useCheckpoint } from "./scanRecovery";
+import { RecoveryNotice } from "./ScanIssues";
+import { useScanDraft } from "./scanIssues";
 import { ReceiptLine } from "./ReceiptLine";
 import { ReceiptScanner } from "./ReceiptScanner";
 import { fillOutstanding, matchReceipt, quantities, type ReceiptDraft, type ReceiptRow } from "./receiptDraft";
@@ -49,8 +52,10 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
   const direct = original ? original.directDelivery === true : order.status === "draft";
   const { catalog, products, byId, costText } = usePurchaseCatalog(!initial);
   const quantity = useQuantityFocus();
-  const [each, setEach] = useState(false);
-  const [draft, setDraft] = useState<ReceiptDraft>(() => ({ rows: order.items.flatMap(item => {
+  const [recovery] = useState(() => readReceipt(order, direct, !!initial));
+  const { saved } = recovery;
+  const [each, setEach] = useState(saved?.each ?? false);
+  const [draft, setDraft] = useScanDraft<ReceiptDraft>(() => ({ issues: saved?.issues, rows: saved?.rows ?? order.items.flatMap(item => {
     const row = original?.items.find(line => line.itemId === item.id);
     if (!row && outstanding(item) <= 0) return [];
     const entry = (n?: number) => quantityDraft(item.unit, n || undefined);
@@ -59,11 +64,12 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
       unitCost: direct && !row && reviewed?.includes(item.id) ? item.estimatedUnitCost.toFixed(2) : recoveredCost(item, row) }];
   }) }));
   const { rows } = draft;
-  const [invoice, setInvoice] = useState(original?.supplierInvoiceNumber ?? "");
-  const [discount, setDiscount] = useState(original?.discountAmount?.toFixed(2) ?? "");
-  const [dueDate, setDueDate] = useState(original?.billDueDate ?? "");
-  const [createBill, setCreateBill] = useState(original?.createBill ?? false);
-  const [note, setNote] = useState(original?.note ?? "");
+  const [invoice, setInvoice] = useState(saved?.invoice ?? original?.supplierInvoiceNumber ?? "");
+  const [discount, setDiscount] = useState(saved?.discount ?? original?.discountAmount?.toFixed(2) ?? "");
+  const [dueDate, setDueDate] = useState(saved?.dueDate ?? original?.billDueDate ?? "");
+  const [createBill, setCreateBill] = useState(saved?.createBill ?? original?.createBill ?? false);
+  const [note, setNote] = useState(saved?.note ?? original?.note ?? "");
+  const checkpoint = useCheckpoint(recovery, { rows, issues: draft.issues, each, invoice, discount, dueDate, createBill, note });
   const changed = useMemo(() => changedEstimates(order), [order]);
   const needsQuote = (item: PurchaseOrderItem) => item.estimatedUnitCost === 0 || changed.has(item.id);
   const costs = rows.map(row => costText(row.item.productId, row.unitCost, needsQuote(row.item) ? undefined : row.item.estimatedUnitCost));
@@ -73,7 +79,8 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
   const amount = reduction != null && calculated.every(Boolean) ? receiptAmounts(items, reduction) : null;
   const complete = !direct || calculated.every((line, i) => line && !line.backorderedQuantity &&
     qtyUnits(line.acceptedQuantity) + qtyUnits(line.damagedQuantity) + qtyUnits(line.rejectedQuantity) === qtyUnits(rows[i].item.orderedQuantity));
-  const valid = complete && catalog.isSuccess && !catalog.isFetching && items.length > 0 && !!amount && (!createBill || (!!invoice.trim() && amount.total > 0));
+  const valid = !checkpoint.unreadable && !draft.issues?.length && complete && catalog.isSuccess && !catalog.isFetching &&
+    items.length > 0 && !!amount && (!createBill || (!!invoice.trim() && amount.total > 0));
   const save = usePurchaseSave<PurchaseReceiptInput>(order.id, {
     ...(direct && { directDelivery: true }), items, createBill, expectedRevision: order.revision, discountAmount: reduction ?? 0,
     billTotal: amount?.total, supplierInvoiceNumber: invoice.trim() || undefined,
@@ -82,7 +89,7 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
   // Laravel rejects the whole items list. Identify the affected lines only after
   // the reservation is released, without changing the exact retry payload.
   const changedScans = new Set<string>();
-  if (save.error && !save.locked && catalog.isSuccess && !catalog.isFetching) {
+  if ((save.error || saved) && !save.locked && catalog.isSuccess && !catalog.isFetching) {
     for (const row of rows) {
       if (row.scannedCodes?.some(code => {
         const match = matchReceipt(order.items, products, code);
@@ -102,9 +109,10 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
   return <>
     <PageHeader title={t("purchase.receive")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi></>} divider={false} />
     {!save.retryOnly && !catalog.isSuccess && <QueryState query={catalog} />}
-    <fieldset disabled={save.locked || !catalog.isSuccess} className="min-w-0 space-y-4">
+    <RecoveryNotice {...checkpoint} />
+    <fieldset disabled={checkpoint.unreadable || save.locked || !catalog.isSuccess} className="min-w-0 space-y-4">
       {!direct && !save.retryOnly && <ReceiptScanner items={order.items} products={products} draft={draft} setDraft={setDraft}
-        each={each} setEach={setEach} focus={quantity.focus} disabled={save.locked || !catalog.isSuccess} />}
+        each={each} setEach={setEach} focus={quantity.focus} disabled={checkpoint.unreadable || save.locked || !catalog.isSuccess} />}
       {!save.retryOnly && <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-prose text-sm text-muted-foreground">{t(direct ? "purchase.checkAll" : "purchase.partialHint")}</p>
         {!each && <Button type="button" variant="secondary" className="whitespace-normal" onClick={() => setDraft(fillOutstanding)}>{t("purchase.fill")}</Button>}
@@ -136,9 +144,9 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
     </fieldset>
     <DocumentBar label={t(initial && save.retryOnly ? "common.retry" : "purchase.receiving")}
       disabled={save.unavailable || save.stale || (!save.retryOnly && (!valid || changedScans.size > 0))}
-      onConfirm={() => save.mutate(undefined, { onError: error => {
+      onConfirm={() => checkpoint.clear() && save.mutate(undefined, { onError: error => {
         if (initial || items.some(line => line.scannedCodes) || purchaseError(error) === "purchase.costChanged") void catalog.refetch();
-      } })} busy={save.isPending} onCancel={onCancel} error={warning}>
+      } })} busy={save.isPending} onCancel={() => { if (draft.issues?.length || checkpoint.unreadable || checkpoint.clear()) onCancel(); }} error={warning}>
       <span className="text-sm">{t(createBill && !save.retryOnly ? "bills.remaining" : "purchase.net")}</span>
       <bdi className="num text-xl font-bold">{total !== undefined ? money(total) : "—"}</bdi>
     </DocumentBar>

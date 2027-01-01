@@ -1,6 +1,7 @@
 import type { Product, ProductUnit } from "@/types";
 import { fitsUnit, measuredUnit, quantityDraft, type QuantityDraft } from "@/utils/numbers";
 import { codeKey, matchesCode } from "@/utils/resolveScan";
+import { rejected, type ScanIssue } from "./scanIssues";
 import { countOf } from "./purchase";
 
 export type DraftLine = {
@@ -10,11 +11,11 @@ export type DraftLine = {
 export type PurchaseDraft = {
   lines: DraftLine[];
   last?: { productId: string; code: string; undo?: { previous?: DraftLine } };
-  problem?: { code: string; changed: boolean; count: number };
+  issues?: ScanIssue[];
 };
 
 export function draftLine(product: Product, quantity = measuredUnit(product.unit) ? undefined : 1): DraftLine {
-  return { productId: product.id, unit: product.unit ?? "piece", quantity: quantityDraft(product.unit, quantity), estimate: product.costBasis ? undefined : product.cost };
+  return { productId: product.id, unit: product.unit ?? "piece", quantity: quantityDraft(product.unit, quantity), estimate: product.costBasis ? undefined : product.cost ?? undefined };
 }
 
 export function currentProduct(line: DraftLine, product?: Product): product is Product {
@@ -27,16 +28,17 @@ export function scanDraft(state: PurchaseDraft, product: Product, raw: string, e
   const key = codeKey(raw);
   const previous = state.lines.find(line => line.productId === product.id);
   const line = previous ?? draftLine(product);
-  const reject = (changed: boolean) => ({ ...state, problem: { code: raw, changed, count: (state.problem?.count ?? 0) + 1 } });
+  const mode = each ? "each" : "enter";
+  if (!previous && state.lines.length >= 200) return rejected(state, raw, "limit", mode);
   // Only the current barcode and SKU can be retained. Never discard a stale alias to fit a new one.
   if (!currentProduct(line, product) || !matchesCode(product, key) ||
-    state.lines.some(row => row !== previous && row.scannedCodes?.includes(key))) return reject(true);
+    state.lines.some(row => row !== previous && row.scannedCodes?.includes(key))) return rejected(state, raw, "changed", mode);
 
   const increment = each && !measuredUnit(line.unit);
   let quantity = line.quantity;
   if (increment && previous) {
     const value = countOf(previous.quantity, previous.unit);
-    if (value == null || !fitsUnit(value + 1, previous.unit)) return reject(false);
+    if (value == null || !fitsUnit(value + 1, previous.unit)) return rejected(state, raw, "invalid", mode);
     quantity = quantityDraft(previous.unit, value + 1);
   }
   const next = { ...line, quantity, scannedCodes: [...new Set([...(line.scannedCodes ?? []), key])] };

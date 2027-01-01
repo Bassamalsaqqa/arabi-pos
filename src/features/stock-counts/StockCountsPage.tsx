@@ -41,7 +41,7 @@ export default function StockCountsPage() {
     if (id !== count.id) select(count.id);
   };
   const rows = history.data?.pages.flatMap(page => page.rows);
-  if (id) return <PageContainer>
+  if (id) return <PageContainer className="[container-type:inline-size] [overflow-wrap:anywhere]">
     {query.data ?
       <CountSheet key={draftSlot(id)}
         count={query.data} canAdjust={adjust} onSaved={saved} onClose={() => select()}

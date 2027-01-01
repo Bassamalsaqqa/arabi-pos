@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, type Dispatch, type SetStateAction } from "react";
-import { ScanBarcode, Undo2, X } from "lucide-react";
+import { useLayoutEffect, useRef, type SetStateAction } from "react";
+import { ScanBarcode, Undo2 } from "lucide-react";
 import { CameraScan } from "@/components/CameraScan";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,8 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { Product, ProductUnit, PurchaseOrderItem } from "@/types";
 import { stockLabel } from "@/utils/catalog";
 import { formatQuantity, measuredUnit, toWesternDigits } from "@/utils/numbers";
+import { ScanIssues } from "./ScanIssues";
+import { outcome, resolveIssue, type Reason, type ScanIssue } from "./scanIssues";
 import { countOf, productName } from "./purchase";
 import { applyScan, matchReceipt, receiptTotals, undoScan, type ReceiptDraft } from "./receiptDraft";
 
@@ -15,7 +17,7 @@ type Props = {
   items: PurchaseOrderItem[];
   products: Product[];
   draft: ReceiptDraft;
-  setDraft: Dispatch<SetStateAction<ReceiptDraft>>;
+  setDraft: (action: SetStateAction<ReceiptDraft>, retry?: ScanIssue) => Reason | undefined;
   each: boolean;
   setEach: (value: boolean) => void;
   focus: (id: string) => void;
@@ -26,7 +28,7 @@ export function ReceiptScanner({ items, products, draft, setDraft, each, setEach
   const { t, locale } = useI18n();
   const ar = locale === "ar";
   const input = useRef<HTMLInputElement>(null);
-  const { last, problem } = draft;
+  const { last, issues } = draft;
   const row = last && draft.rows.find(line => line.item.id === last.id);
   const accepted = row && countOf(row.accepted, row.item.unit);
   const label = ar ? "امسح الباركود أو أدخل الرمز" : "Scan or enter a code";
@@ -37,14 +39,20 @@ export function ReceiptScanner({ items, products, draft, setDraft, each, setEach
     return value + " " + suffix;
   }
 
+  function process(code: string, one = false, retry?: ScanIssue) {
+    const match = matchReceipt(items, products, code);
+    const mode = retry?.mode ?? (one ? "one" : each ? "each" : "enter");
+    const reason = setDraft(current => applyScan(current, match, code, mode, !!retry), retry);
+    const measured = typeof match !== "string" && measuredUnit(match.unit);
+    if (!reason && typeof match !== "string" && (mode === "enter" || measured)) focus(match.id);
+    else if (!retry || !reason) input.current?.focus({ preventScroll: true });
+    return { reason, result: outcome(reason, measured, mode) };
+  }
   function scan(raw: string, one = false) {
     const code = toWesternDigits(raw).trim();
     if (!code || disabled || !input.current) return;
     input.current.value = "";
-    const match = matchReceipt(items, products, code);
-    setDraft(current => applyScan(current, match, code, one ? "one" : each ? "each" : "enter"));
-    if (typeof match !== "string" && (!each || measuredUnit(match.unit))) focus(match.id);
-    else input.current.focus({ preventScroll: true });
+    return process(code, one).result;
   }
   useLayoutEffect(() => {
     const node = input.current;
@@ -53,25 +61,10 @@ export function ReceiptScanner({ items, products, draft, setDraft, each, setEach
     return () => node?.removeEventListener(scanEvent, receive);
   });
 
-  const reason = problem && {
-    unknown: t("pos.scan.notFound"),
-    ambiguous: t("count.several"),
-    outside: ar ? "هذا الصنف غير موجود في الطلب." : "This item is not on the order.",
-    changed: ar ? "تغيّر الصنف أو رمزه. راجع الطلب." : "Item or code changed. Check the order.",
-    full: ar ? "الكمية تتجاوز المتبقي في الطلب." : "That exceeds the quantity left on the order.",
-    invalid: ar ? "راجع الكميات التي أدخلتها أولاً." : "Check the entered quantities first.",
-    pack: ar ? "أدخل عدداً صحيحاً موجباً للقطع في كل مسحة." : "Enter a whole number of pieces per scan, at least 1.",
-  }[problem.reason];
+  const review = (summary = false) => <ScanIssues issues={issues} summary={summary}
+    retry={(issue, code) => process(code, false, issue).reason}
+    leaveOut={issue => { setDraft(state => resolveIssue(state, issue, true)); input.current?.focus(); }} />;
   const feedback = <>
-    {problem && <div className="flex items-center gap-2 rounded-xl bg-[hsl(var(--destructive-soft))] ps-3 text-destructive">
-      <p role="alert" className="min-w-0 flex-1 py-2 text-sm font-medium [overflow-wrap:anywhere]">
-        {ar ? "لم تُحسب" : "Not counted"} ({problem.count}) · <bdi>{problem.code}</bdi> · {reason}
-      </p>
-      <Button type="button" size="icon" variant="ghost" aria-label={t("common.close")} onClick={() => {
-        setDraft(current => ({ ...current, problem: undefined }));
-        input.current?.focus();
-      }}><X /></Button>
-    </div>}
     {row && <div className="flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-1.5">
       <p role="status" className="min-w-0 flex-1 basis-36 [overflow-wrap:anywhere]">
         <span className="block">{ar ? "آخر صنف" : "Last item"} · <bdi className="font-semibold">{stockLabel(productName(row.item, locale), row.item)}</bdi></span>
@@ -117,9 +110,9 @@ export function ReceiptScanner({ items, products, draft, setDraft, each, setEach
             }
           }} />
       </div>
-      <CameraScan onScan={code => scan(code)} continuous={each} disabled={disabled}>{feedback}</CameraScan>
+      <CameraScan onScan={code => scan(code)} continuous={each} disabled={disabled}>{review(true)}{feedback}</CameraScan>
     </div>
-    {feedback}
+    {review()}{feedback}
     <h3 className="text-sm font-medium">{ar ? "إجمالي الطلب بعد هذه الشحنة" : "Order totals after this delivery"}</h3>
     {[...receiptTotals(items, draft.rows)].map(([unit, total]) => <dl key={unit} aria-label={t(`products.unit.${unit}`)}
       className="flex flex-wrap gap-x-5 gap-y-1 text-sm tabular-nums">

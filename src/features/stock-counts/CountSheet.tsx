@@ -23,6 +23,7 @@ import { useCountDrafts } from "./useCountDrafts";
 import { useCountProducts } from "./useCountProducts";
 import { CountScanner } from "./CountScanner";
 import { CountDraftNotice } from "./CountDraftNotice";
+import "./worksheet.css";
 
 type Action = "submit" | "cancel" | "approve" | "reopen";
 
@@ -145,7 +146,7 @@ function Worksheet({ count, canAdjust, onSaved, onClose, refresh, buffer }: Shee
   return <>
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <Button size="sm" variant="ghost" onClick={onClose} disabled={busy}><ArrowRight className="ltr:rotate-180" />{t("count.back")}</Button>
-      <div className="flex items-center gap-1">{status}
+      <div className="flex min-w-0 flex-wrap items-center gap-1">{status}
         <Button size="icon" variant="ghost" disabled={busy} onClick={reload} aria-label={t("count.refresh")}><RefreshCw /></Button></div>
     </div>
     <PageHeader title={count.name} divider={false}
@@ -192,7 +193,7 @@ function Worksheet({ count, canAdjust, onSaved, onClose, refresh, buffer }: Shee
       {!rows.length && <li className="p-6 text-center text-muted-foreground">{t("catalog.none")}</li>}
     </ul>
     {filtered.length > limit && <Button className="mt-3 w-full" variant="outline" onClick={() => setLimit(n => n + 40)}>{t("figures.showMore")}</Button>}
-    {(editing || (reviewing && canAdjust)) && <div className="sticky bottom-0 z-10 max-h-[42dvh] overflow-y-auto mt-4 grid gap-2 border-t bg-background py-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))]">
+    {(editing || (reviewing && canAdjust)) && <div className="count-actions sticky bottom-0 z-10 max-h-[42dvh] overflow-y-auto mt-4 grid gap-2 border-t bg-background py-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))]">
       {editing && edits.newer.length > 0 && <div role="alert" className="max-h-20 overflow-y-auto text-sm text-warning [overflow-wrap:anywhere]">
         {count.items.map(item => edits.newer.includes(item.id) && item.countedQuantity != null &&
           <p key={item.id}><bdi>{stockLabel(itemName(item, locale), item)}</bdi> · {t("count.newer")} <bdi>{formatQuantity(item.countedQuantity, item.unit, locale)}</bdi></p>)}
@@ -203,7 +204,7 @@ function Worksheet({ count, canAdjust, onSaved, onClose, refresh, buffer }: Shee
       {error ? <p role="alert" className="rounded-xl bg-[hsl(var(--destructive-soft))] px-3 py-2 text-sm text-destructive">{t(countError(error))}</p> :
         editing && !busy && edits.pending && <p role="alert" className="rounded-xl bg-[hsl(var(--warning-soft))] px-3 py-2 text-sm text-[hsl(var(--warning))]">{t("catalog.noSave")}</p>}
       <div className={cn(
-        "flex flex-wrap items-center justify-end gap-2",
+        "count-buttons flex flex-wrap items-center justify-end gap-2",
         editing && dirty && "max-sm:grid max-sm:grid-cols-3 max-sm:items-stretch max-sm:[&>button]:whitespace-normal max-sm:[&>button]:px-1 max-sm:[&>button]:[overflow-wrap:anywhere]",
       )}>
         {canAdjust && !dirty && <Button size="sm" variant="ghost" className="me-auto" disabled={busy}

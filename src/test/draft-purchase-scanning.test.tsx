@@ -8,7 +8,8 @@ import { DraftPurchase } from "@/features/purchase-orders/DraftPurchase";
 import { scanEvent, useScannerGuard } from "@/hooks/useScannerGuard";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
-import type { Product, PurchaseOrder } from "@/types";
+import { setPreferenceScope } from "@/services/preferences";
+import type { AuthSession, Product, PurchaseOrder } from "@/types";
 
 const water: Product = { id: "w", name: "Water", nameAr: "مياه", storeId: "s", categoryId: "c",
   barcode: "001204", sku: "W-01", price: 3.5, cost: 2, unit: "piece", active: true, trackStock: true, modifierGroupIds: [] };
@@ -62,6 +63,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  setPreferenceScope(null);
+  sessionStorage.clear();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   localStorage.removeItem("pos.locale");
@@ -119,14 +122,14 @@ it("shows live camera feedback, can undo a first scan, and stops for manual meas
   fireEvent.click(button("Scan each item"));
   fireEvent.click(button("Scan with camera"));
   const [, signal, camera] = vi.mocked(watchCamera).mock.calls[0];
-  act(() => camera.scan("001204"));
+  await act(async () => { await camera.scan("001204"); });
   expect(screen.getByRole("dialog")).toHaveTextContent(/Last item.*Water.*1/);
   fireEvent.click(button("Undo"));
-  act(() => camera.scan("001204"));
+  await act(async () => { await camera.scan("001204"); });
   fireEvent.click(button("+1"));
   expect(screen.getByRole("dialog")).toHaveTextContent(/Last item.*Water.*2/);
   expect(signal.aborted).toBe(false);
-  act(() => camera.scan("00800"));
+  await act(async () => { await camera.scan("00800"); });
   expect(signal.aborted).toBe(true);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(field(/Qty.*Water/)).toHaveValue("2");
@@ -224,4 +227,85 @@ it("keeps unknown-code feedback through the next scan and denies registration to
   expect(screen.getByRole("alert")).toHaveTextContent("00012");
   expect(screen.queryByRole("button", { name: "Add product" })).toBeNull();
   expect(field(/Qty.*Water/)).toHaveValue("1");
+});
+
+it("keeps mixed direct delivery exceptions through good scans and blocks review", async () => {
+  const input = await mount();
+  fireEvent.click(button("Scan each item"));
+  for (const code of ["0001", "0002", "0001", "001204"]) scan(input, code);
+  expect(button("Review delivery")).toBeDisabled();
+  expect(screen.getByText("0002")).toBeVisible();
+  expect(field(/Qty.*Water/)).toHaveValue("1");
+});
+
+it("keeps a failed correction, retries just one observation and preserves the original scan mode", async () => {
+  const input = await mount();
+  fireEvent.click(button("Scan each item"));
+  act(() => {
+    for (const detail of ["0007", "0007", "001204"]) input.dispatchEvent(new CustomEvent(scanEvent, { detail }));
+  });
+  expect(button("Leave out (2)")).toBeEnabled();
+  fireEvent.click(button("Scan then enter quantity"));
+  fireEvent.click(button("Correct code"));
+  const correction = field(/Correct code/);
+  fill(correction, "0008");
+  fireEvent.click(button("Use code"));
+  expect(screen.getByText(/Still not added/)).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent(/Not counted \(2\).*0007/);
+  fill(correction, "W-01");
+  fireEvent.keyDown(correction, { key: "Enter" });
+  expect(field(/Qty.*Water/)).toHaveValue("2");
+  expect(button("Review delivery")).toBeDisabled();
+  fireEvent.click(button("Leave out (1)"));
+  expect(button("Review delivery")).toBeEnabled();
+  expect(input).toHaveFocus();
+});
+
+it("does not forget repeated unknown codes when one registration succeeds", async () => {
+  const input = await mount();
+  fireEvent.click(button("Scan each item"));
+  scan(input, "0007");
+  scan(input, "0007");
+  fireEvent.click(button("Add product"));
+  fireEvent.click(button("Register 0007"));
+  fill(field(/Unit cost.*Milk/), "1.50");
+  expect(field(/Qty.*Milk/)).toHaveValue("1");
+  expect(button("Review delivery")).toBeDisabled();
+  fireEvent.click(button("Retry one"));
+  expect(field(/Qty.*Milk/)).toHaveValue("2");
+  expect(button("Review delivery")).toBeEnabled();
+});
+
+it("restores the same operator's direct count and supplier, and clears it before handing off", async () => {
+  const owner = { tenant: { id: "t" }, user: { id: "u" }, selectedStore: { id: "s" }, register: { id: "r" } } as AuthSession;
+  setPreferenceScope(owner);
+  const input = await mount();
+  fireEvent.click(button("Scan each item"));
+  scan(input, "001204");
+  fill(field(/Unit cost.*Water/), "1.75");
+  scan(input, "0007");
+  scan(input, "001204");
+  cleanup();
+  setPreferenceScope({ ...owner, user: { ...owner.user, id: "another" } });
+  await mount();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("textbox", { name: /Water/ })).toBeNull();
+  cleanup();
+  setPreferenceScope(owner);
+  await mount();
+  expect(button("Scan each item")).toHaveAttribute("aria-pressed", "true");
+  expect(field(/Qty.*Water/)).toHaveValue("2");
+  expect(field(/Unit cost.*Water/)).toHaveValue("1.75");
+  expect(screen.getByRole("alert")).toHaveTextContent("0007");
+  expect(button("Review delivery")).toBeDisabled();
+  fireEvent.click(button("Leave out (1)"));
+  cleanup();
+  await mount();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(field(/Qty.*Water/)).toHaveValue("2");
+  fireEvent.click(button("Review delivery"));
+  await waitFor(() => expect(api.purchaseOrders.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    supplierId: "farm", items: [expect.objectContaining({ productId: "w", quantity: 2, unitCost: 1.75 })],
+  })));
+  expect(sessionStorage.length).toBe(0);
 });

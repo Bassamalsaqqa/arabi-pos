@@ -269,3 +269,57 @@ for (const locale of ["ar", "en"] as const) {
     } finally { await counter.close(); }
   });
 }
+
+test.describe("enlarged count entry", () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 568 } });
+  for (const locale of ["ar", "en"] as const) {
+    test("keeps the item and total together · " + locale, async ({ page, request }) => {
+      const ar = locale === "ar";
+      const { post, product, session } = await stock(request);
+      const count = await post("/stock-counts", { type: "cycle", name: "Shelf", productIds: [product.id] });
+      await visit(page, session.token, "/stock-counts?count=" + count.id, locale);
+      const scanner = page.locator("main [data-barcode]");
+      await expect(page.locator("[data-scan-ready]")).toHaveAttribute("data-scan-ready", "true");
+      await page.evaluate(async () => {
+        document.documentElement.style.fontSize = "200%";
+        await document.fonts.ready;
+      });
+      const quantity = page.getByRole("textbox", { name: ar ? /الفعلي.*حليب/ : /Counted.*Milk/ });
+      const save = page.getByRole("button", { name: ar ? "حفظ العد" : "Save counts" });
+      const checkLayout = async (step: string) => {
+        if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/" + step + "-" + locale + ".png" });
+        expect(await page.getByRole("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await expect(save).toBeInViewport({ ratio: 1 });
+      };
+      await scanner.fill("000510");
+      await scanner.press("Enter");
+      await expect(quantity).toHaveValue("1");
+      await checkLayout("each");
+      await page.getByRole("button", { name: "+1", exact: true }).tap();
+      await expect(quantity).toHaveValue("2");
+      await page.getByRole("button", { name: ar ? "تراجع" : "Undo", exact: true }).tap();
+      await expect(quantity).toHaveValue("1");
+      await page.getByRole("button", { name: ar ? "إدخال المجموع" : "Enter total" }).tap();
+      await scanner.fill("000510");
+      await scanner.press("Enter");
+      await expect(quantity).toBeFocused();
+      await quantity.fill("٨");
+      const line = page.getByRole("main").getByRole("listitem").filter({ hasText: "000510" });
+      const name = line.getByText(ar ? "حليب" : "Milk", { exact: true });
+      await checkLayout("total");
+      for (const control of [name, quantity]) {
+        await expect(control).toBeInViewport({ ratio: 1 });
+        expect(await control.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.bottom - 2));
+        })).toBeTruthy();
+      }
+      await quantity.press("Enter");
+      await expect(scanner).toBeFocused();
+      await save.tap();
+      await expect(page.getByRole("button", { name: ar ? "إرسال للمراجعة" : "Submit for review" })).toBeEnabled();
+      await page.reload();
+      await expect(quantity).toHaveValue("8");
+    });
+  }
+});

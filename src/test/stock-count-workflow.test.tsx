@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionQueries } from "@/app/SessionQueries";
+import * as cameraControl from "@/components/CameraScan";
 import { watchCamera } from "@/components/camera/session";
 import { CountSheet } from "@/features/stock-counts/CountSheet";
 import { draftSlot } from "@/features/stock-counts/draftStorage";
@@ -415,20 +416,47 @@ it("accepts F9 with both suffixes, then resumes on reconnect without stealing a 
   expect(field("a")).toHaveValue("2");
 });
 
+it("reports a camera increment only when the piece was added", async () => {
+  vi.mocked(api.products.list).mockResolvedValueOnce([...products, item("e", "Other milk", "000520")]);
+  const camera = vi.spyOn(cameraControl, "CameraScan");
+  show();
+  await ready();
+  const read = (code: string) => {
+    let outcome: unknown;
+    act(() => { outcome = camera.mock.lastCall![0].onScan(code); });
+    return outcome;
+  };
+  expect(read("unknown")).toBe("rejected");
+  expect(read("000520")).toBe("ambiguous");
+  expect(drafts()).toEqual({});
+  expect(read("000510")).toBe("accepted");
+  expect(field("a")).toHaveValue("1");
+  fill(field("a"), "1.5");
+  expect(read("000510")).toBe("rejected");
+  expect(field("a")).toHaveValue("1.5");
+  expect(read("000530")).toBe("measurement");
+  expect(field("c")).toHaveValue("");
+  fireEvent.click(button("Enter total"));
+  expect(read("000540")).toBe("measurement");
+  expect(read("000520")).toBe("ambiguous");
+  expect(read("000510")).toBe("recognized");
+  expect(field("a")).toHaveValue("1.5");
+});
+
 it("shows camera corrections during continuous scanning and stops for a measured total", async () => {
   show();
   await ready();
   fireEvent.click(button("Scan with camera"));
   const dialog = within(screen.getByRole("dialog"));
   const [, signal, camera] = vi.mocked(watchCamera).mock.calls[0];
-  act(() => camera.scan("000510"));
+  await act(async () => { await camera.scan("000510"); });
   expect(dialog.getByText("Water").parentElement).toHaveTextContent(/Water.*1 Piece/);
   fireEvent.click(dialog.getByText("+1"));
   expect(field("a")).toHaveValue("2");
   fireEvent.click(dialog.getByText("Undo"));
   expect(field("a")).toHaveValue("1");
   expect(signal.aborted).toBe(false);
-  act(() => camera.scan("000530"));
+  await act(async () => { await camera.scan("000530"); });
   expect(signal.aborted).toBe(true);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(field("c")).toHaveFocus();
@@ -436,7 +464,7 @@ it("shows camera corrections during continuous scanning and stops for a measured
   fireEvent.click(button("Enter total"));
   fireEvent.click(button("Scan with camera"));
   const [, single, once] = vi.mocked(watchCamera).mock.calls[1];
-  act(() => once.scan("000510"));
+  await act(async () => { await once.scan("000510"); });
   expect(single.aborted).toBe(true);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(field("a")).toHaveFocus();

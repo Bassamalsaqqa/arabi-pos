@@ -75,7 +75,7 @@ export default function PurchaseOrdersPage() {
   const rows = history.data?.pages.flatMap(page => page.rows);
   if (delivery) return <PageContainer><ReceivePurchase order={delivery} reviewed={reviewed}
     onSaved={save} onCancel={() => save(delivery, reviewed)} /></PageContainer>;
-  if (adding) return <PageContainer><DraftPurchase direct={adding === "delivery"} onSaved={(order, ids) => {
+  if (adding) return <PageContainer><DraftPurchase key={register?.id} direct={adding === "delivery"} onSaved={(order, ids) => {
     // A replay can return a newer order. Show its current state for review.
     if (adding !== "delivery" || order.status !== "draft" || order.revision !== 1 || recovery(order)) return save(order, ids);
     setReviewed(ids);

@@ -35,32 +35,30 @@ export const CountRow = memo(function CountRow({ row, status, draft, onChange, o
     ? (Math.round(base * 1000) - Math.round(row.currentQuantity * 1000)) / 1000 : row.variance;
   const delta = variance != null && variance > 0 ? "+" + quantity(variance) : quantity(variance);
   const explicitZero = !needsCount(row) && row.countedQuantity === 0 && !draft;
-  return <li className="grid min-w-0 grid-cols-1 items-center gap-3 p-3.5 [overflow-wrap:anywhere] sm:px-4 [@container(min-width:39rem)]:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)_minmax(10rem,1fr)]">
-    <div className="min-w-0 space-y-1">
-      <div className="flex flex-wrap items-center gap-2">
-        <bdi className="text-base font-bold [overflow-wrap:anywhere]">{name}</bdi>
+  return <li className="grid min-w-0 grid-cols-1 items-center gap-2 p-2.5 [overflow-wrap:anywhere] sm:gap-3 sm:p-4 [@container(min-width:39rem)]:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)_minmax(10rem,1fr)]">
+    <div className="contents min-w-0 [@container(min-width:39rem)]:block">
+      <bdi className="order-first block text-lg font-bold leading-snug">{name}</bdi>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
         {!editing && (row.unit === "piece" || row.unit === "box") &&
-          <span className="text-sm text-muted-foreground">{t(`products.unit.${row.unit}`)}</span>}
+          <span>{t(`products.unit.${row.unit}`)}</span>}
         {editing && (uncounted ? <StatusPill tone="neutral">{t("count.unset")}</StatusPill> :
           draft ? <StatusPill tone="warning">{t("count.waiting")}</StatusPill> :
           explicitZero && <StatusPill tone="info">{ar ? "معدود: صفر" : "Counted zero"}</StatusPill>)}
-      </div>
-      <div className="flex flex-wrap gap-x-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-        <bdi>{row.sku}</bdi><bdi>{row.barcode}</bdi>
+        {row.sku && <bdi>{row.sku}</bdi>}{row.barcode && <bdi>{row.barcode}</bdi>}
       </div>
       {row.countedAt && <time dateTime={row.countedAt} className="block text-sm text-muted-foreground">
         {formatDateTime(row.countedAt, locale, store?.settings?.localization.timezone)}
       </time>}
     </div>
-    <dl className="grid min-w-0 grid-cols-3 gap-2 rounded-xl bg-muted/40 p-2.5 text-sm tabular-nums text-muted-foreground [overflow-wrap:anywhere] [&>div]:flex [&>div]:flex-col [&>div]:justify-between">
+    <dl className="count-balances grid min-w-0 grid-cols-3 gap-2 rounded-xl bg-muted/40 p-2 text-sm tabular-nums text-muted-foreground [overflow-wrap:anywhere] [&>div]:flex [&>div]:flex-col [&>div]:justify-between">
       <div><dt>{t("count.started")}</dt><dd className="mt-1 text-base font-semibold text-foreground"><bdi>{quantity(row.expectedQuantity)}</bdi></dd></div>
       <div><dt>{t(editing ? "count.current" : "count.atCount")}</dt>
         <dd className="mt-1 text-base font-semibold text-foreground"><bdi>{quantity(editing ? row.currentQuantity : row.atCount)}</bdi></dd></div>
       <div><dt>{t("count.variance")}</dt><dd className={`mt-1 text-base font-bold ${variance ? "text-[hsl(var(--warning))]" : "text-foreground"}`}><bdi dir="ltr">{delta}</bdi></dd></div>
     </dl>
-    {editing ? <div>
+    {editing ? <div className="order-first min-w-0 [@container(min-width:39rem)]:order-none">
       <QuantityInput id={"count-" + row.id} unit={row.unit} label={t("count.actual")} nameDetail={stockLabel(name, row)} showConversion
-        disabled={busy || !row.available || changedLine || !!draft?.pending} value={entry} className="scroll-mb-[42dvh] md:text-base"
+        disabled={busy || !row.available || changedLine || !!draft?.pending} value={entry} className="scroll-mt-20 scroll-mb-[42dvh] text-xl font-bold tabular-nums [@container(max-width:15rem)]:scroll-mb-24"
         onKeyDown={event => {
           if (event.key === "Enter" && valid && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -70,8 +68,8 @@ export const CountRow = memo(function CountRow({ row, status, draft, onChange, o
         wrapperClassName="text-sm" placeholder="—" onValueChange={value => onChange(row, value)} aria-invalid={!!draft && !uncounted && !valid} />
       {draft && base != null && !valid && !measuredUnit(row.unit) &&
         <p className="mt-1 text-sm text-destructive">{t("catalog.whole")}</p>}
-    </div> : <dl className="flex flex-wrap justify-between gap-2 rounded-xl bg-muted/40 p-2.5 text-sm tabular-nums text-muted-foreground [overflow-wrap:anywhere]">
-      <div><dt>{t("count.actual")}</dt><dd className="mt-1 text-base font-bold text-foreground"><bdi>{quantity(row.countedQuantity)}</bdi></dd></div>
+    </div> : <dl className="order-first flex flex-wrap justify-between gap-2 rounded-xl bg-muted/40 p-2 [@container(min-width:39rem)]:order-none text-sm tabular-nums text-muted-foreground [overflow-wrap:anywhere]">
+      <div><dt>{t("count.actual")}</dt><dd className="mt-1 text-xl font-bold text-foreground"><bdi>{quantity(row.countedQuantity)}</bdi></dd></div>
       {draft && <div className="text-warning"><dt>{ar ? "مسودتك" : "Your draft"}</dt>
         <dd className="mt-1 text-base font-bold"><bdi dir="ltr">{entry.text || "—"} {metricLabel(row.unit, entry.small, locale)}</bdi></dd></div>}
       {status === "approved" && row.approvedQuantity != null && <div><dt>{t("count.after")}</dt><dd className="mt-1 text-base font-bold text-foreground"><bdi>{quantity(row.approvedQuantity)}</bdi></dd></div>}

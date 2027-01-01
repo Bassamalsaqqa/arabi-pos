@@ -83,7 +83,8 @@ it("starts only on activation and closes before delivering one exact code withou
 
 it("keeps current feedback and undo controls live across rerenders and re-arms after removal", async () => {
   const undo = vi.fn();
-  const next = vi.fn();
+  scan.mockReturnValue("accepted");
+  const next = vi.fn(() => "accepted" as const);
   detect.mockResolvedValue(codes("001"));
   const { rerender } = render(view({ continuous: true }));
   await click();
@@ -237,6 +238,7 @@ it("stops scanning on a fallback error, and an unavailable vibration cannot eat 
   vi.stubGlobal("BarcodeDetector", undefined);
   vi.mocked(localReader).mockImplementationOnce(() => { throw new Error("Cannot read"); })
     .mockReturnValueOnce(() => ["0005"]);
+  scan.mockReturnValue("accepted");
   vibrate.mockImplementation(() => { throw new Error("No haptic feedback"); });
   render(view());
   await click();
@@ -247,4 +249,85 @@ it("stops scanning on a fallback error, and an unavailable vibration cannot eat 
   await vi.dynamicImportSettled();
   expect(scan.mock.calls).toEqual([["0005"]]);
   expect(track.stop).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ["accepted", "Scan accepted", "تم قبول المسح", 40],
+  ["rejected", "Scan rejected", "لم يُقبل المسح", [40, 60, 40]],
+  ["ambiguous", "Several matches", "الباركود لأكثر من صنف", [40, 60, 40]],
+  ["excess", "Too many units", "الكمية أكبر من المطلوب", [40, 60, 40]],
+  ["measurement", "Enter the weight", "أدخل الوزن", undefined],
+  ["recognized", "Code read", "تمت قراءة الباركود", undefined],
+  [undefined, "Code read", "تمت قراءة الباركود", undefined],
+] as const)("reports %s only after consumer validation in both languages", async (result, en, ar, pulse) => {
+  for (const locale of ["en", "ar"]) {
+    localStorage.setItem("pos.locale", locale);
+    detect.mockResolvedValue(codes("0001"));
+    let finish!: () => void;
+    scan.mockReturnValue(new Promise(resolve => { finish = () => resolve(result); }));
+    render(view({ continuous: true }));
+    await click(locale === "en" ? "Scan with camera" : "مسح الباركود بالكاميرا");
+    await tick(500);
+    expect(scan).toHaveBeenCalledOnce();
+    expect(vibrate).not.toHaveBeenCalled();
+    await act(async () => finish());
+    expect(screen.getByRole("dialog")).toHaveTextContent(locale === "en" ? en : ar);
+    expect(screen.getByText("0001")).toHaveAttribute("dir", "ltr");
+    await tick(500);
+    expect(vibrate.mock.calls).toEqual(pulse ? [[pulse]] : []);
+    cleanup();
+    vi.clearAllMocks();
+  }
+});
+
+it("discards delayed acceptance after the camera is closed", async () => {
+  detect.mockResolvedValue(codes("001"));
+  let finish!: () => void;
+  scan.mockReturnValue(new Promise(resolve => { finish = () => resolve("accepted"); }));
+  render(view({ continuous: true }));
+  await click();
+  await click("Close camera");
+  await act(async () => finish());
+  expect(vibrate).not.toHaveBeenCalled();
+});
+
+it("never aliases native UPC-A and EAN-13 output or accepts multiple labels", async () => {
+  const upc = "036000291452";
+  const ean = "0" + upc;
+  detect.mockResolvedValueOnce(codes(upc, upc)).mockResolvedValueOnce(codes(ean, upc))
+    .mockResolvedValueOnce(codes(ean)).mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    .mockResolvedValueOnce(codes(ean)).mockResolvedValueOnce(codes(upc));
+  render(view({ continuous: true }));
+  await click();
+  await tick();
+  expect(screen.getByRole("dialog")).toHaveTextContent("Several barcodes");
+  expect(scan).not.toHaveBeenCalled();
+  await tick(500);
+  expect(scan.mock.calls).toEqual([[ean], [upc]]);
+  expect(vibrate).not.toHaveBeenCalled();
+});
+
+it("never reports acceptance or rejection for an indeterminate callback failure", async () => {
+  detect.mockResolvedValue(codes("001"));
+  scan.mockRejectedValue(new Error("private failure"));
+  render(view({ continuous: true }));
+  await click();
+  expect(screen.getByRole("dialog")).toHaveTextContent("Result unknown");
+  expect(screen.queryByText(/private failure/)).toBeNull();
+  expect(vibrate).not.toHaveBeenCalled();
+});
+
+it("reports single-shot rejection after closing and honors disabled vibration on retry", async () => {
+  detect.mockResolvedValue(codes("001"));
+  scan.mockReturnValue("rejected");
+  render(view());
+  await click();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(vibrate.mock.calls).toEqual([[[40, 60, 40]]]);
+  detect.mockResolvedValueOnce([]);
+  await click();
+  fireEvent.click(screen.getByRole("switch"));
+  await tick();
+  expect(scan).toHaveBeenCalledTimes(2);
+  expect(vibrate).toHaveBeenCalledOnce();
 });

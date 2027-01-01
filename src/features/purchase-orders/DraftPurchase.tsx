@@ -23,6 +23,10 @@ import type { Product, PurchaseOrder } from "@/types";
 import { catalogName, stockCodes, stockLabel } from "@/utils/catalog";
 import { measuredUnit, quantityDraft, readMoney } from "@/utils/numbers";
 import { draftNeedsQuote, lineAmount, qtyUnits } from "@/utils/purchases";
+import { codeKey, resolveScan } from "@/utils/resolveScan";
+import { readDelivery, useCheckpoint } from "./scanRecovery";
+import { RecoveryNotice, ScanIssues } from "./ScanIssues";
+import { outcome, rejected, resolveIssue, useScanDraft, type ScanIssue } from "./scanIssues";
 import { countOf, productName, purchaseError } from "./purchase";
 import { currentProduct, draftLine, scanDraft, undoDraftScan, type DraftLine, type PurchaseDraft } from "./purchaseDraft";
 import { SupplierCostHint } from "./SupplierCostHint";
@@ -38,22 +42,26 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
   const { abilities, restricted, selectedStore } = useAuth();
   const canCreate = !!selectedStore && !restricted && hasAbility(abilities ?? [], "catalog.write");
   const scanner = useRef<HTMLInputElement>(null);
-  const [each, setEach] = useState(false);
-  const [registerCode, setRegisterCode] = useState<string>();
+  const [recovery] = useState(() => readDelivery(direct));
+  const { saved } = recovery;
+  const [each, setEach] = useState(saved?.each ?? false);
+  const [registration, setRegistration] = useState<{ code: string; issue?: ScanIssue }>();
+  const registerCode = registration?.code;
   useLayoutEffect(() => {
     if (each && !registerCode) scanner.current?.focus();
   }, [each, registerCode]);
   const quantityFocus = useQuantityFocus();
   const money = useMoney();
-  const [supplier, choose] = useState(order?.supplierId ?? "");
+  const [supplier, choose] = useState(saved?.supplier ?? order?.supplierId ?? "");
   const [adding, setAdding] = useState(false);
   const [suggested, setSuggested] = useState(false);
-  const [note, setNote] = useState(order?.note ?? "");
-  const [date, setDate] = useState(order?.expectedDate ?? "");
-  const [showOptional, setShowOptional] = useState(Boolean(order?.expectedDate || order?.note));
-  const [{ lines, last, problem }, setDraft] = useState<PurchaseDraft>(() => ({ lines: order?.items.map(item => ({
+  const [note, setNote] = useState(saved?.note ?? order?.note ?? "");
+  const [date, setDate] = useState(saved?.date ?? order?.expectedDate ?? "");
+  const [showOptional, setShowOptional] = useState(Boolean(date || note));
+  const [{ lines, last, issues }, setDraft] = useScanDraft<PurchaseDraft>(() => ({ issues: saved?.issues, lines: saved?.lines ?? order?.items.map(item => ({
     productId: item.productId, unit: item.unit, quantity: quantityDraft(item.unit, item.orderedQuantity), estimate: item.estimatedUnitCost,
   })) ?? [] }));
+  const checkpoint = useCheckpoint(recovery, { issues, lines, each, supplier, date, note });
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: api.supplierBills.listSuppliers });
   const { catalog, products, byId, costText, remember } = usePurchaseCatalog();
   const lastLine = last && lines.find(line => line.productId === last.productId);
@@ -73,7 +81,9 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
   });
   const items = changes.flatMap(row => row ? [row] : []);
   const total = items.reduce((n, row) => n + lineAmount(row.quantity, row.unitCost), 0);
-  const valid = catalog.isSuccess && !catalog.isFetching && !!supplier && !!lines.length && items.length === lines.length && total < 1e12 && lines.length <= 200;
+  const supplierValid = !!supplier && (!saved || !!suppliers.data?.some(row => row.id === supplier));
+  const valid = !checkpoint.unreadable && !issues?.length && catalog.isSuccess && !catalog.isFetching &&
+    supplierValid && !!lines.length && items.length === lines.length && total < 1e12 && lines.length <= 200;
   const [submitted, setSubmitted] = useState<{ costs: string[]; items: typeof items; total: number }>();
   const save = useDocumentSave(async () => {
     setSubmitted({ costs, items, total });
@@ -93,15 +103,33 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
       : { ...state, lines: [...state.lines, draftLine(product)], last: undefined });
     if (each ? measuredUnit(product.unit) : direct || locate) quantityFocus.focus(product.id);
   }
+  function process(code: string, retry?: ScanIssue, created?: Product) {
+    const mode = retry?.mode ?? (each ? "each" : "enter");
+    const product = created ?? resolveScan(products, code);
+    const reason = setDraft(state => {
+      if (!product || product === "ambiguous" || !product.active || !product.trackStock) {
+        return rejected(state, code, !product ? "unknown" : product === "ambiguous" ? "ambiguous"
+          : !product.active ? "inactive" : "untracked", mode);
+      }
+      return scanDraft(state, product, codeKey(code), mode !== "enter");
+    }, retry);
+    const measured = !!product && product !== "ambiguous" && measuredUnit(product.unit);
+    if (!reason && product && product !== "ambiguous") {
+      if (mode === "enter" || measured) quantityFocus.focus(product.id);
+      else if (retry) scanner.current?.focus();
+    }
+    return { reason, result: outcome(reason, measured, mode) };
+  }
   function registered(product: Product) {
-    setRegisterCode(undefined);
+    setRegistration(undefined);
     if (!registerCode || !canCreate || save.locked || product.storeId !== selectedStore?.id) return;
     if (!product.active || !product.trackStock) {
       toast.error(t("purchase.changedProduct"));
       return;
     }
     remember(product);
-    pick(product, registerCode, true);
+    if (registration?.issue) process(registerCode, registration.issue, product);
+    else pick(product, registerCode, true);
   }
   function update(line: DraftLine, patch?: { quantity?: DraftLine["quantity"]; unitCost?: string }) {
     setDraft(state => ({
@@ -112,9 +140,29 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
       last: state.last?.productId === line.productId && (!patch || patch.quantity || !state.last.undo?.previous) ? undefined : state.last,
     }));
   }
+  const reviewCodes = (summary = false) => <ScanIssues issues={issues} summary={summary}
+    canRegister={code => canCreate && lines.length < 200 && !resolveScan(products, code)}
+    register={issue => setRegistration({ code: issue.code, issue })}
+    retry={(issue, code) => process(code, issue).reason}
+    leaveOut={issue => { setDraft(state => resolveIssue(state, issue, true)); scanner.current?.focus(); }} />;
+  const feedback = <>
+    {each && last && lastLine && lastProduct && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-1.5">
+      <p role="status" aria-atomic="true" className="min-w-0 flex-1 basis-36 [overflow-wrap:anywhere]">
+        <span className="block">{ar ? "آخر صنف" : "Last item"} · <bdi className="font-semibold">{stockLabel(catalogName(lastProduct, locale), lastProduct)}</bdi></span>
+        {measuredUnit(lastLine.unit) ? t("count.weigh") : <>{t("common.quantity")} · <bdi className="font-semibold">{lastLine.quantity.text} {t(`products.unit.${lastLine.unit}`)}</bdi></>}
+      </p>
+      {!measuredUnit(lastLine.unit) && <Button type="button" variant="secondary" size="sm" disabled={save.locked}
+        onClick={() => { pick(lastProduct, last.code); scanner.current?.focus(); }}><bdi dir="ltr">+1</bdi></Button>}
+      {last.undo && <Button type="button" variant="outline" size="sm" disabled={save.locked} onClick={() => {
+        setDraft(undoDraftScan);
+        scanner.current?.focus();
+      }}><Undo2 className="rtl:-scale-x-100" />{ar ? "تراجع" : "Undo"}</Button>}
+    </div>}
+  </>;
   return <>
     <PageHeader title={direct ? t("purchase.direct") : order?.orderNumber ?? t("purchase.new")} subtitle={direct ? t("purchase.deliveryHint") : undefined} divider={false} />
-    <fieldset className="min-w-0 space-y-4" disabled={save.locked}>
+    <RecoveryNotice {...checkpoint} />
+    <fieldset className="min-w-0 space-y-4" disabled={save.locked || checkpoint.unreadable}>
       <div className="space-y-3 rounded-2xl bg-card p-3.5 sm:p-4">
         <div className="grid min-w-0 grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_12rem] sm:gap-3">
           <label className="grid min-w-0 gap-1.5 text-sm font-medium">{t("bills.supplier")}
@@ -139,31 +187,12 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
         </div>}
         {catalog.isSuccess ? <div className="grid grid-cols-1 items-start gap-2 sm:gap-3 sm:has-[>button]:grid-cols-[minmax(0,1fr)_12rem]">
           <StockPicker products={products} chosen={[...selected]} limit={200} onPick={pick} onRepeat={(product, code) => pick(product, code, true)}
+            onCode={direct ? code => process(code).result : undefined}
+            cameraFeedback={direct ? <>{reviewCodes(true)}{feedback}</> : undefined}
             continuous={each} inputRef={scanner}
             disabled={save.locked || !!registerCode || adding}
-            onRegister={canCreate && lines.length < 200 ? setRegisterCode : undefined}>
-            {problem && <div className="mt-2 flex items-center gap-2 text-destructive">
-              <p role="alert" className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">
-                {ar ? "لم تُحسب" : "Not counted"} ({problem.count}) · <bdi>{problem.code}</bdi> · {problem.changed ? t("purchase.changedProduct")
-                  : ar ? "راجع الكمية قبل إضافة وحدة." : "Check the quantity before adding one."}
-              </p>
-              <Button type="button" size="icon" variant="ghost" aria-label={t("common.close")} onClick={() => {
-                setDraft(state => ({ ...state, problem: undefined }));
-                scanner.current?.focus();
-              }}><X /></Button>
-            </div>}
-            {each && last && lastLine && lastProduct && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-1.5">
-              <p role="status" aria-atomic="true" className="min-w-0 flex-1 basis-36 [overflow-wrap:anywhere]">
-                <span className="block">{ar ? "آخر صنف" : "Last item"} · <bdi className="font-semibold">{stockLabel(catalogName(lastProduct, locale), lastProduct)}</bdi></span>
-                {measuredUnit(lastLine.unit) ? t("count.weigh") : <>{t("common.quantity")} · <bdi className="font-semibold">{lastLine.quantity.text} {t(`products.unit.${lastLine.unit}`)}</bdi></>}
-              </p>
-              {!measuredUnit(lastLine.unit) && <Button type="button" variant="secondary" size="sm" disabled={save.locked}
-                onClick={() => { pick(lastProduct, last.code); scanner.current?.focus(); }}><bdi dir="ltr">+1</bdi></Button>}
-              {last.undo && <Button type="button" variant="outline" size="sm" disabled={save.locked} onClick={() => {
-                setDraft(undoDraftScan);
-                scanner.current?.focus();
-              }}><Undo2 className="rtl:-scale-x-100" />{ar ? "تراجع" : "Undo"}</Button>}
-            </div>}
+            onRegister={canCreate && lines.length < 200 ? code => setRegistration({ code }) : undefined}>
+            {reviewCodes()}{feedback}
           </StockPicker>
           {!direct && low.length > 0 && lines.length < 200 && <Button variant="secondary" className="min-h-11 whitespace-normal" onClick={() => {
             setSuggested(true);
@@ -220,14 +249,14 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
         </div>}
       </div>
     </fieldset>
-    <DocumentBar label={t(direct ? "purchase.checkDelivery" : "purchase.save")} disabled={!save.retryOnly && !valid} busy={save.isPending} onConfirm={() => save.mutate(undefined, {
+    <DocumentBar label={t(direct ? "purchase.checkDelivery" : "purchase.save")} disabled={!save.retryOnly && !valid} busy={save.isPending} onConfirm={() => checkpoint.clear() && save.mutate(undefined, {
       onError: error => { if (purchaseError(error) === "purchase.costChanged") void catalog.refetch(); },
-    })} onCancel={onCancel}
+    })} onCancel={() => { if (issues?.length || checkpoint.unreadable || checkpoint.clear()) onCancel(); }}
       error={save.error ? t(purchaseError(save.error)) : total >= 1e12 ? t("purchase.invalid") : review ? t("purchase.reviewDraft") : undefined}>
       <span className="text-sm">{t("purchase.estimate")}</span>
       <bdi className="num text-xl font-bold">{locked || (items.length === lines.length && total < 1e12) ? money((locked?.total ?? total) / 100) : "—"}</bdi>
     </DocumentBar>
     {adding && <SupplierEditor onClose={() => setAdding(false)} onSave={s => choose(s.id)} />}
-    {canCreate && registerCode && <QuickProduct code={registerCode} onCreated={registered} onClose={() => setRegisterCode(undefined)} />}
+    {canCreate && registerCode && <QuickProduct code={registerCode} onCreated={registered} onClose={() => setRegistration(undefined)} />}
   </>;
 }

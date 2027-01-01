@@ -2,6 +2,7 @@ import type { Product, ProductUnit, PurchaseOrderItem } from "@/types";
 import { measuredUnit, quantityDraft, type QuantityDraft } from "@/utils/numbers";
 import { outstanding, qtyUnits } from "@/utils/purchases";
 import { codeKey, resolveScan } from "@/utils/resolveScan";
+import { rejected, type Reason as Problem, type ScanIssue } from "./scanIssues";
 import { countOf } from "./purchase";
 
 export const differences = ["damaged", "rejected", "backordered"] as const;
@@ -15,11 +16,10 @@ export type ReceiptRow = {
   piecesPerScan?: string;
   scannedCodes?: string[];
 };
-type Problem = "unknown" | "ambiguous" | "changed" | "outside" | "full" | "invalid" | "pack";
 export type ReceiptDraft = {
   rows: ReceiptRow[];
   last?: { id: string; code: string; previous?: QuantityDraft; previousCodes?: string[]; added?: number };
-  problem?: { code: string; reason: Problem; count: number };
+  issues?: ScanIssue[];
 };
 
 export function piecesPerScan(row: ReceiptRow) {
@@ -45,7 +45,7 @@ export function editRow(draft: ReceiptDraft, id: string, patch: Partial<ReceiptR
 }
 
 export function fillOutstanding(draft: ReceiptDraft): ReceiptDraft {
-  return { rows: draft.rows.map(row => {
+  return { issues: draft.issues, rows: draft.rows.map(row => {
     const taken = differences.reduce((n, key) => n + qtyUnits(countOf(row[key], row.item.unit) ?? 0), 0);
     return { ...row, accepted: quantityDraft(row.item.unit, Math.max(0, qtyUnits(outstanding(row.item)) - taken) / 1000, row.accepted.small) };
   }) };
@@ -65,11 +65,11 @@ export function matchReceipt(items: PurchaseOrderItem[], products: Product[], co
 }
 
 // Run against the latest draft for every event, including scans in the same React batch.
-export function applyScan(draft: ReceiptDraft, match: PurchaseOrderItem | Problem, code: string, mode: "enter" | "each" | "one"): ReceiptDraft {
-  const reject = (reason: Problem) => ({ ...draft, problem: { code, reason, count: (draft.problem?.count ?? 0) + 1 } });
+export function applyScan(draft: ReceiptDraft, match: PurchaseOrderItem | Problem, code: string, mode: "enter" | "each" | "one", retry = false): ReceiptDraft {
+  const reject = (reason: Problem) => rejected(draft, code, reason, mode);
   if (typeof match === "string") return reject(match);
   const row = draft.rows.find(line => line.item.id === match.id);
-  if (!row || (mode === "one" && match.id !== draft.last?.id)) return reject("changed");
+  if (!row || (mode === "one" && !retry && match.id !== draft.last?.id)) return reject("changed");
   const scannedCodes = [...new Set([...(row.scannedCodes ?? []), codeKey(code)])];
   if (scannedCodes.length > 2) return reject("changed");
   if (mode === "enter" || measuredUnit(match.unit)) return { ...editRow(draft, match.id, { scannedCodes }), last: { id: match.id, code } };

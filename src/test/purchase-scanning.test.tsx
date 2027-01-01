@@ -9,7 +9,8 @@ import { scanEvent, useScannerGuard } from "@/hooks/useScannerGuard";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
-import type { Product, PurchaseOrder } from "@/types";
+import { setPreferenceScope } from "@/services/preferences";
+import type { AuthSession, Product, PurchaseOrder } from "@/types";
 
 const water: Product = { id: "w", name: "Water", nameAr: "مياه", storeId: "s", categoryId: "c",
   barcode: "0036000291452", sku: "WTR", price: 3.5, cost: 2, unit: "piece", active: true, trackStock: true, modifierGroupIds: [] };
@@ -70,6 +71,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  setPreferenceScope(null);
+  sessionStorage.clear();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   localStorage.removeItem("pos.locale");
@@ -203,7 +206,7 @@ it("configures a case explicitly, undoes all 12 pieces and keeps plus one a sing
   scan(input);
   expect(accepted).toHaveValue("");
   expect(screen.getByRole("alert")).toHaveTextContent(/whole number/);
-  fireEvent.click(button("Close"));
+  fireEvent.click(button("Leave out (1)"));
   fill(size, "١٢");
   fireEvent.click(button("Camera"));
   const camera = within(screen.getByRole("dialog"));
@@ -242,7 +245,7 @@ it("reserves backorders, includes rejections in the live balance, and bills only
   expect(accepted).toHaveValue("20");
   expect(screen.getByRole("alert")).toHaveTextContent(/exceeds/);
   expect(document.querySelector("dl")).toHaveTextContent(/Ordered\s*24.*Accepted\s*20.*Rejected\s*2.*Outstanding\s*2/);
-  fireEvent.click(button("Close"));
+  fireEvent.click(button("Leave out (1)"));
   fireEvent.click(screen.getByRole("checkbox"));
   fill(field(/Invoice number/), "D-01");
   expect(api.purchaseOrders.receive).not.toHaveBeenCalled();
@@ -288,7 +291,7 @@ it("rejects unavailable, unknown and off-order codes and respects earlier receip
     expect(accepted).toHaveValue("");
   }
   expect(screen.getByRole("alert")).toHaveTextContent("Not counted (4)");
-  fireEvent.click(button("Close"));
+  for (const action of screen.getAllByRole("button", { name: "Leave out (1)" })) fireEvent.click(action);
   fill(screen.getByLabelText(/Damaged.*Water/), "1");
   scan(input);
   scan(input);
@@ -334,6 +337,7 @@ it.each(["en", "ar"])("requires a recount after a recovered barcode changes owne
   scan(input, water.barcode!);
   expect(accepted).toHaveValue("");
   expect(field(ar ? /المقبول.*عصير/ : /Accepted.*Juice/)).toHaveValue("3");
+  fireEvent.click(button(ar ? "استبعاد (1)" : "Leave out (1)"));
   scan(input, "001");
   fireEvent.click(button(confirm));
   await waitFor(() => expect(receive).toHaveBeenLastCalledWith("po", expect.objectContaining({
@@ -357,4 +361,83 @@ it("keeps both recovered identifiers when correcting an unrelated invoice reject
   fireEvent.click(button("Confirm delivery"));
   await waitFor(() => expect(receive).toHaveBeenCalledTimes(2));
   expect(receive).toHaveBeenLastCalledWith("po", expect.objectContaining({ supplierInvoiceNumber: "B", items: initial.body.items }), undefined);
+});
+
+it("blocks confirmation with mixed scans even after filling the balance", async () => {
+  localStorage.setItem("pos.locale", "en");
+  const input = await mount(<ReceivePurchase {...props} order={order} />);
+  for (const code of ["0001", "0002", "0001", "WTR"]) scan(input, code);
+  fill(field(/Accepted.*Water/), "4");
+  expect(button("Confirm delivery")).toBeDisabled();
+  expect(screen.getByText("0002")).toBeVisible();
+});
+
+it("preserves excess counts through bulk fill and retries against the corrected balance", async () => {
+  localStorage.setItem("pos.locale", "en");
+  const input = await mount(<ReceivePurchase {...props} order={order} />);
+  const accepted = field(/Accepted.*Water/);
+  fireEvent.click(button("Scan each item"));
+  fill(field(/Pieces per scan.*Water/), "12");
+  for (let n = 0; n < 4; n++) scan(input);
+  expect(accepted).toHaveValue("24");
+  expect(button("Leave out (2)")).toBeEnabled();
+  fireEvent.click(button("Scan then enter quantity"));
+  fireEvent.click(button("Fill outstanding quantities"));
+  fireEvent.click(button("Retry one"));
+  expect(button("Leave out (2)")).toBeEnabled();
+  expect(button("Confirm delivery")).toBeDisabled();
+  fill(accepted, "12");
+  fireEvent.click(button("Retry one"));
+  expect(accepted).toHaveValue("24");
+  expect(button("Confirm delivery")).toBeDisabled();
+  fireEvent.click(button("Leave out (1)"));
+  expect(button("Confirm delivery")).toBeEnabled();
+});
+
+it("requires correction of ambiguous scans even when good codes follow", async () => {
+  products = [water, { ...juice, sku: water.sku }];
+  const input = await mount(<ReceivePurchase {...props} order={order} />);
+  fireEvent.click(button(/كل قطعة/));
+  scan(input, "WTR");
+  scan(input);
+  expect(button("تأكيد الاستلام")).toBeDisabled();
+  fireEvent.click(button("صحّح الرمز"));
+  const correction = field(/الرمز الصحيح/);
+  for (const key of ["F9", ...water.barcode!, "Enter"]) fireEvent.keyDown(correction, { key });
+  expect(field(/المقبول.*مياه/)).toHaveValue("2");
+  expect(button("تأكيد الاستلام")).toBeEnabled();
+  expect(input).toHaveFocus();
+});
+
+it("isolates recovered counts by revision and register, rechecks identifiers and keeps billing details", async () => {
+  localStorage.setItem("pos.locale", "en");
+  const owner = { tenant: { id: "t" }, user: { id: "u" }, selectedStore: { id: "s" }, register: { id: "r" } } as AuthSession;
+  setPreferenceScope(owner);
+  const input = await mount(<ReceivePurchase {...props} order={order} />);
+  fireEvent.click(button("Scan each item"));
+  fill(field(/Pieces per scan.*Water/), "6");
+  scan(input);
+  scan(input, "0007");
+  fireEvent.click(screen.getByRole("checkbox"));
+  fill(field(/Invoice number/), "TEST-1");
+  cleanup();
+  await mount(<ReceivePurchase {...props} order={{ ...order, revision: 2 }} />);
+  expect(field(/Accepted.*Water/)).toHaveValue("");
+  expect(screen.queryByRole("alert")).toBeNull();
+  cleanup();
+  setPreferenceScope({ ...owner, register: { ...owner.register!, id: "r2" } });
+  await mount(<ReceivePurchase {...props} order={order} />);
+  expect(screen.queryByRole("alert")).toBeNull();
+  cleanup();
+  setPreferenceScope(owner);
+  products = [{ ...water, barcode: "0004" }, { ...juice, barcode: water.barcode }];
+  await mount(<ReceivePurchase {...props} order={order} />);
+  expect(field(/Accepted.*Water/)).toHaveValue("6");
+  expect(field(/Pieces per scan.*Water/)).toHaveValue("6");
+  expect(field(/Invoice number/)).toHaveValue("TEST-1");
+  fireEvent.click(button("Leave out (1)"));
+  expect(button("Confirm delivery")).toBeDisabled();
+  fireEvent.click(button(/Clear item quantities/));
+  expect(field(/Accepted.*Water/)).toHaveValue("");
+  expect(api.purchaseOrders.receive).not.toHaveBeenCalled();
 });

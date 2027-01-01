@@ -13,9 +13,11 @@ import { Input } from "./ui/input";
 
 type PickProduct = (product: Product, code?: string) => void;
 
-export function StockPicker({ products, chosen, onPick, onRepeat, onRegister, disabled, limit, continuous, inputRef, children }: {
+export function StockPicker({ products, chosen, onPick, onRepeat, onRegister, onCode, cameraFeedback, disabled, limit, continuous, inputRef, children }: {
   products: Product[]; chosen: string[]; onPick: PickProduct;
   onRepeat?: PickProduct; onRegister?: (code: string) => void; disabled?: boolean; limit?: number;
+  onCode?: (code: string) => "accepted" | "rejected" | "ambiguous" | "excess" | "measurement" | "recognized";
+  cameraFeedback?: ReactNode;
   continuous?: boolean; inputRef?: RefObject<HTMLInputElement>; children?: ReactNode;
 }) {
   const { locale, t } = useI18n();
@@ -53,11 +55,18 @@ export function StockPicker({ products, chosen, onPick, onRepeat, onRegister, di
   function scan(raw: string, fromCamera = false) {
     const code = toWesternDigits(raw).trim();
     if (!code || disabled || !input.current || input.current.matches(":disabled")) return;
+    if (onCode) {
+      setSearch("");
+      const result = onCode(code);
+      if (fromCamera && continuous && result === "measurement") setCamera(key => key + 1);
+      return result;
+    }
     const match = resolveScan(products, code);
     if (match && match !== "ambiguous" && match.active && match.trackStock) {
       // Release a continuous camera dialog before focusing the measurement field.
       if (fromCamera && continuous && measuredUnit(match.unit)) setCamera(key => key + 1);
-      return add(match, code);
+      add(match, code);
+      return;
     }
     setSearch("");
     reject(code, match === "ambiguous" ? t("count.several")
@@ -105,7 +114,7 @@ export function StockPicker({ products, chosen, onPick, onRepeat, onRegister, di
             }
           }} />
       </div>
-      <CameraScan key={camera} onScan={code => scan(code, true)} continuous={continuous} disabled={disabled}>{feedback}</CameraScan>
+      <CameraScan key={camera} onScan={code => scan(code, true)} continuous={continuous} disabled={disabled}>{cameraFeedback ?? feedback}</CameraScan>
     </div>
     {feedback}
     {needle && <div className="mt-1 max-h-60 divide-y overflow-y-auto rounded-lg border bg-card">

@@ -3,8 +3,8 @@ import { base, shop, visit } from "./shop";
 
 // A real browser MediaStream carrying generated pixels exercises local decoding.
 // This does not claim anything about physical lenses, permissions or lighting.
-test("local camera reader decodes four formats and rearms only after removal", async ({ page, request, browserName }) => {
-  test.skip(browserName !== "chromium", "Synthetic camera uses canvas captureStream in Chromium");
+for (const locale of ["ar", "en"] as const) test(`local camera reader decodes four formats and rearms only after removal (${locale})`, async ({ page, request }) => {
+  const ar = locale === "ar";
   test.setTimeout(90_000);
   const { session, headers } = await shop(request, "blank");
   const labels = [
@@ -43,7 +43,11 @@ test("local camera reader decodes four formats and rearms only after removal", a
             drawCode(label, data.code, { format: data.format, width: 4, height: 190, margin: 40, displayValue: false });
             lastCode = data.code;
           }
-          ctx.drawImage(label, (960 - label.width) / 2, (540 - label.height) / 2);
+          const y = (540 - label.height) / 2;
+          if (data.pair) {
+            ctx.drawImage(label, 0, y);
+            ctx.drawImage(label, 960 - label.width, y);
+          } else ctx.drawImage(label, (960 - label.width) / 2, y);
         }
         data.frames = String(Number(data.frames ?? "0") + 1);
         requestAnimationFrame(draw);
@@ -52,11 +56,11 @@ test("local camera reader decodes four formats and rearms only after removal", a
       return stream;
     } });
   });
-  await visit(page, session.token, "/stock-counts", "ar");
-  await page.getByRole("button", { name: "جرد جديد", exact: true }).click();
-  await page.getByRole("button", { name: "بدء الجرد" }).click();
+  await visit(page, session.token, "/stock-counts", locale);
+  await page.getByRole("button", { name: ar ? "جرد جديد" : "New count", exact: true }).click();
+  await page.getByRole("button", { name: ar ? "بدء الجرد" : "Start count" }).click();
   const html = page.locator("html");
-  const camera = page.getByRole("button", { name: "مسح الباركود بالكاميرا" });
+  const camera = page.getByRole("button", { name: ar ? "مسح الباركود بالكاميرا" : "Scan with camera" });
   await expect(camera).toBeVisible();
   expect(await html.getAttribute("data-track")).toBeNull();
   await camera.click();
@@ -66,6 +70,14 @@ test("local camera reader decodes four formats and rearms only after removal", a
     el.dataset.format = pair[0];
     el.dataset.code = pair[1];
   }, [format, code]);
+  const dialog = page.getByRole("dialog").filter({ has: page.locator("video") });
+  await html.evaluate(el => { el.dataset.pair = "1"; });
+  await present(labels[1]);
+  await expect(dialog).toContainText(ar ? "ظهر أكثر من باركود" : "Several barcodes in view");
+  await expect(item(labels[1][1])).toHaveValue("");
+  await present(["", ""]);
+  await html.evaluate(el => { delete el.dataset.pair; });
+  await expect(dialog).toContainText(ar ? "حاذِ" : "Line up one barcode");
   for (const label of labels) {
     await present(label);
     await expect(item(label[1])).toHaveValue("1", { timeout: 8000 });
@@ -77,12 +89,25 @@ test("local camera reader decodes four formats and rearms only after removal", a
   };
   await stable();
   await expect(item("BAK-001")).toHaveValue("1");
-  if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/camera-ar.png" });
+  if (ar && process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/camera-ar.png" });
   await present(["", ""]);
-  await stable();
+  await expect(dialog).toContainText(ar ? "حاذِ" : "Line up one barcode");
   await present(labels[3]);
   await expect(item("BAK-001")).toHaveValue("2");
-  await page.keyboard.press("Escape");
+  await html.evaluate(el => { el.style.fontSize = "150%"; });
+  for (const [width, height] of [[320, 568], [568, 320]]) {
+    await page.setViewportSize({ width, height });
+    const video = dialog.locator("video");
+    await video.scrollIntoViewIfNeeded();
+    await expect(video).toBeInViewport({ ratio: 0.99 });
+    expect(await video.evaluate(el => el.parentElement!.clientHeight)).toBeGreaterThanOrEqual(height * 0.25);
+    await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const close = dialog.getByRole("button", { name: ar ? "إغلاق الكاميرا" : "Close camera" });
+    await close.scrollIntoViewIfNeeded();
+    await expect(close).toBeInViewport({ ratio: 0.99 });
+  }
+  if (ar) await page.keyboard.press("Escape");
+  else await dialog.getByRole("button", { name: "Close camera" }).click();
   await expect(html).toHaveAttribute("data-track", "ended");
   await expect(camera).toBeFocused();
   await expect(item("036000291452")).toHaveValue("1");
