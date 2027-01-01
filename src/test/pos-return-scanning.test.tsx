@@ -160,8 +160,11 @@ it("offers in-person help in Arabic without catalog permission", async () => {
 function typeCode(field: HTMLElement, value: string) {
   let text = "";
   for (const key of value) {
-    fireEvent.keyDown(field, { key });
+    const shiftKey = /[A-Z]/.test(key);
+    if (shiftKey) fireEvent.keyDown(field, { key: "Shift", shiftKey });
+    fireEvent.keyDown(field, { key, shiftKey });
     fireEvent.change(field, { target: { value: text += key } });
+    if (shiftKey) fireEvent.keyUp(field, { key: "Shift" });
   }
 }
 
@@ -188,6 +191,17 @@ it("accepts an unprefixed Tab wedge, allows keyboard navigation and undoes only 
   expect(quantities()).toEqual([["a", 2]]);
   expect(screen.queryByRole("button", { name: "Undo scan" })).toBeNull();
   expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
+it("retains Shift-encoded characters in an unprefixed Code 128 scan ending with Tab", async () => {
+  vi.mocked(api.products.list).mockResolvedValue([{ ...water, sku: "123A45" }]);
+  await ready();
+  const field = screen.getByLabelText(dictionaries.en["pos.searchPlaceholder"]);
+  field.focus();
+  typeCode(field, "123A45");
+  expect(fireEvent.keyDown(field, { key: "Tab" })).toBe(false);
+  expect(field).toHaveValue("");
+  expect(quantities()).toEqual([["a", 1]]);
 });
 
 it("keeps a failed lookup available for retry without offering to register it", async () => {

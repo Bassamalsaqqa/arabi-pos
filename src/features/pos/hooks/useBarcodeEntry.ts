@@ -8,6 +8,8 @@ export function useScanSuffix(onScan?: (code: string) => void) {
   const burst = useRef({ keys: "", time: 0 });
   return (event: KeyboardEvent<HTMLInputElement>) => {
     const { key, timeStamp, currentTarget: field } = event;
+    // Code 128 wedges may press Shift separately for uppercase letters.
+    if (key === "Shift") return;
     const previous = burst.current;
     const recent = timeStamp - previous.time <= 55;
     burst.current = { keys: "", time: 0 };
