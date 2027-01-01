@@ -2,7 +2,11 @@ import { useDocumentSave } from "@/hooks/useDocumentSave";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Minus, Plus, X } from "lucide-react";
+import { toast } from "sonner";
+import { hasAbility } from "@/app/abilities";
+import { useAuth } from "@/app/AuthProvider";
 import { AmountInput } from "@/components/AmountInput";
+import { QuickProduct } from "@/components/QuickProduct";
 import { QuantityInput } from "@/components/QuantityInput";
 import { DocumentBar } from "@/components/DocumentBar";
 import { PageHeader } from "@/components/PageHeader";
@@ -22,6 +26,7 @@ import { draftNeedsQuote, lineAmount, qtyUnits } from "@/utils/purchases";
 import { countOf, productName, purchaseError } from "./purchase";
 import { SupplierCostHint } from "./SupplierCostHint";
 import { usePurchaseCatalog } from "./usePurchaseCatalog";
+import { returnToScanner, useQuantityFocus } from "./useQuantityFocus";
 
 type Draft = { productId: string; quantity: QuantityDraft; unit: ProductUnit; estimate?: number; unitCost?: string };
 
@@ -34,6 +39,10 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
   order?: PurchaseOrder; onSaved: (o: PurchaseOrder, reviewedItemIds?: string[]) => void; onCancel: () => void; review?: boolean;
 }) {
   const { locale, t } = useI18n();
+  const { abilities, restricted, selectedStore } = useAuth();
+  const canCreate = !!selectedStore && !restricted && hasAbility(abilities ?? [], "catalog.write");
+  const quantityFocus = useQuantityFocus();
+  const [registerCode, setRegisterCode] = useState<string>();
   const money = useMoney();
   const [supplier, choose] = useState(order?.supplierId ?? "");
   const [adding, setAdding] = useState(false);
@@ -45,7 +54,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
     productId: item.productId, unit: item.unit, quantity: quantityDraft(item.unit, item.orderedQuantity), estimate: item.estimatedUnitCost,
   })) ?? []);
   const suppliers = useQuery({ queryKey: ["suppliers"], queryFn: api.supplierBills.listSuppliers });
-  const { catalog, products, byId, costText } = usePurchaseCatalog();
+  const { catalog, products, byId, costText, remember } = usePurchaseCatalog();
   const costs = lines.map(line => costText(line.productId, line.unitCost, line.estimate));
   const selected = new Set(lines.map(line => line.productId));
   const low = products.filter(p => p.trackStock && p.active && !selected.has(p.id) && (p.stockQty ?? 0) <= (p.lowStockThreshold ?? 0));
@@ -73,6 +82,20 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
   }, ({ saved, reviewed }) => onSaved(saved, reviewed));
   // The retry closure owns the original command. Keep its prices visible across catalog refetches.
   const locked = save.locked ? submitted : undefined;
+  function pick(product: Product) {
+    setLines(rows => rows.some(row => row.productId === product.id) ? rows : [...rows, draft(product)]);
+  }
+  function registered(product: Product) {
+    setRegisterCode(undefined);
+    if (!canCreate || save.locked || product.storeId !== selectedStore?.id) return;
+    if (!product.active || !product.trackStock) {
+      toast.error(t("purchase.changedProduct"));
+      return;
+    }
+    remember(product);
+    pick(product);
+    quantityFocus.focus(product.id);
+  }
   function update(line: Draft, patch: Partial<Draft>) {
     setLines(rows => rows.map(row => row === line ? { ...row, ...patch } : row));
   }
@@ -91,7 +114,9 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
         </div>
         {suppliers.isError && <QueryState query={suppliers} />}
         {catalog.isSuccess ? <div className="grid grid-cols-1 items-start gap-2 sm:gap-3 sm:has-[>button]:grid-cols-[minmax(0,1fr)_12rem]">
-          <StockPicker products={products} chosen={[...selected]} onPick={p => setLines(rows => [...rows, draft(p)])} />
+          <StockPicker products={products} chosen={[...selected]} limit={200} onPick={pick} onRepeat={p => quantityFocus.focus(p.id)}
+            disabled={save.locked || !!registerCode || adding}
+            onRegister={canCreate && lines.length < 200 ? setRegisterCode : undefined} />
           {!direct && low.length > 0 && lines.length < 200 && <Button variant="secondary" className="min-h-11 whitespace-normal" onClick={() => {
             setSuggested(true);
             setLines(rows => [...rows, ...low.slice(0, 200 - rows.length).map(p =>
@@ -105,7 +130,7 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
       {!lines.length ? <p className="text-sm text-muted-foreground">{t("purchase.addHint")}</p> :
         <ul className="divide-y rounded-2xl bg-card [container-type:inline-size]">{lines.map((line, index) => {
           const product = byId.get(line.productId);
-          const review = product && draftNeedsQuote(product, line.estimate);
+          const review = product && (draftNeedsQuote(product, line.estimate) || line.estimate == null);
           const item = locked?.items[index] ?? changes[index];
           const source = product ?? order?.items.find(i => i.productId === line.productId);
           const name = source && ("productName" in source ? productName(source, locale) : catalogName(source, locale));
@@ -123,10 +148,10 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
               <Button size="icon" variant="ghost" className="shrink-0" aria-label={t("stock.remove") + " " + label} onClick={() => setLines(rows => rows.filter(row => row !== line))}><X /></Button>
             </div>
             <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-start gap-2 text-sm">
-              <QuantityInput unit={unit} value={line.quantity} onValueChange={quantity => update(line, { quantity })}
+              <QuantityInput id={quantityFocus.id(line.productId)} onKeyDown={returnToScanner} unit={unit} value={line.quantity} onValueChange={quantity => update(line, { quantity })}
                 label={t("common.quantity")} nameDetail={label} aria-invalid={invalid} />
               <label className="grid min-w-0 gap-1 font-medium">{costLabel}
-                <AmountInput value={locked?.costs[index] ?? costs[index]} required aria-describedby={review ? "basis-" + line.productId : undefined}
+                <AmountInput onKeyDown={returnToScanner} value={locked?.costs[index] ?? costs[index]} required aria-describedby={review ? "basis-" + line.productId : undefined}
                   onValueChange={unitCost => update(line, { unitCost })} aria-label={costLabel + " " + label} />
               </label>
             </div>
@@ -155,5 +180,6 @@ export function DraftPurchase({ order, onSaved, onCancel, review, direct }: {
       <bdi className="num text-xl font-bold">{locked || (items.length === lines.length && total < 1e12) ? money((locked?.total ?? total) / 100) : "—"}</bdi>
     </DocumentBar>
     {adding && <SupplierEditor onClose={() => setAdding(false)} onSave={s => choose(s.id)} />}
+    {canCreate && registerCode && <QuickProduct code={registerCode} onCreated={registered} onClose={() => setRegisterCode(undefined)} />}
   </>;
 }
