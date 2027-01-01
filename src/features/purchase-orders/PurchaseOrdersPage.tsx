@@ -17,6 +17,7 @@ import { api } from "@/services/api";
 import type { Pending } from "@/services/pendingDocument";
 import type { PurchaseOrder, PurchaseOrderStatus, PurchaseReceipt, PurchaseReceiptInput, SupplierReturnInput } from "@/types";
 import { DraftPurchase } from "./DraftPurchase";
+import { InterruptedDelivery, PurchaseUnavailable } from "./InterruptedDelivery";
 import { MatchBill } from "./MatchBill";
 import { OrderHistory } from "./OrderHistory";
 import { ReceivePurchase } from "./ReceivePurchase";
@@ -81,7 +82,13 @@ export default function PurchaseOrdersPage() {
     setDelivery(order);
     void client.invalidateQueries({ queryKey: [...root, "summary"] });
   }} onCancel={() => setAdding(undefined)} /></PageContainer>;
-  if (id) return <PageContainer>{query.data
+  if (id && query.data && (query.data.id !== id || query.data.storeId !== selectedStore?.id)) {
+    return <PageContainer><PurchaseUnavailable onCancel={() => select()} /></PageContainer>;
+  }
+  // Don't start a retry from the cached lines while the opening GET can still
+  // replace them or overwrite the result of the POST.
+  const checkingReceipt = id && query.data && query.isFetching && !query.isFetchedAfterMount && api.purchaseOrders.pendingReceipt(id);
+  if (id) return <PageContainer>{query.data && !checkingReceipt
     ? <PurchaseDetail key={[tenant?.id, selectedStore?.id, user?.id, register?.id, id].join(":")} order={query.data} reviewed={reviewed} onSaved={save} refresh={() => void query.refetch()} onCancel={() => select()} />
     : <><Button variant="ghost" onClick={() => select()}>{t("purchase.back")}</Button><QueryState query={query} /></>}
   </PageContainer>;
@@ -115,6 +122,7 @@ export default function PurchaseOrdersPage() {
 
 type Task = "draft" | "cancel" | "close" | "unavailable" | { action: "pay" | "bill"; receipt: PurchaseReceipt }
   | { action: "receive"; saved?: Pending<PurchaseReceiptInput> }
+  | { action: "retryDelivery"; saved: Pending<PurchaseReceiptInput> }
   | { action: "return"; receipt: PurchaseReceipt; saved?: Pending<SupplierReturnInput> };
 
 function recovery(order: PurchaseOrder): Task | undefined {
@@ -124,8 +132,12 @@ function recovery(order: PurchaseOrder): Task | undefined {
   // An acknowledged last line can remove both normal entry points. Locate the
   // original source by line identity, independent of today's returnable quantity.
   if (receipt && (!returned || receipt.body.expectedRevision <= returned.body.expectedRevision)) {
-    return receipt.body.items.every(row => order.items.some(item => item.id === row.itemId))
-      ? { action: "receive", saved: receipt } : "unavailable";
+    const { body } = receipt;
+    if (body.items.every(row => order.items.some(item => item.id === row.itemId))) return { action: "receive", saved: receipt };
+    // Editing a draft can replace every line and the supplier. Never reconstruct
+    // the original direct delivery from the replacement items.
+    return body.directDelivery && Number.isSafeInteger(order.revision) && order.revision > body.expectedRevision
+      ? { action: "retryDelivery", saved: receipt } : "unavailable";
   }
   if (returned) {
     const source = order.receipts.find(r => returned.body.items.every(row =>
@@ -169,11 +181,10 @@ function PurchaseDetail({ order: latest, onCancel, onSaved, refresh, reviewed }:
   });
   if (task === "draft") return <DraftPurchase {...edit} review={purchaseError(post.error) === "purchase.costChanged"}
     onSaved={(updated, ids) => { post.reset(); edit.onSaved(updated, ids); }} />;
-  if (task === "unavailable") return <>
-    <Button variant="ghost" onClick={onCancel}>{t("purchase.back")}</Button>
-    <p role="alert" className="text-destructive">{t("ledger.entryUnavailable")}</p>
-  </>;
+  if (task === "unavailable") return <PurchaseUnavailable onCancel={onCancel} />;
   if (typeof task === "object") {
+    if (task.action === "retryDelivery") return <InterruptedDelivery key={task.saved.key} {...edit}
+      saved={task.saved} onCancel={onCancel} onReview={edit.onCancel} />;
     if (task.action === "receive") return <ReceivePurchase key={task.saved?.key} {...edit} initial={task.saved} reviewed={reviewed} />;
     if (task.action === "return") return <ReturnPurchase key={task.saved?.key} {...edit} receipt={task.receipt} initial={task.saved} />;
     if (task.action === "bill") return <MatchBill {...edit} receipt={task.receipt} />;
