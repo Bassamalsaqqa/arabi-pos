@@ -78,7 +78,8 @@ function transition(id: string, revision: number, status: PurchaseOrderStatus, f
 }
 
 function receive(id: string, data: PurchaseReceiptInput) {
-  const current = get(id, data.expectedRevision, ["sent", "partial"]);
+  const current = get(id, data.expectedRevision, data.directDelivery ? ["draft"] : ["sent", "partial"]);
+  if (data.directDelivery) check(data.expectedRevision === current.revision && data.items.length === current.items.length);
   const order = structuredClone(current);
   const receiptId = uid("pr");
   const discountAmount = data.discountAmount ?? 0;
@@ -90,6 +91,7 @@ function receive(id: string, data: PurchaseReceiptInput) {
     const parts = [row.acceptedQuantity, row.damagedQuantity, row.rejectedQuantity, row.backorderedQuantity];
     const units = parts.reduce((n, x) => n + qtyUnits(x), 0);
     check(parts.every(q => q >= 0 && fitsUnit(q, item.unit)) && units > 0 && units <= qtyUnits(outstanding(item)));
+    if (data.directDelivery) check(!row.backorderedQuantity && units === qtyUnits(outstanding(item)));
     item.acceptedQuantity = (qtyUnits(item.acceptedQuantity) + qtyUnits(row.acceptedQuantity)) / 1000;
     item.damagedQuantity = (qtyUnits(item.damagedQuantity) + qtyUnits(row.damagedQuantity)) / 1000;
     item.rejectedQuantity = (qtyUnits(item.rejectedQuantity) + qtyUnits(row.rejectedQuantity)) / 1000;

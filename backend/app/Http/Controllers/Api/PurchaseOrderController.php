@@ -174,9 +174,10 @@ class PurchaseOrderController extends Controller
             'items.*.rejectedQuantity' => $quantity, 'items.*.backorderedQuantity' => $quantity,
             'items.*.unitCost' => ['required', 'numeric', Money::AMOUNT], 'supplierInvoiceNumber' => ['nullable', 'string', 'max:120'],
             'items.*.supplierCostEntered' => ['sometimes', 'boolean'],
+            'directDelivery' => ['sometimes', 'boolean'],
             'createBill' => ['boolean'], 'billDueDate' => ['nullable', 'date_format:Y-m-d'], 'note' => ['nullable', 'string', 'max:2000'],
             'discountAmount' => ['sometimes', 'numeric', Money::AMOUNT], 'billTotal' => ['sometimes', 'numeric', Money::AMOUNT],
-            'expectedRevision' => ['sometimes', 'integer', 'min:1'],
+            'expectedRevision' => ['required_if:directDelivery,true', 'integer', 'min:1'],
         ]);
 
         return $this->post($request, $store, $orderId, $data, false);
@@ -250,6 +251,9 @@ class PurchaseOrderController extends Controller
             } else {
                 $receipt = $this->receiving->receive($locked, $order, $request->user(), $data, $key, $hash);
                 $meta = ['receiptId' => $receipt->id, 'billId' => $receipt->bill?->id];
+                if ($data['directDelivery'] ?? false) {
+                    $meta['directDelivery'] = true;
+                }
             }
             $this->audit($request, $locked, $action, $order, $meta);
 

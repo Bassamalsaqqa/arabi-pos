@@ -38,7 +38,8 @@ export const deliveries = pendingDocument<PurchaseReceiptInput, Posted>({
   requireExactRetry: true,
   requireRejectionProof: true,
   valid: body => validOrder(body)
-    && only(body, ["items", "createBill", "expectedRevision", "discountAmount", "billTotal", "supplierInvoiceNumber", "billDueDate", "note"])
+    && (body.directDelivery === undefined || body.directDelivery === true)
+    && only(body, ["items", "directDelivery", "createBill", "expectedRevision", "discountAmount", "billTotal", "supplierInvoiceNumber", "billDueDate", "note"])
     && (body.createBill === undefined || typeof body.createBill === "boolean")
     && (body.note === undefined || text(body.note, 2000))
     && (body.supplierInvoiceNumber === undefined || text(body.supplierInvoiceNumber, 120))

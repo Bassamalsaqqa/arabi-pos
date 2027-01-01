@@ -911,6 +911,7 @@ export interface PurchaseOrderDraftInput {
   items: { productId: ID; quantity: number; unitCost: number; supplierCostEntered?: true }[];
 }
 export interface PurchaseReceiptInput {
+  directDelivery?: true;
   supplierInvoiceNumber?: string; createBill?: boolean; billDueDate?: string; note?: string;
   expectedRevision: number; billTotal?: number; discountAmount?: number;
   items: (PurchaseReceiptRow & { supplierCostEntered?: true })[];
