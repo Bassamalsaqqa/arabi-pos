@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { generatedCamera } from "./generatedCamera";
 import { base, shop, visit } from "./shop";
 
-test("150 clean delivery lines survive interruptions before the first exception", async ({ page, context, request }) => {
+test("150 clean delivery lines survive interruptions before the first exception", async ({ page, context, browser, request, baseURL }) => {
   test.setTimeout(240_000);
   const { headers, session } = await shop(request, "blank");
   const create = async (path: string, data: object) => {
@@ -63,7 +63,10 @@ test("150 clean delivery lines survive interruptions before the first exception"
       await tab.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
       await tab.close();
       await context.setOffline(false);
-      tab = await context.newPage();
+      // Restart in a fresh context with only persistent profile state. No
+      // sessionStorage or document memory from the closed page survives.
+      const reopened = await browser.newContext({ baseURL, storageState: await context.storageState() });
+      tab = await reopened.newPage();
       await open();
     }
     if (i === 149) await tab.reload();
@@ -118,6 +121,7 @@ test("150 clean delivery lines survive interruptions before the first exception"
   await expect(main().getByRole("searchbox")).toBeEnabled();
   await expect(quantities()).toHaveCount(0);
   await expect(vendor()).not.toHaveValue(supplier.id);
+  await tab.context().close();
 });
 
 test("Arabic receiving warns on denied storage and deliberate discard survives reopening", async ({ page, request }) => {

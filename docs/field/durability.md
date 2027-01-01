@@ -12,7 +12,7 @@ The Chromium fixture uses a 390 × 844 viewport, local Laravel, SQLite and a syn
 |---|---|---|
 | 1 | Reload | Selected supplier, three cartons and the entered cost of ₪2.25 |
 | 40 | Navigate to Products and back | Every code and quantity including 500 g |
-| 100 | Take the context offline, signal page exit, close the tab and open a new one online | Same operator and browser profile, all prior entries and 500 ml |
+| 100 | Take the context offline, signal page exit, close the tab and open a fresh context online with only the saved browser profile state | Same operator and browser profile, all prior entries and 500 ml |
 | 150 | Reload | Every code and quantity, first cost and ability to review |
 | Review | Enter RM-150, reload and reopen the purchase draft | Supplier invoice and recorded quantities |
 | Confirmation | Drop the reply after server commit, reload and retry | Same idempotency key, HTTP 200 replay, one receipt with one bill, all 150 stock balances, empty new form |
