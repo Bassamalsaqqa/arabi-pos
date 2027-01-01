@@ -40,7 +40,7 @@ final class StockCountBatchTest extends TestCase
         $this->path = '/api/v1/stock-counts/'.$count['id'].'/items';
 
         return array_map(fn ($row) => ['itemId' => $row['id'], 'key' => 'count-'.$row['sku'],
-            'input' => ['revision' => 0, 'stockVersion' => 0, 'countedQuantity' => 7],
+            'input' => ['revision' => 0, 'reviewVersion' => 0, 'stockVersion' => 0, 'countedQuantity' => 7],
         ], array_reverse($count['items']));
     }
 
@@ -58,6 +58,53 @@ final class StockCountBatchTest extends TestCase
     private function single(array $line, string $query = '?line=1'): TestResponse
     {
         return $this->patchJson($this->path.'/'.$line['itemId'].$query, $line['input'], ['Idempotency-Key' => $line['key']]);
+    }
+
+    public function test_reopen_invalidates_unsent_edits_but_preserves_exact_replays(): void
+    {
+        [$one, $two] = $this->open(2);
+        $clerk = $this->store->tenant->users()->create(['name' => 'Clerk', 'username' => 'clerk', 'password' => 'example-test', 'active' => true]);
+        $this->store->users()->attach($clerk, ['role' => 'cashier']);
+        $this->signIn($clerk);
+        $this->batch([$one, $two])->assertOk()->assertJsonCount(2, 'data.items');
+        $edit = ['key' => 'unsent'] + $two;
+        $edit['input']['revision'] = 1;
+        $edit['input']['countedQuantity'] = 8;
+
+        $this->signIn($this->owner, ['inventory.read', 'inventory.adjust']);
+        $this->postJson(dirname($this->path).'/submit')->assertOk();
+        $this->postJson(dirname($this->path).'/reopen')->assertOk()->assertJsonPath('data.reviewVersion', 1);
+        $this->signIn($clerk);
+        $this->single($edit)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['reviewVersion']]]);
+        $this->batch([$one, $edit])->assertOk()->assertJsonCount(1, 'data.items')
+            ->assertJsonStructure(['data' => ['stopped' => ['fields' => ['reviewVersion']]]]);
+        $this->single($two)->assertOk()->assertJsonPath('data.revision', 1);
+        $this->assertDatabaseMissing('business_audit_logs', ['idempotency_key' => 'unsent']);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $edit['input']['reviewVersion'] = 1;
+        $this->single($edit)->assertOk()->assertJsonPath('data.revision', 2);
+    }
+
+    public function test_only_an_exact_legacy_retry_can_omit_the_review_version(): void
+    {
+        [$line] = $this->open(1);
+        $legacy = $line;
+        unset($legacy['input']['reviewVersion']);
+        $this->single($legacy)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['reviewVersion']]]);
+        $this->batch([$legacy])->assertOk()->assertJsonCount(0, 'data.items')
+            ->assertJsonStructure(['data' => ['stopped' => ['fields' => ['reviewVersion']]]]);
+        $this->single($line)->assertOk();
+        // Simulate a pre-upgrade audit for the same actor, register, URL and command.
+        $body = [...$legacy['input'], 'line' => '1'];
+        ksort($body);
+        $target = 'stock_count.observed'.$this->path.'/'.$line['itemId'];
+        $hash = hash('sha256', json_encode([$this->owner->id, null, $target, $body], JSON_THROW_ON_ERROR));
+        BusinessAuditLog::where('idempotency_key', $line['key'])->update(['request_hash' => $hash]);
+        $this->postJson(dirname($this->path).'/submit')->assertOk();
+        $this->single($legacy)->assertOk()->assertJsonPath('data.revision', 1);
+        $this->batch([$legacy])->assertOk()->assertJsonPath('data.stopped', null);
+        $this->single($line)->assertUnprocessable()->assertJsonStructure(['error' => ['fields' => ['idempotencyKey']]]);
+        $this->assertSame(1, BusinessAuditLog::where('action', 'stock_count.observed')->count());
     }
 
     public function test_forty_rows_stop_at_the_first_stale_revision_and_retry_in_a_different_chunk(): void

@@ -117,19 +117,21 @@ export function useCountDrafts(count: StockCount, onSaved: (c: StockCount) => vo
           if (!current()) throw new Error("Session changed");
           attempted = chunk;
           const lines = chunk.map(({ id: itemId }) => {
-            const { text, revision, stockVersion, scannedCodes } = drafts[itemId];
-            return { itemId, input: { revision, stockVersion, scannedCodes, countedQuantity: readQuantity(text)! } };
+            const { text, revision, stockVersion, scannedCodes, pending, reviewVersion } = drafts[itemId];
+            // Old checkpoints included the local round but omitted it from the PATCH fingerprint.
+            const version = pending && !pending.versioned ? undefined : reviewVersion;
+            return { itemId, input: { revision, stockVersion, scannedCodes, countedQuantity: readQuantity(text)!, reviewVersion: version } };
           });
           const checkpoint = (keys: string[]) => {
             if (!current()) throw new Error("Session changed");
             const next = { ...live.current };
-            lines.forEach(({ itemId }, index) => {
+            lines.forEach(({ itemId, input }, index) => {
               const draft = drafts[itemId];
               if (draft.pending && draft.pending.key !== keys[index]) {
                 replace({ ...next, [itemId]: { ...draft, pending: undefined, rejected: true } });
                 throw new Error("Count reservation changed");
               }
-              next[itemId] = { ...draft, pending: { key: keys[index], index } };
+              next[itemId] = { ...draft, pending: { key: keys[index], index, versioned: input.reviewVersion !== undefined } };
             });
             replace(next, true);
           };

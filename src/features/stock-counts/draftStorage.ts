@@ -37,7 +37,7 @@ export function restore(slot: string, count: StockCount, buffer?: Drafts): Draft
       }
       if (pending && !scanInvalid) {
         if (typeof pending.key === "string" && pending.key.trim() && Number.isSafeInteger(pending.index)) {
-          drafts[id].pending = { key: pending.key, index: pending.index };
+          drafts[id].pending = { key: pending.key, index: pending.index, versioned: pending.versioned === true };
         } else drafts[id].rejected = true;
       }
       // A submission and reopen can leave the line revision and stock unchanged.

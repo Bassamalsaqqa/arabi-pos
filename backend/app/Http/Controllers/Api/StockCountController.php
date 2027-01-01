@@ -21,6 +21,8 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 class StockCountController extends Controller
 {
     private const OBSERVATION = [
+        // Legacy exact retries omit this field. Require it inside the locked write callback.
+        'reviewVersion' => ['sometimes', 'integer:strict', 'min:0'],
         'scannedCodes' => ['sometimes', 'array', 'max:2'],
         'scannedCodes.*' => ['required', 'string', 'max:120'],
         'countedQuantity' => ['required', 'numeric', Money::QUANTITY, 'min:0'],
@@ -133,7 +135,7 @@ class StockCountController extends Controller
             'lines.*' => ['required', 'array:itemId,key,input'],
             'lines.*.itemId' => ['bail', 'required', 'string', 'ulid', 'lowercase', 'distinct:strict'],
             'lines.*.key' => ['bail', 'required', 'string', 'regex:/^[ -~]{1,100}$/D'],
-            'lines.*.input' => ['required', 'array:countedQuantity,revision,stockVersion,scannedCodes'],
+            'lines.*.input' => ['required', 'array:countedQuantity,revision,stockVersion,scannedCodes,reviewVersion'],
         ];
         foreach (self::OBSERVATION as $field => $rule) {
             $rules['lines.*.input.'.$field] = $rule;
@@ -155,6 +157,9 @@ class StockCountController extends Controller
     {
         abort_unless($count->status === 'counting', 409);
         $item = $count->items()->whereKey($itemId)->lockForUpdate()->firstOrFail();
+        if (($data['reviewVersion'] ?? null) !== $count->review_version) {
+            throw ValidationException::withMessages(['reviewVersion' => ['Review the latest submission.']]);
+        }
         $this->counts->observe($store, $item, $data, $request->user());
 
         return [$item->id, [

@@ -37,7 +37,7 @@ async function sheet(page: Page, request: APIRequestContext, size = 40, locale: 
   async function otherCount(index: number, countedQuantity: number, revision = count.items[index].revision) {
     const { id, stockVersion } = count.items[index];
     const other = await request.patch(url + "/items/" + id + "?line=1", {
-      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { revision, stockVersion, countedQuantity },
+      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() }, data: { revision, stockVersion, countedQuantity, reviewVersion: count.reviewVersion },
     });
     expect(other.ok()).toBeTruthy();
   }

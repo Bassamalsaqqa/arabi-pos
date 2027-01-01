@@ -518,6 +518,8 @@ export interface CountStartDraft extends CountInput {
 }
 
 export interface CountObservation {
+  /** Undefined only when replaying a pre-version reservation. */
+  reviewVersion: number | undefined;
   scannedCodes?: string[];
   countedQuantity: number;
   revision: number;

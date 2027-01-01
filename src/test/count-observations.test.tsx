@@ -8,6 +8,7 @@ import { draftSlot } from "@/features/stock-counts/draftStorage";
 import { useCountDrafts } from "@/features/stock-counts/useCountDrafts";
 import { remoteStockCountsApi as counts } from "@/services/api/stockCounts.remote";
 import { authTokens } from "@/services/authTokens";
+import { reserveDocument } from "@/services/documentPost";
 import { ApiError, apiRequest } from "@/services/http";
 import { setPreferenceScope } from "@/services/preferences";
 import type { AuthSession, CountObservationLine, StockCount, StockCountItem } from "@/types";
@@ -28,7 +29,7 @@ const row = (id: string): StockCountItem => ({
 const saved = (id: string): StockCountItem => ({
   ...row(id), countedQuantity: 0, variance: -5, atCount: 5, countedAt: "2026-12-01T12:00:00Z", countedVersion: 1, revision: 1,
 });
-const line = (itemId: string) => ({ itemId, input: { revision: 0, stockVersion: 1, scannedCodes: [itemId], countedQuantity: 0 } });
+const line = (itemId: string) => ({ itemId, input: { reviewVersion: 0, revision: 0, stockVersion: 1, scannedCodes: [itemId], countedQuantity: 0 } });
 const linesOf = (body: unknown) => (body as { lines: (CountObservationLine & { key: string })[] }).lines;
 
 beforeEach(() => {
@@ -240,4 +241,27 @@ it("stops before chunk two on register assignment and allows a fresh save in the
   expect(send.mock.calls.map(([url]) => url)).toEqual([path, path + "/51?line=1"]);
   expect(send.mock.calls[1][1]?.body).not.toHaveProperty("scannedCodes", ["51"]);
   expect(Object.keys(JSON.parse(sessionStorage.getItem(ui.slot)!))).toHaveLength(51);
+});
+
+it.each([1, 2])("retries %i pre-upgrade checkpoints with their exact unversioned bodies and keys", async size => {
+  const ui = sheet(size);
+  ui.unmount();
+  const drafts = JSON.parse(sessionStorage.getItem(ui.slot)!);
+  const expected = [];
+  for (const [index, { id }] of ui.count.items.entries()) {
+    const input = { revision: 0, stockVersion: 1, scannedCodes: [id], countedQuantity: 0 };
+    const { key } = await reserveDocument(path + "/" + id + "?line=1", input, "PATCH");
+    drafts[id] = { ...drafts[id], reviewVersion: 0, pending: { key, index } };
+    expected.push({ itemId: id, key, input });
+  }
+  sessionStorage.setItem(ui.slot, JSON.stringify(drafts));
+  const retry = mount(ui.count);
+  send.mockResolvedValueOnce({ data: size === 1 ? saved("1") : { items: [saved("1"), saved("2")], stopped: null } });
+  await act(async () => { await retry.save(); });
+  const options = send.mock.calls[0][1];
+  if (size === 1) {
+    expect(options?.headers).toEqual({ "Idempotency-Key": expected[0].key });
+    expect(options?.body).toEqual(expected[0].input);
+  } else expect(linesOf(options?.body)).toEqual(expected);
+  expect(sessionStorage.length).toBe(0);
 });

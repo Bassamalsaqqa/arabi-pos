@@ -25,7 +25,7 @@ class StockCountApiTest extends TestCase
         $count = $this->withToken($token)->withHeader('Idempotency-Key', 'start')->postJson('/api/v1/stock-counts', ['name' => 'Night count', 'type' => 'full'])
             ->assertCreated()->assertJsonPath('data.items.0.expectedQuantity', 10)->json('data');
         $this->withToken($token)->postJson("/api/v1/stock-counts/{$count['id']}/submit")->assertUnprocessable();
-        $this->withToken($token)->withHeader('Idempotency-Key', 'line')->patchJson("/api/v1/stock-counts/{$count['id']}/items/{$count['items'][0]['id']}", ['countedQuantity' => 8, 'revision' => 0, 'stockVersion' => 0])
+        $this->withToken($token)->withHeader('Idempotency-Key', 'line')->patchJson("/api/v1/stock-counts/{$count['id']}/items/{$count['items'][0]['id']}", ['countedQuantity' => 8, 'revision' => 0, 'reviewVersion' => 0, 'stockVersion' => 0])
             ->assertOk()->assertJsonPath('data.items.0.variance', -2);
         $this->withToken($token)->postJson("/api/v1/stock-counts/{$count['id']}/submit")->assertOk()->assertJsonPath('data.status', 'review');
         $this->withToken($token)->postJson("/api/v1/stock-counts/{$count['id']}/approve")->assertOk()->assertJsonPath('data.status', 'approved');
@@ -59,7 +59,7 @@ class StockCountApiTest extends TestCase
         $sell(2);
         $this->assertSame(8.0, $p->refresh()->stock_qty);
         $saved = $this->withHeader('Idempotency-Key', 'count-eight')->patchJson($line, [
-            'countedQuantity' => 8, 'stockVersion' => 1, 'revision' => 0,
+            'countedQuantity' => 8, 'reviewVersion' => 0, 'stockVersion' => 1, 'revision' => 0,
         ])->assertOk();
         $this->postJson($count.'/submit')->assertOk();
         $sell(1);
@@ -79,7 +79,7 @@ class StockCountApiTest extends TestCase
         $p = $this->product($store);
         $this->withToken($token);
         [$count, $line] = $this->start();
-        $body = ['revision' => 0, 'stockVersion' => 0, 'countedQuantity' => 9];
+        $body = ['revision' => 0, 'reviewVersion' => 0, 'stockVersion' => 0, 'countedQuantity' => 9];
         $this->withHeader('Idempotency-Key', 'one')->patchJson($line, $body)->assertOk();
         $this->withHeader('Idempotency-Key', 'two')->patchJson($line, [...$body, 'countedQuantity' => 7])->assertUnprocessable();
         $this->withHeader('Idempotency-Key', 'waste')->postJson('/api/v1/products/'.$p->id.'/stock-movements', ['delta' => -1, 'reason' => 'waste'])->assertCreated();
@@ -103,9 +103,9 @@ class StockCountApiTest extends TestCase
             ->assertJsonMissingPath('data.rows.0.items');
         $this->postJson($count.'/submit')->assertUnprocessable();
         foreach ([null, '', 0.5, -1] as $i => $qty) {
-            $this->withHeader('Idempotency-Key', 'invalid-'.$i)->patchJson($line, ['countedQuantity' => $qty, 'stockVersion' => 0, 'revision' => 0])->assertUnprocessable();
+            $this->withHeader('Idempotency-Key', 'invalid-'.$i)->patchJson($line, ['countedQuantity' => $qty, 'reviewVersion' => 0, 'stockVersion' => 0, 'revision' => 0])->assertUnprocessable();
         }
-        $this->withHeader('Idempotency-Key', 'zero')->patchJson($line.'?line=1', ['countedQuantity' => 0, 'stockVersion' => 0, 'revision' => 0])
+        $this->withHeader('Idempotency-Key', 'zero')->patchJson($line.'?line=1', ['countedQuantity' => 0, 'reviewVersion' => 0, 'stockVersion' => 0, 'revision' => 0])
             ->assertOk()->assertJsonPath('data.countedQuantity', 0)->assertJsonPath('data.revision', 1)->assertJsonMissingPath('data.items');
         $this->postJson($count.'/submit')->assertOk();
         $this->postJson($count.'/submit')->assertOk();
@@ -129,7 +129,7 @@ class StockCountApiTest extends TestCase
         $this->postJson($count.'/submit')->assertUnprocessable();
         $this->postJson($count.'/cancel')->assertOk();
         $this->postJson($count.'/cancel')->assertOk();
-        $this->patchJson($line, ['revision' => 0, 'stockVersion' => 0, 'countedQuantity' => 1])->assertConflict();
+        $this->patchJson($line, ['revision' => 0, 'reviewVersion' => 0, 'stockVersion' => 0, 'countedQuantity' => 1])->assertConflict();
         $this->assertSame(10.0, $p->refresh()->stock_qty);
         $this->assertDatabaseCount('stock_movements', 0);
     }
@@ -143,7 +143,7 @@ class StockCountApiTest extends TestCase
         $path = '/api/v1/stock-counts/'.$data['id'];
         foreach ($data['items'] as $i => $item) {
             $this->withHeader('Idempotency-Key', 'line-'.$i)->patchJson($path.'/items/'.$item['id'], [
-                'revision' => 0, 'stockVersion' => 0, 'countedQuantity' => 0,
+                'revision' => 0, 'reviewVersion' => 0, 'stockVersion' => 0, 'countedQuantity' => 0,
             ])->assertOk();
         }
         $this->postJson($path.'/submit')->assertOk();
@@ -189,7 +189,7 @@ class StockCountApiTest extends TestCase
         ])->assertCreated()->json('data');
         $path = '/api/v1/stock-counts/'.$count['id'];
         $line = $path.'/items/'.$count['items'][0]['id'];
-        $entry = ['countedQuantity' => 3, 'stockVersion' => 0, 'revision' => 0, 'scannedCodes' => ['٠٠٠٧']];
+        $entry = ['countedQuantity' => 3, 'reviewVersion' => 0, 'stockVersion' => 0, 'revision' => 0, 'scannedCodes' => ['٠٠٠٧']];
         $one->update(['barcode' => null]);
         $two->update(['sku' => '0007']);
         $this->withHeader('Idempotency-Key', 'stale')->patchJson($line, $entry)->assertUnprocessable();
@@ -215,7 +215,7 @@ class StockCountApiTest extends TestCase
         $path = '/api/v1/stock-counts/'.$count['id'];
         foreach ($count['items'] as $item) {
             $this->withHeader('Idempotency-Key', $item['id'])->patchJson($path.'/items/'.$item['id'], [
-                'countedQuantity' => $item['productId'] === $one->id ? 1 : 9, 'stockVersion' => 0, 'revision' => 0,
+                'countedQuantity' => $item['productId'] === $one->id ? 1 : 9, 'reviewVersion' => 0, 'stockVersion' => 0, 'revision' => 0,
             ])->assertOk();
         }
         $this->postJson($path.'/submit')->assertOk();

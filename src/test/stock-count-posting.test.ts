@@ -16,7 +16,7 @@ beforeEach(() => {
 
 it("posts one shortage from a spot count while preserving the later sale, including on retry", async () => {
   const count = await counts.create({ type: "cycle", name: "Water", productIds: ["a"] });
-  const input = { countedQuantity: 9, revision: 0, stockVersion: 0, scannedCodes: ["001"] };
+  const input = { countedQuantity: 9, reviewVersion: 0, revision: 0, stockVersion: 0, scannedCodes: ["001"] };
   await counts.updateItem(count.id, count.items[0].id, input);
   const review = await counts.transition(count.id, "submit", 0);
   expect(products[0].stockQty).toBe(10);
@@ -40,7 +40,7 @@ it("posts one shortage from a spot count while preserving the later sale, includ
 it("blocks overlapping scopes and incomplete review, then cancels without applying an observed zero", async () => {
   const count = await counts.create({ type: "full", name: "Annual" });
   expect(() => counts.create({ type: "cycle", name: "Milk", productIds: ["b"] })).toThrow("Count in progress");
-  await counts.updateItem(count.id, count.items[0].id, { countedQuantity: 0, revision: 0, stockVersion: 0 });
+  await counts.updateItem(count.id, count.items[0].id, { countedQuantity: 0, reviewVersion: 0, revision: 0, stockVersion: 0 });
   expect(() => counts.transition(count.id, "submit", 0)).toThrow("Check quantities");
   const cancelled = await counts.transition(count.id, "cancel", 0);
   expect(cancelled.items.map(i => i.countedQuantity)).toEqual([0, null]);

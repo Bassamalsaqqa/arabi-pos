@@ -14,7 +14,7 @@ export interface Draft {
   scannedCodes?: string[];
   scanInvalid?: boolean;
   rejected?: boolean;
-  pending?: { key: string; index: number };
+  pending?: { key: string; index: number; versioned?: boolean };
   stockVersion: number;
   revision: number;
 }

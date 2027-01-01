@@ -175,6 +175,28 @@ it.each(["refresh", "rejected save"])("keeps local evidence separate from a subm
   expect(api.stockCounts.updateItem).toHaveBeenCalledTimes(trigger === "refresh" ? 0 : 1);
 });
 
+it("keeps a still-open edit for explicit recount when another clerk submitted and reopened", async () => {
+  const before = { ...review, status: "counting" as const, reviewVersion: 0 };
+  vi.mocked(api.stockCounts.get).mockResolvedValueOnce(before).mockResolvedValue({ ...before, reviewVersion: 1 });
+  const update = vi.mocked<typeof remoteStockCountsApi.updateItem>(api.stockCounts.updateItem);
+  update.mockImplementationOnce(async (_id, _line, _input, checkpoint) => {
+    checkpoint!(["stale"]);
+    throw new ApiError(422, "validation_failed", "Stale", { reviewVersion: ["Review the latest submission."] });
+  });
+  openSheet();
+  await screen.findByText("Water");
+  await ready();
+  fill(field("a"), "7");
+  fireEvent.click(button("Save counts"));
+  await screen.findByRole("button", { name: "Recount" });
+  expect(update).toHaveBeenCalledWith("sheet", "a", expect.objectContaining({ reviewVersion: 0, revision: 1 }), expect.any(Function));
+  expect(field("a")).toHaveValue("7");
+  expect(field("a")).toBeDisabled();
+  expect(button("Save counts")).toBeDisabled();
+  expect(drafts().a.pending).toBeUndefined();
+  expect(drafts().a.reviewVersion).toBe(0);
+});
+
 it("requires a recount after reopening even if the saved line and stock did not change", async () => {
   const before = { ...review, status: "counting" as const, reviewVersion: 0 };
   const reopened = { ...before, reviewVersion: 1 };
@@ -209,7 +231,7 @@ it("requires a recount after reopening even if the saved line and stock did not 
   vi.mocked(api.stockCounts.updateItem).mockResolvedValueOnce({ ...review.items[0], countedQuantity: 7, variance: -3, revision: 2 });
   fireEvent.click(button("Save counts"));
   await waitFor(() => expect(api.stockCounts.updateItem).toHaveBeenCalledWith("sheet", "a",
-    { countedQuantity: 7, revision: 1, stockVersion: 1, scannedCodes: undefined }, expect.any(Function)));
+    { countedQuantity: 7, reviewVersion: 1, revision: 1, stockVersion: 1, scannedCodes: undefined }, expect.any(Function)));
   await waitFor(() => expect(drafts()).toEqual({}));
   expect(button("Submit for review")).toBeEnabled();
 });
@@ -453,7 +475,7 @@ it("saves a counted zero while leaving a blank and untouched lines uncounted", a
   expect(field("b")).toHaveValue("");
   fireEvent.click(button("Save counts"));
   await waitFor(() => expect(api.stockCounts.updateItem).toHaveBeenCalledWith("sheet", "a",
-    { countedQuantity: 0, revision: 0, stockVersion: 1, scannedCodes: ["000510"] }, expect.any(Function)));
+    { countedQuantity: 0, reviewVersion: 0, revision: 0, stockVersion: 1, scannedCodes: ["000510"] }, expect.any(Function)));
   expect(api.stockCounts.updateItems).not.toHaveBeenCalled();
   await waitFor(() => expect(screen.queryByRole("button", { name: "Save counts" })).toBeNull());
   expect(button("Submit for review")).toBeDisabled();

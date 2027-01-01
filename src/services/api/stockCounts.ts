@@ -45,6 +45,9 @@ function stageObservation(count: StockCount, { itemId, input }: CountObservation
   let changes: Partial<StockCountItem> | undefined;
   if (!attempts.has(fingerprint)) {
     if (count.status !== "counting") throw new ApiError(409, "CLOSED", "Recount");
+    if (input.reviewVersion !== count.reviewVersion) {
+      throw new ApiError(422, "RECOUNT", "Recount", { reviewVersion: ["Review the latest submission."] });
+    }
     if (!p.active || !p.trackStock || p.unit !== line.unit) throw new ApiError(422, "PRODUCT", "Recount", { product: ["Unavailable"] });
     if (!scanStillMatches(p, input.scannedCodes)) throw new ApiError(422, "SCAN", "Scan changed", { scannedCodes: ["Scan changed"] });
     if (input.revision !== line.revision || input.stockVersion !== version(p) || !fitsUnit(input.countedQuantity, p.unit)) {
