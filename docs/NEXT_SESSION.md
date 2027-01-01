@@ -2,11 +2,9 @@
 
 See the [public menu tile measurements](performance/menu-cues.md) for the local 960-item comparison.
 
-## Studio audit merged · practice deployment pending
+## Controlled practice deployed · 2027-01-01
 
-[PR #6](https://github.com/Bassamalsaqqa/arabi-pos/pull/6) merged at `512845080d962f8e32849135f7fc3167cedfc986`. [Post-merge CI](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/53046052450) passed all four jobs. The [responsiveness follow-up](performance/README.md) is separate. Its dashboard needs the new exceptions route before frontend activation. Repeat full-catalog tail measurements and track the Arabic search stall in practical trials.
-
-See the [audit evidence](studio/audit/README.md), [field sheet](studio/field-trial.md) and [showcase activation conditions](ONLINE_MENU_SPEC.md#separate-approval-before-activation). The controlled practice candidate requires [coordinated activation](HOSTINGER_DEPLOYMENT.md#practice-showcase-activation) of the verified showcase. Confirm the deployed revision and acceptance evidence before treating the candidate as live. Keep real records and payments on hold.
+[PR #6](https://github.com/Bassamalsaqqa/arabi-pos/pull/6) and [PR #7](https://github.com/Bassamalsaqqa/arabi-pos/pull/7) are live at `5976a169a90247eb19338ec3573d3df9445dda72`. The designated showcase uses a verified immutable branch ID and simulated requests. Keep commercial onboarding and real payments on hold. See [deployment evidence](PRODUCTION_CHECKLIST.md), [measurements](performance/README.md) and the [field sheet](studio/field-trial.md). Repeat the isolated Arabic search stall investigation on representative tills.
 
 Start with [release gates](PRODUCTION_CHECKLIST.md) and [owner decisions](ROADMAP.md). For a live interruption, use [دليل الكاشير](PILOT_RUNBOOK.md) and the [retry rules](API_CONTRACT.md#retries-and-interrupted-trade) first.
 

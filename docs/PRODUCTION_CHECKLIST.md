@@ -2,6 +2,15 @@
 
 A software release and permission to handle client money are separate decisions.
 
+## Controlled practice · 2027-01-01
+
+[Release v2027.01.01](https://github.com/Bassamalsaqqa/arabi-pos/releases/tag/v2027.01.01) deployed `5976a169a90247eb19338ec3573d3df9445dda72`. The 412-file package SHA-256 is `f67a570888dcbafe08a10af2b06d2987b050dd25e26182926978139fa0c5abe4`.
+
+- [Main CI](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/53062950269) passed 1,310 frontend, 71 Node, 585 SQLite, 585 MySQL, 74 concurrency and 803 browser cases without browser retry markers.
+- Both origins returned 503 during the 132-second maintenance window. A standard pipe replaced unsupported process substitution for the byte comparison of staged settings. Both sites and the API switched together. All 58 migrations were applied, with no schema change. All 59 frozen business table comparisons and drawer checks passed.
+- Both encrypted backups restored twice off-host with 69 tables per restore. All 31 public file and routing checks passed before and after reopening. The seven release health checks passed. The verified showcase returned simulation mode with no ordering number on initial load and revalidation.
+- Scheduled off-site retention, independent monitoring and alert delivery to both operators still need evidence. Confirm setup rotation and Figma revocation separately. Merchant approvals, hardware trials and seven reconciled pilot days remain open before broader use.
+
 ## Studio private practice · 2026-12-30
 
 [PR #4](https://github.com/Bassamalsaqqa/arabi-pos/pull/4) merged as [`7fa97be7`](https://github.com/Bassamalsaqqa/arabi-pos/commit/7fa97be7360b72a8ff604dae2a01abeea39920cf) with the same file tree as the [reviewed revision](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52627649085). [Main verification](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52633657539) passed. The frontend checked types, lint, 1,294 Vitest cases, 63 Node tests and both builds. SQLite passed 571 with 74 MySQL-only skips. MySQL passed 571 standard and 74 concurrency tests. The PR passed all 794 browser cases without retries. On main, 793 passed immediately. One [barcode ambiguity test](https://github.com/Bassamalsaqqa/arabi-pos/actions/runs/52633657539/job/162877963844) passed on retry after Playwright disposed of an intercepted product refresh during teardown. The test now waits for active handlers to finish. Three focused Chromium runs passed with automatic retries disabled.
