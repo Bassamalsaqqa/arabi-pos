@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { accessibilityFailures } from "./accessibility";
 import { base, bearer, practiceShop, shop, visit } from "./shop";
@@ -705,6 +706,14 @@ for (const locale of ["ar", "en"] as const) {
     await expect(dialog).toContainText(ar ? "تلف" : "Damage");
     await expect(dialog).toContainText(ar ? "250 غ" : "250 g");
     await expect(dialog).toContainText(ar ? "الرصيد مطابق" : "Balance matches");
+    const movementDownload = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: ar ? "تنزيل CSV" : "Download CSV" }).click();
+    const file = await movementDownload;
+    expect(file.suggestedFilename()).toMatch(new RegExp("^movements-.+-" + product.id + "\\.csv$"));
+    const csv = await readFile(await file.path(), "utf8");
+    expect(csv).toContain(",waste,kg,-0.125,0.000,");
+    expect(csv).toContain(",damage,kg,-0.125,0.125,");
+    expect(csv).not.toContain("loaded-only");
     await dialog.getByText(ar ? "تفاصيل الرصيد" : "Balance breakdown", { exact: true }).click();
     await expect(dialog).toContainText(ar ? "صافي الحركات" : "Net movements");
     expect(await accessibilityFailures(page)).toEqual([]);

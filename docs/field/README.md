@@ -42,6 +42,7 @@ The [default palette measurements](contrast.md) cover 27 pairs in both themes. N
 | Scan each piece at 200% text | [عدّ القطع](screens/each-ar.png) | [Piece count](screens/each-en.png) |
 | Enter a total at 200% text | [العدد الفعلي](screens/total-ar.png) | [Counted quantity](screens/total-en.png) |
 | Scan and count | [الكاميرا](screens/camera-ar.png) · [الجرد](screens/count-ar.png) | [Instructions and evidence](store-workflows.md) |
+| Review stock history and download CSV | [سجل الحركة](screens/movements-ar.png) | [History](screens/movements-en.png) |
 | Check a ticket and change | [٣٢٠ × ٥٦٨](screens/ticket-ar-320x568.png) | [1024 × 600](screens/ticket-en-1024x600.png) |
 | Check the focused conversion at 200% Chromium zoom | [الكمية والتنبيه](screens/zoom-ar.png) | [Quantity and alert](screens/zoom-en.png) |
 
@@ -64,6 +65,8 @@ In Chrome on an Android API 35 emulator, selecting litres and tapping 1 then 2 o
 The after image shows the normal-height fix before adding the fallback for especially short keyboards. [Product regressions](../../e2e/product-quantities.spec.ts) simulate a keyboard on a 320 × 568 viewport in both languages. At 358 visible pixels the field, conversion and actions must be unobscured. At 180 px with a wrapped duplicate-code warning the full form must scroll to Cancel without enabling Save. No physical handset, iOS simulator or optical scanner was available for this pass.
 
 ## Evidence and limits
+
+See [acceptance gaps](acceptance-gaps.md) for separate operational checks. The [catalog test](../../e2e/catalog.spec.ts) downloads the owner’s movement CSV in both languages and checks that recording 125 g of damage then 125 g of waste leaves 125 g and zero respectively.
 
 - [From order to shortage](shop-day.md) traces one item through a sale, restocked refund, two branches and a count. The final 17 pieces were worth ₪34 and the till retained ₪7. [Prepared food and bread](cafe-bakery.md) covers retained cost on untracked returns and separate damage and waste.
 - [Branch switching](branches.md) and [action counts](actions.md) separate the clean two-action path from guarded changes. [Scanner measurements](store-workflows.md) include slower results, input limitations and the checks required on the actual equipment.

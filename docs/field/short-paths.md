@@ -1,6 +1,6 @@
 # Short successful paths
 
-[Full journeys](actions.md) include setup, corrections and recovery. Here the operator starts on the relevant screen with a valid session and finishes at a visible result. These are short demonstrated paths, not a before/after speed comparison or proof of a global minimum. No production UI changed.
+[Full journeys](actions.md) include setup, corrections and recovery. Here the operator starts on the relevant screen with a valid session and finishes at a visible result. These are short demonstrated paths, not a before/after speed comparison or proof of a global minimum. The first table records the baseline. The credit follow-up below uses the same starting screens.
 
 ## Reading the counts
 
@@ -55,9 +55,12 @@ The due date was entered and verified after issue. Chromium recorded zero truste
 | Delivery, payment and credit | 15 / 12 | Start on a sent purchase order with known cost. Excludes supplier and order creation, invalid quantities and a lost reply. |
 | Transfer discrepancy | 11 / 8 | Dispatch, partial receipt, rejection and physical return. Excludes invalid scans, overage and retry. Scripted fills in older tests could skip field taps. |
 
+## Credit keyboard follow-up
+
+At `cf57401a` the expanded section puts authorized credit fields ahead of optional contact details. In both languages the Tab path took five key presses instead of seven. Focus entries fell from 9 to 7 in English and 10 to 8 in Arabic. Touch remained five taps. The two contact-only cashier tests also passed and preserved the manager’s limit and terms. All six Chromium cases ran without retries. To compare, use the driver at `9d2a1b85` for the original order and the current driver for the one-Tab assertion.
+
 ## Friction worth testing
 
-- **Credit** — For authorized staff, put credit limit and payment terms first inside the expanded section. Tab currently passes optional email and address first. Preserve the closed default, existing terms on contact edits and cashier restrictions.
 - **Menu** — Offer an editable link suggestion from the store name with availability validation. Keep the destination, number and publication review visible. Never silently expose a company login code.
 - **Invoice and staff** — Keep the company shortcut, agreed rate, service dates and default cashier role. Require a deliberate due date and retain privileged access review. Avoid adding another confirmation to routine cashier creation.
 - **Receiving and transfers** — Keep the full-quantity shortcut for a checked complete delivery. For a discrepancy, test a labeled action to copy the remaining quantity after choosing the decision. Leave the field blank initially, require a reason, and confirm physical return before restoring source stock.
