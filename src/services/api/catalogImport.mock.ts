@@ -9,9 +9,7 @@ import { categories, products } from "./mockData";
 import { getCurrentStoreId, uid } from "./_utils";
 import { catalogAccess } from "./catalogAccess.mock";
 import { recordStock } from "./stock.mock";
-
-export const codeKey = (text?: string) => toWesternDigits(text ?? "").trim().toLowerCase();
-export const matchesCode = (p: Product, code: string) => !!codeKey(code) && [p.sku, p.barcode].some(text => codeKey(text) === codeKey(code));
+import { codeKey, matchesCode } from "@/utils/resolveScan";
 
 // Unlike unfinished edits, CSV numbers must have digits on both sides of a decimal point.
 function csvNumber(value: string | number | undefined, quantity = false) {

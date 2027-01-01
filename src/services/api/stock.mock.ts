@@ -2,15 +2,16 @@ import type { InventoryTransferItem, Order, Product, StockBalance, StockMovement
 import { ApiError } from "@/services/http";
 import type { RefundLineInput } from "./orders";
 import { pendingReservations, trackedAtSale } from "./cardRecovery.mock";
-import { fitsUnit, toWesternDigits } from "@/utils/numbers";
+import { matchesCode } from "@/utils/resolveScan";
+import { fitsUnit } from "@/utils/numbers";
 import { getCurrentUserId, uid } from "./_utils";
 import { inventoryTransfers, orders, products, stockMovements } from "./mockData";
 
 export function scanStillMatches(product: Product, codes?: string[], chosen?: string[]) {
-  if (chosen?.some(code => ![product.sku, product.barcode].some(value => value && toWesternDigits(value).trim().toLowerCase() === code))) return false;
+  if (chosen?.some(code => !matchesCode(product, code))) return false;
   return !codes?.length || codes.every(code => {
     const matches = products.filter(p => p.storeId === product.storeId && p.active &&
-      [p.sku, p.barcode].some(value => value && toWesternDigits(value).trim().toLowerCase() === code));
+      matchesCode(p, code));
     return matches.length === 1 && matches[0].id === product.id;
   });
 }
