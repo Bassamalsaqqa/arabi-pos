@@ -2,10 +2,11 @@ import { useLayoutEffect, useState } from "react";
 import { runtimeConfig } from "@/config/env";
 import { documentOwner, documentRegister, documentScope } from "@/services/preferences";
 import { createClientId } from "@/utils/runtime";
-import type { PurchaseOrder } from "@/types";
+import { ApiError } from "@/services/http";
+import type { PurchaseOrder, PurchaseOrderDraftInput } from "@/types";
 import { measuredUnit, type QuantityDraft } from "@/utils/numbers";
 import { outstanding } from "@/utils/purchases";
-import type { DraftLine } from "./purchaseDraft";
+import { draftItem, type DraftLine } from "./purchaseDraft";
 import type { ReceiptRow } from "./receiptDraft";
 import { reasons, type ScanIssue } from "./scanIssues";
 
@@ -46,7 +47,19 @@ function receipt(data: Receipt, order: PurchaseOrder, legacy: boolean) {
   return { ...data, rows: data.rows.map((row, i) => ({ ...row, item: expected[i] })) };
 }
 
+// A separate slot prevents a queued edit from overwriting an in-flight command.
+type Command = { key: string; body: PurchaseOrderDraftInput };
+function validCommand(command: Command, data: Delivery, attempt?: string) {
+  if (!attempt || command.key !== attempt || !data.lines.length || data.issues?.length) return false;
+  const items = data.lines.map(line => draftItem(line, line.unitCost ?? line.estimate?.toFixed(2) ?? ""));
+  return items.every(Boolean) &&
+    JSON.stringify(command.body) === JSON.stringify({
+      supplierId: data.supplier, expectedDate: data.date || undefined, note: data.note.trim() || undefined, items,
+    });
+}
+
 type Recovery<T> = {
+  slot?: string; reserved?: string | null; command?: Command;
   key?: string; legacy?: string; raw?: string | null; saved?: T; unreadable?: boolean; attempt?: string;
 };
 
@@ -74,7 +87,23 @@ function read<T extends Base>(id: string | undefined, validate: (data: T, legacy
   return { key, raw, unreadable: true, legacy: raw === null ? legacy : undefined };
 }
 
-export const readDelivery = (direct?: boolean) => read<Delivery>(direct ? "delivery" : undefined, delivery);
+export function readDelivery(direct?: boolean): Recovery<Delivery> {
+  const result = read<Delivery>(direct ? "delivery" : undefined, delivery);
+  if (!result.key) return result;
+  const slot = result.key + ".create";
+  try {
+    const reserved = localStorage.getItem(slot);
+    if (reserved === null) return { ...result, slot, reserved };
+    // Keep the original count recoverable even if cleanup stopped between removals.
+    const { command, count } = JSON.parse(reserved);
+    const saved = delivery(count);
+    if (saved && typeof saved.each === "boolean" && typeof saved.note === "string" && Array.isArray(saved.issues) &&
+      typeof count.attempt === "string" && validCommand(command, saved, count.attempt)) {
+      return { key: result.key, raw: result.raw, saved, attempt: count.attempt, slot, reserved, command };
+    }
+  } catch { /* An inaccessible reservation must never allow a second create. */ }
+  return { key: result.key, slot, unreadable: true };
+}
 export function readReceipt(order: PurchaseOrder, revision?: number) {
   return read<Receipt>(order.id + ":" + (revision ?? order.revision), (data, legacy) => receipt(data, order, legacy), revision !== undefined);
 }
@@ -82,23 +111,43 @@ export function readReceipt(order: PurchaseOrder, revision?: number) {
 // Write the first edit immediately. Coalesce bursts, with a bounded delay even
 // under continuous scanning. Always drain the latest committed render on exit.
 export function useCheckpoint<T extends Base>(recovery: Recovery<T>, data: T) {
+  const [command, setCommand] = useState(recovery.command);
+  const [conflict, setConflict] = useState(false);
   const [failed, setFailed] = useState(!!recovery.key && recovery.raw === undefined);
   const [active, setActive] = useState(!!recovery.saved);
   const [state] = useState(() => {
-    const { key } = recovery;
+    const { key, slot } = recovery;
+    let reserved = recovery.reserved;
+    let pending = recovery.command;
+    let stale = false;
     let raw = recovery.raw;
     let legacy = recovery.legacy;
     let previous = data;
-    let dirty = !!legacy && !!recovery.saved;
+    let dirty = !!recovery.saved && (!!legacy || (!!slot && !recovery.attempt));
     let timer: ReturnType<typeof setTimeout> | undefined;
     let attempt = recovery.attempt;
     const scope = documentScope();
+    function current() {
+      if (stale) return false;
+      if (key && ((slot && localStorage.getItem(slot) !== reserved) || localStorage.getItem(key) !== raw)) {
+        stale = true;
+        clearTimeout(timer);
+        setConflict(true);
+        return false;
+      }
+      return true;
+    }
+    function checkPeer(event: StorageEvent) {
+      if (event.key === key || event.key === slot || event.key === null) {
+        try { current(); } catch { setFailed(true); }
+      }
+    }
     function flush(remove = false) {
       clearTimeout(timer);
       timer = undefined;
       if (!key) return true;
       try {
-        if (localStorage.getItem(key) !== raw) throw new Error("Count changed");
+        if (!current() || (remove && pending)) return false;
         if (remove) {
           localStorage.removeItem(key);
           raw = null;
@@ -120,7 +169,7 @@ export function useCheckpoint<T extends Base>(recovery: Recovery<T>, data: T) {
       }
     }
     function update(next: T) {
-      if (!key || recovery.unreadable) return;
+      if (!key || stale || pending || recovery.unreadable) return;
       const changed = (Object.keys(next) as (keyof T)[]).some(field =>
         next[field] !== previous[field] && (field !== "each" || raw !== null || dirty));
       if (!changed) return;
@@ -131,21 +180,73 @@ export function useCheckpoint<T extends Base>(recovery: Recovery<T>, data: T) {
       if (raw === null) flush();
       else timer ??= setTimeout(() => flush(), 150);
     }
+    async function create(body: PurchaseOrderDraftInput, post: (data: PurchaseOrderDraftInput, key: string) => Promise<PurchaseOrder>) {
+      if (!key || !slot) throw new Error("Missing count");
+      const submit = async () => {
+        if (scope !== documentScope() || !flush() || !attempt) throw new Error("Count changed");
+        if (!pending) {
+          const count = JSON.parse(raw ?? "null");
+          const command = { key: attempt, body };
+          if (!count || !validCommand(command, count, attempt)) throw new Error("Count changed");
+          const next = JSON.stringify({ command, count });
+          try { localStorage.setItem(slot, next); }
+          catch (error) { setFailed(true); throw error; }
+          reserved = next;
+          pending = command;
+          setCommand(pending);
+        }
+        if (!current()) throw new Error("Count changed");
+        const release = (success: boolean) => {
+          if (scope !== documentScope() || !current()) throw new Error("Count changed");
+          if (success) {
+            localStorage.removeItem(key);
+            raw = null;
+          } else {
+            const original = JSON.stringify(JSON.parse(reserved!).count);
+            if (raw !== original) localStorage.setItem(key, original);
+            raw = original;
+          }
+          localStorage.removeItem(slot);
+          reserved = null;
+          pending = undefined;
+          setCommand(undefined);
+        };
+        let order: PurchaseOrder;
+        try {
+          order = await post(pending.body, pending.key);
+        } catch (error) {
+          // A denied or interrupted retry cannot disprove a previous commit.
+          if (error instanceof ApiError && error.code === "validation_failed" &&
+            [409, 422].includes(error.status) && !error.fields?.idempotencyKey) release(false);
+          throw error;
+        }
+        if (!order.id || order.storeId !== documentOwner()?.storeId || !Array.isArray(order.items) ||
+          !Number.isSafeInteger(order.revision) || order.revision < 1) throw new Error("Unconfirmed order");
+        release(true);
+        return order;
+      };
+      return navigator.locks ? navigator.locks.request(slot, { ifAvailable: true }, lock => {
+        if (!lock) throw new Error("Count in use");
+        return submit();
+      }) : submit();
+    }
     const drain = () => { if (dirty) flush(); };
-    return { update, drain, clear: () => flush(true), retry: () => flush(),
+    return { update, drain, create, checkPeer, clear: () => flush(true), retry: () => flush(),
       prepare: () => scope === documentScope() && flush(), attempt: () => attempt };
   });
   useLayoutEffect(() => state.update(data), [data, state]);
   useLayoutEffect(() => {
     state.drain();
     if (!recovery.key) return;
+    window.addEventListener("storage", state.checkPeer);
     window.addEventListener("pagehide", state.drain);
     document.addEventListener("visibilitychange", state.drain);
     return () => {
+      window.removeEventListener("storage", state.checkPeer);
       window.removeEventListener("pagehide", state.drain);
       document.removeEventListener("visibilitychange", state.drain);
       state.drain();
     };
   }, [state, recovery.key]);
-  return { ...state, failed, active, unreadable: !!recovery.unreadable, restored: !!recovery.saved };
+  return { ...state, command, conflict, failed, active, unreadable: !!recovery.unreadable, restored: !!recovery.saved };
 }

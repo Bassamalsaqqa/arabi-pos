@@ -100,12 +100,19 @@ function IssueRow({ issue, title, messages, retry, leaveOut, register }: Props &
   </li>;
 }
 
-export function RecoveryNotice({ failed, unreadable, restored, active, clear, retry, reset, locked }: {
-  failed: boolean; unreadable: boolean; restored: boolean; active: boolean; locked: boolean;
+export function RecoveryNotice({ conflict, failed, unreadable, restored, active, clear, retry, reset, locked }: {
+  conflict: boolean; failed: boolean; unreadable: boolean; restored: boolean; active: boolean; locked: boolean;
   clear: () => boolean; retry: () => boolean; reset: () => void;
 }) {
   const { locale, t } = useI18n();
   const ar = locale === "ar";
+  if (conflict) return <div className="flex flex-wrap items-center gap-2">
+    <p role="alert">{ar ? "تغيّر العدّ في صفحة ثانية. إعادة التحميل تستبدل تعديلاتك غير المحفوظة." :
+      "Another tab changed this count. Reload to replace your unsaved changes."}</p>
+    <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={reset}>
+      {ar ? "إعادة تحميل العدّ الحالي" : "Reload current count"}
+    </Button>
+  </div>;
   if (locked || !(active || failed || unreadable)) return null;
   return <div className="flex flex-wrap items-center gap-2">
     {failed ? <>

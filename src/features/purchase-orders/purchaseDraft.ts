@@ -1,5 +1,5 @@
 import type { Product, ProductUnit } from "@/types";
-import { fitsUnit, measuredUnit, quantityDraft, type QuantityDraft } from "@/utils/numbers";
+import { fitsUnit, measuredUnit, quantityDraft, readMoney, type QuantityDraft } from "@/utils/numbers";
 import { codeKey, matchesCode } from "@/utils/resolveScan";
 import { rejected, type ScanIssue } from "./scanIssues";
 import { countOf } from "./purchase";
@@ -16,6 +16,16 @@ export type PurchaseDraft = {
 
 export function draftLine(product: Product, quantity = measuredUnit(product.unit) ? undefined : 1): DraftLine {
   return { productId: product.id, unit: product.unit ?? "piece", quantity: quantityDraft(product.unit, quantity), estimate: product.costBasis ? undefined : product.cost ?? undefined };
+}
+
+export function draftItem(line: DraftLine, cost: string) {
+  const quantity = countOf(line.quantity, line.unit);
+  const unitCost = readMoney(cost);
+  return quantity && unitCost != null ? {
+    productId: line.productId, quantity, unitCost, expectedSaleUnit: line.unit,
+    ...(line.scannedCodes && { scannedCodes: line.scannedCodes }),
+    ...(line.unitCost !== undefined ? { supplierCostEntered: true as const } : {}),
+  } : null;
 }
 
 export function currentProduct(line: DraftLine, product?: Product): product is Product {

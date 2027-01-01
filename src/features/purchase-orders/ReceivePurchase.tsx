@@ -117,10 +117,10 @@ function Form({ order, onCancel, onSaved, initial, reviewed, reset }: Props & { 
   return <>
     <PageHeader title={t("purchase.receive")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi></>} divider={false} />
     {!save.retryOnly && !catalog.isSuccess && <QueryState query={catalog} />}
-    <RecoveryNotice {...checkpoint} reset={reset} locked={save.locked} />
-    <fieldset disabled={checkpoint.unreadable || save.locked || !catalog.isSuccess} className="min-w-0 space-y-4">
+    <RecoveryNotice {...checkpoint} conflict={checkpoint.conflict && !save.locked} reset={reset} locked={save.locked} />
+    <fieldset disabled={checkpoint.unreadable || checkpoint.conflict || save.locked || !catalog.isSuccess} className="min-w-0 space-y-4">
       {!direct && !save.retryOnly && <ReceiptScanner items={order.items} products={products} draft={draft} setDraft={setDraft}
-        each={each} setEach={setEach} focus={quantity.focus} disabled={checkpoint.unreadable || save.locked || !catalog.isSuccess} />}
+        each={each} setEach={setEach} focus={quantity.focus} disabled={checkpoint.unreadable || checkpoint.conflict || save.locked || !catalog.isSuccess} />}
       {!save.retryOnly && <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-prose text-sm text-muted-foreground">{t(direct ? "purchase.checkAll" : "purchase.partialHint")}</p>
         {!each && <Button type="button" variant="secondary" className="whitespace-normal" onClick={() => setDraft(fillOutstanding)}>{t("purchase.fill")}</Button>}
@@ -151,10 +151,10 @@ function Form({ order, onCancel, onSaved, initial, reviewed, reset }: Props & { 
       </div>
     </fieldset>
     <DocumentBar label={t(initial && save.retryOnly ? "common.retry" : "purchase.receiving")}
-      disabled={save.unavailable || save.stale || (!save.retryOnly && (!valid || changedScans.size > 0))}
+      disabled={(!save.retryOnly && checkpoint.conflict) || save.unavailable || save.stale || (!save.retryOnly && (!valid || changedScans.size > 0))}
       onConfirm={() => (save.retryOnly || checkpoint.prepare()) && save.mutate(undefined, { onError: error => {
         if (initial || items.some(line => line.scannedCodes) || purchaseError(error) === "purchase.costChanged") void catalog.refetch();
-      } })} busy={save.isPending} onCancel={() => { if (save.retryOnly || checkpoint.unreadable || checkpoint.prepare()) onCancel(); }} error={warning}>
+      } })} busy={save.isPending} onCancel={() => { if (save.retryOnly || checkpoint.conflict || checkpoint.unreadable || checkpoint.prepare()) onCancel(); }} error={warning}>
       <span className="text-sm">{t(createBill && !save.retryOnly ? "bills.remaining" : "purchase.net")}</span>
       <bdi className="num text-xl font-bold">{total !== undefined ? money(total) : "—"}</bdi>
     </DocumentBar>

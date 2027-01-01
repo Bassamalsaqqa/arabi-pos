@@ -129,3 +129,33 @@ it("reuses a direct count's key after a lost draft response and refuses a late c
   expect(post.mock.calls[0][1]?.headers).toEqual({ "Idempotency-Key": expect.any(String) });
   expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
 });
+
+it("reserves before posting and blocks late edits, discard and another create until success", async () => {
+  const first = delivery();
+  const count = { ...empty, supplier: "s", lines: [{ productId: "p", unit: "piece" as const,
+    quantity: quantityDraft("piece", 1), estimate: 5 }] };
+  first.rerender(count);
+  const peer = delivery();
+  peer.rerender({ ...count, note: "queued" });
+  const body = { supplierId: "s", items: [{ productId: "p", quantity: 1, unitCost: 5, expectedSaleUnit: "piece" as const }] };
+  const key = readDelivery(true).attempt;
+  let finish!: (order: PurchaseOrder) => void;
+  const post = vi.fn(() => {
+    expect(readDelivery(true).command).toEqual({ key, body });
+    return new Promise<PurchaseOrder>(resolve => { finish = resolve; });
+  });
+  let saving!: Promise<PurchaseOrder>;
+  act(() => { saving = first.result.current.create(body, post); });
+  first.rerender({ ...count, each: true });
+  act(() => vi.advanceTimersByTime(200));
+  expect(peer.result.current.conflict).toBe(true);
+  expect(peer.result.current.clear()).toBe(false);
+  expect(first.result.current.clear()).toBe(false);
+  await act(async () => { await expect(peer.result.current.create(body, post)).rejects.toThrow(); });
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(readDelivery(true).saved?.each).toBe(false);
+  await act(async () => { finish({ id: "po", storeId: "branch", items: [], revision: 1 } as unknown as PurchaseOrder); await saving; });
+  peer.unmount();
+  expect(readDelivery(true).saved).toBeUndefined();
+  expect(readDelivery(true).command).toBeUndefined();
+});

@@ -1,3 +1,5 @@
+import { ApiError } from "@/services/http";
+import { readDelivery } from "@/features/purchase-orders/scanRecovery";
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -49,6 +51,7 @@ async function mount(direct = true, edit?: PurchaseOrder) {
     <DraftPurchase direct={direct} order={edit} onSaved={vi.fn()} onCancel={vi.fn()} />
   </I18nProvider></QueryClientProvider>);
   const input = await screen.findByRole("searchbox");
+  if (readDelivery(direct).command) return input;
   await waitFor(() => expect(screen.getByRole("combobox")).toBeEnabled());
   if (!edit) fill(screen.getByRole("combobox"), "farm");
   input.focus();
@@ -63,6 +66,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  config.apiMode = "mock";
+  vi.restoreAllMocks();
+  localStorage.clear();
   setPreferenceScope(null);
   sessionStorage.clear();
   vi.clearAllMocks();
@@ -308,4 +314,125 @@ it("restores the same operator's direct count and supplier, and clears it before
     supplierId: "farm", items: [expect.objectContaining({ productId: "w", quantity: 2, unitCost: 1.75 })],
   })));
   expect(sessionStorage.length).toBe(0);
+});
+
+const config = vi.hoisted(() => ({ apiMode: "mock" }));
+vi.mock("@/config/env", () => ({ runtimeConfig: config }));
+
+function directOperator() {
+  config.apiMode = "remote";
+  setPreferenceScope({ tenant: { id: "t" }, user: { id: "u" }, selectedStore: { id: "s" }, register: { id: "r" } } as AuthSession);
+}
+
+it.each([8, undefined])("requires a fresh quote when a restored estimate changes from 5 to %s", async cost => {
+  directOperator();
+  vi.spyOn(api.products, "list").mockResolvedValueOnce([{ ...water, cost: 5 }, juice]).mockResolvedValue([{ ...water, cost }, juice]);
+  const input = await mount();
+  scan(input, "001204");
+  scan(input, "J-1");
+  fill(field(/Unit cost.*Juice/), "1.50");
+  cleanup();
+  await mount();
+  expect(field(/Unit cost.*Juice/)).toHaveValue("1.50");
+  expect(field(/Unit cost.*Water/)).toHaveValue("");
+  expect(button("Review delivery")).toBeDisabled();
+  fill(field(/Unit cost.*Water/), "5");
+  expect(button("Review delivery")).toBeEnabled();
+});
+
+it("freezes a lost create across reopen and retries the original prices and key", async () => {
+  directOperator();
+  vi.mocked(api.purchaseOrders.create).mockRejectedValueOnce(new Error("lost"));
+  scan(await mount(), "001204");
+  fireEvent.click(button("Review delivery"));
+  await waitFor(() => expect(button("Try again")).toBeEnabled());
+  expect(button("Scan each item")).toBeDisabled();
+  cleanup();
+  sessionStorage.clear();
+  vi.spyOn(api.products, "list").mockResolvedValue([{ ...water, cost: 8 }]);
+  await mount();
+  expect(button("Scan each item")).toBeDisabled();
+  expect(field(/Unit cost.*Water/)).toBeDisabled();
+  expect(field(/Unit cost.*Water/)).toHaveValue("2.00");
+  expect(screen.queryByRole("button", { name: /Discard/ })).toBeNull();
+  fireEvent.click(button("Try again"));
+  const calls = vi.mocked(api.purchaseOrders.create).mock.calls;
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[0][1]).toEqual(expect.any(String));
+  expect(calls[1]).toEqual(calls[0]);
+  expect(readDelivery(true).saved).toBeUndefined();
+});
+
+it("keeps an access-denied retry frozen until a confirmed validation rejection", async () => {
+  directOperator();
+  vi.mocked(api.purchaseOrders.create).mockRejectedValueOnce(new Error("lost"))
+    .mockRejectedValueOnce(new ApiError(403, "forbidden", "denied"))
+    .mockRejectedValueOnce(new ApiError(422, "validation_failed", "changed", { supplierCost: ["changed"] }));
+  scan(await mount(), "001204");
+  fireEvent.click(button("Review delivery"));
+  for (let i = 0; i < 2; i++) {
+    await waitFor(() => expect(button("Try again")).toBeEnabled());
+    expect(button("Scan each item")).toBeDisabled();
+    fireEvent.click(button("Try again"));
+  }
+  await waitFor(() => expect(button("Review delivery")).toBeEnabled());
+  expect(readDelivery(true).command).toBeUndefined();
+  expect(button("Scan each item")).toBeEnabled();
+  fill(field(/Unit cost.*Water/), "3.00");
+  fireEvent.click(button("Review delivery"));
+  await waitFor(() => expect(api.purchaseOrders.create).toHaveBeenCalledTimes(4));
+  const calls = vi.mocked(api.purchaseOrders.create).mock.calls;
+  expect(calls[3][1]).not.toBe(calls[0][1]);
+  expect(calls[3][0].items[0].unitCost).toBe(3);
+});
+
+it("reloads another tab's count without flushing over or deleting it", async () => {
+  directOperator();
+  scan(await mount(), "001204");
+  act(() => window.dispatchEvent(new Event("pagehide")));
+  const { raw, key } = readDelivery(true);
+  const peer = JSON.parse(raw!);
+  peer.lines[0].quantity.text = "9";
+  peer.attempt = "other";
+  fill(field(/Qty.*Water/), "4");
+  localStorage.setItem(key!, JSON.stringify(peer));
+  act(() => window.dispatchEvent(new StorageEvent("storage", { key })));
+  expect(button("Review delivery")).toBeDisabled();
+  expect(screen.queryByRole("button", { name: /Discard/ })).toBeNull();
+  fireEvent.click(button("Reload current count"));
+  await waitFor(() => expect(field(/Qty.*Water/)).toHaveValue("9"));
+  expect(readDelivery(true).attempt).toBe("other");
+  await waitFor(() => expect(button("Review delivery")).toBeEnabled());
+});
+
+it("does not create without durable storage and recovers an interrupted cleanup", async () => {
+  directOperator();
+  scan(await mount(), "001204");
+  act(() => window.dispatchEvent(new Event("pagehide")));
+  const { slot } = readDelivery(true);
+  const write = Storage.prototype.setItem;
+  const denied = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    if (key === slot) throw new Error("quota");
+    write.call(this, key, value);
+  });
+  fireEvent.click(button("Review delivery"));
+  await waitFor(() => expect(button("Try again")).toBeEnabled());
+  expect(api.purchaseOrders.create).not.toHaveBeenCalled();
+  denied.mockRestore();
+  const remove = Storage.prototype.removeItem;
+  const interrupted = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key) {
+    if (key === slot) throw new Error("interrupted");
+    remove.call(this, key);
+  });
+  fireEvent.click(button("Try again"));
+  await waitFor(() => expect(api.purchaseOrders.create).toHaveBeenCalledTimes(1));
+  interrupted.mockRestore();
+  cleanup();
+  await mount();
+  expect(field(/Qty.*Water/)).toBeDisabled();
+  fireEvent.click(button("Try again"));
+  await waitFor(() => expect(api.purchaseOrders.create).toHaveBeenCalledTimes(2));
+  const calls = vi.mocked(api.purchaseOrders.create).mock.calls;
+  expect(calls[0]).toEqual(calls[1]);
+  expect(readDelivery(true).saved).toBeUndefined();
 });
