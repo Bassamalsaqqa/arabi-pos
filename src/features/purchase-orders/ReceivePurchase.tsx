@@ -15,7 +15,7 @@ import { changedEstimates, outstanding, qtyUnits, receiptAmounts } from "@/utils
 import { purchaseError, type PurchaseEdit } from "./purchase";
 import { ReceiptLine } from "./ReceiptLine";
 import { ReceiptScanner } from "./ReceiptScanner";
-import { fillOutstanding, quantities, type ReceiptDraft, type ReceiptRow } from "./receiptDraft";
+import { fillOutstanding, matchReceipt, quantities, type ReceiptDraft, type ReceiptRow } from "./receiptDraft";
 import { usePurchaseCatalog } from "./usePurchaseCatalog";
 import { usePurchaseSave } from "./usePurchaseSave";
 import { useQuantityFocus } from "@/hooks/useQuantityFocus";
@@ -43,7 +43,7 @@ function calculate(row: ReceiptRow, costText: string): PurchaseReceiptInput["ite
 }
 
 export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }: PurchaseEdit & { initial?: Pending<PurchaseReceiptInput>; reviewed?: string[] }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const money = useMoney();
   const original = initial?.body;
   const direct = original ? original.directDelivery === true : order.status === "draft";
@@ -55,7 +55,7 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
     if (!row && outstanding(item) <= 0) return [];
     const entry = (n?: number) => quantityDraft(item.unit, n || undefined);
     return [{ item, accepted: entry(row?.acceptedQuantity ?? (direct ? item.orderedQuantity : undefined)), damaged: entry(row?.damagedQuantity),
-      rejected: entry(row?.rejectedQuantity), backordered: entry(row?.backorderedQuantity),
+      scannedCodes: row?.scannedCodes, rejected: entry(row?.rejectedQuantity), backordered: entry(row?.backorderedQuantity),
       unitCost: direct && !row && reviewed?.includes(item.id) ? item.estimatedUnitCost.toFixed(2) : recoveredCost(item, row) }];
   }) }));
   const { rows } = draft;
@@ -79,10 +79,25 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
     billTotal: amount?.total, supplierInvoiceNumber: invoice.trim() || undefined,
     billDueDate: createBill && dueDate ? dueDate : undefined, note: note.trim() || undefined,
   }, initial, api.purchaseOrders.pendingReceipt, api.purchaseOrders.receive, onSaved);
+  // Laravel rejects the whole items list. Identify the affected lines only after
+  // the reservation is released, without changing the exact retry payload.
+  const changedScans = new Set<string>();
+  if (save.error && !save.locked && catalog.isSuccess && !catalog.isFetching) {
+    for (const row of rows) {
+      if (row.scannedCodes?.some(code => {
+        const match = matchReceipt(order.items, products, code);
+        return typeof match === "string" || match.id !== row.item.id;
+      })) {
+        changedScans.add(row.item.id);
+      }
+    }
+  }
   const total = save.saved
     ? save.saved.body.billTotal ?? receiptAmounts(save.saved.body.items, save.saved.body.discountAmount ?? 0)?.total
     : amount?.total;
-  const warning = save.unavailable ? t("ledger.entryUnavailable") : save.error ? t(purchaseError(save.error))
+  const warning = save.unavailable ? t("ledger.entryUnavailable") : changedScans.size
+    ? (locale === "ar" ? "تغيّر رمز صنف. امسح كميات الصنف المتأثر وأعد العدّ." : "An item code changed. Clear the affected quantities and count again.")
+    : save.error ? t(purchaseError(save.error))
     : save.retryOnly ? t("ledger.entryPending") : !amount && calculated.every(Boolean) ? t("purchase.amountCheck") : undefined;
   return <>
     <PageHeader title={t("purchase.receive")} subtitle={<><bdi>{order.supplierName}</bdi> · <bdi>{order.orderNumber}</bdi></>} divider={false} />
@@ -102,6 +117,10 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
         const product = saved ? undefined : byId.get(item.productId);
         return <ReceiptLine direct={direct} key={item.id} row={row} product={product} quantityId={quantity.id(item.id)}
           cost={saved?.unitCost.toFixed(2) ?? costs[i]} invalid={!save.retryOnly && catalog.isSuccess && !calculated[i]}
+          onClearScan={changedScans.has(item.id) ? () => {
+            if (changedScans.size === 1 && purchaseError(save.error) === "purchase.changedProduct") save.reset();
+            quantity.focus(item.id);
+          } : undefined}
           changed={changed.has(item.id)} needsQuote={needsQuote(item)} each={each} replay={save.retryOnly} setDraft={setDraft} />;
       })}</ul>
       <div className="grid min-w-0 grid-cols-1 items-start gap-3 rounded-2xl bg-card p-3.5 text-sm font-medium sm:grid-cols-2 sm:p-4 xl:grid-cols-4">
@@ -116,9 +135,9 @@ export function ReceivePurchase({ order, onCancel, onSaved, initial, reviewed }:
       </div>
     </fieldset>
     <DocumentBar label={t(initial && save.retryOnly ? "common.retry" : "purchase.receiving")}
-      disabled={save.unavailable || save.stale || (!save.retryOnly && !valid)}
+      disabled={save.unavailable || save.stale || (!save.retryOnly && (!valid || changedScans.size > 0))}
       onConfirm={() => save.mutate(undefined, { onError: error => {
-        if (initial || purchaseError(error) === "purchase.costChanged") void catalog.refetch();
+        if (initial || items.some(line => line.scannedCodes) || purchaseError(error) === "purchase.costChanged") void catalog.refetch();
       } })} busy={save.isPending} onCancel={onCancel} error={warning}>
       <span className="text-sm">{t(createBill && !save.retryOnly ? "bills.remaining" : "purchase.net")}</span>
       <bdi className="num text-xl font-bold">{total !== undefined ? money(total) : "—"}</bdi>

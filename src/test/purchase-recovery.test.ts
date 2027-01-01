@@ -173,3 +173,21 @@ it("binds a deliberate supplier quote to the retry and unlocks a stale estimate 
   await expect(orders.receive("po", delivery, next)).rejects.toThrow("Document changed");
   expect(send).toHaveBeenCalledTimes(3);
 });
+
+it("replays both scanned identifiers after an interruption and releases only the rejected receipt", async () => {
+  const scanned = { ...delivery, items: [{ ...row, scannedCodes: ["001204", "w-01"] }] };
+  const send = vi.spyOn(http, "apiRequest").mockRejectedValueOnce(new Error("interrupted"))
+    .mockRejectedValueOnce(rejected("items"));
+  await expect(orders.receive("po", scanned)).rejects.toThrow("interrupted");
+  sessionStorage.clear();
+  const pending = orders.pendingReceipt("po");
+  if (!pending || pending === "unavailable") throw new Error("Missing scan reservation");
+  expect(pending.body).toEqual(scanned);
+  await expect(orders.receive("po", delivery, pending.key)).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(1);
+  await expect(orders.receive("po", pending.body, pending.key)).rejects.toThrow("Rejected");
+  expect(send).toHaveBeenLastCalledWith("purchase-orders/po/receipts", expect.objectContaining({
+    body: scanned, headers: { "Idempotency-Key": pending.key },
+  }));
+  expect(orders.pendingReceipt("po")).toBeNull();
+});

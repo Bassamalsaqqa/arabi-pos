@@ -8,6 +8,7 @@ import { ReceivePurchase } from "@/features/purchase-orders/ReceivePurchase";
 import { scanEvent, useScannerGuard } from "@/hooks/useScannerGuard";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
+import { ApiError } from "@/services/http";
 import type { Product, PurchaseOrder } from "@/types";
 
 const water: Product = { id: "w", name: "Water", nameAr: "مياه", storeId: "s", categoryId: "c",
@@ -50,9 +51,12 @@ function Guard({ children }: { children: React.ReactNode }) {
   useScannerGuard();
   return children;
 }
-async function mount(children: React.ReactNode) {
+function renderPage(children: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   render(<QueryClientProvider client={client}><I18nProvider><Guard>{children}</Guard></I18nProvider></QueryClientProvider>);
+}
+async function mount(children: React.ReactNode) {
+  renderPage(children);
   const input = await screen.findByRole("searchbox");
   await waitFor(() => expect(input).toBeEnabled());
   input.focus();
@@ -292,4 +296,65 @@ it("rejects unavailable, unknown and off-order codes and respects earlier receip
   expect(document.querySelector("dl")).toHaveTextContent(/Accepted\s*22.*Rejected\s*1.*Damaged\s*1.*Outstanding\s*0/);
   expect(screen.getByRole("alert")).toHaveTextContent(/exceeds/);
   expect(api.purchaseOrders.receive).not.toHaveBeenCalled();
+});
+
+it.each(["en", "ar"])("requires a recount after a recovered barcode changes owner (%s)", async locale => {
+  localStorage.setItem("pos.locale", locale);
+  const ar = locale === "ar";
+  const confirm = ar ? "تأكيد الاستلام" : "Confirm delivery";
+  const receive = vi.mocked(api.purchaseOrders.receive);
+  receive.mockRejectedValueOnce(new ApiError(422, "validation_failed", "Changed", { items: ["Changed"] }))
+    .mockResolvedValueOnce(order);
+  const second = { ...order.items[0], id: "li2", productId: juice.id, productName: juice.name,
+    productNameAr: juice.nameAr, barcode: juice.barcode, sku: juice.sku };
+  const unaffected = { itemId: second.id, acceptedQuantity: 3, unitCost: 2, damagedQuantity: 0,
+    rejectedQuantity: 0, backorderedQuantity: 0, scannedCodes: ["j-1"] };
+  const initial = { key: "saved-key", body: { expectedRevision: 1, billTotal: 10, items: [{
+    itemId: "li", acceptedQuantity: 2, unitCost: 2, damagedQuantity: 1, rejectedQuantity: 0, backorderedQuantity: 0,
+    scannedCodes: ["wtr", water.barcode!],
+  }, unaffected] } };
+  products = [{ ...water, barcode: "001" }, { ...juice, barcode: water.barcode }];
+  renderPage(<ReceivePurchase {...props} order={{ ...order, items: [...order.items, second] }} initial={initial} />);
+  fireEvent.click(button(ar ? "حاول مرة أخرى" : "Try again"));
+  const input = await screen.findByRole("searchbox");
+  await waitFor(() => expect(input).toBeEnabled());
+  expect(receive).toHaveBeenCalledExactlyOnceWith("po", initial.body, initial.key);
+  const accepted = field(ar ? /المقبول.*مياه/ : /Accepted.*Water/);
+  expect(accepted).toHaveValue("2");
+  expect(button(confirm)).toBeDisabled();
+  fill(accepted, "3");
+  expect(button(confirm)).toBeDisabled();
+  fireEvent.click(button(ar ? /مسح كميات الصنف/ : /Clear item quantities/));
+  expect(accepted).toHaveValue("");
+  expect(accepted).toHaveFocus();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(field(ar ? /المقبول.*عصير/ : /Accepted.*Juice/)).toHaveValue("3");
+  expect(button(confirm)).toBeEnabled();
+  fireEvent.click(button(ar ? /كل قطعة/ : "Scan each item"));
+  scan(input, water.barcode!);
+  expect(accepted).toHaveValue("");
+  expect(field(ar ? /المقبول.*عصير/ : /Accepted.*Juice/)).toHaveValue("3");
+  scan(input, "001");
+  fireEvent.click(button(confirm));
+  await waitFor(() => expect(receive).toHaveBeenLastCalledWith("po", expect.objectContaining({
+    items: [expect.objectContaining({ acceptedQuantity: 1, damagedQuantity: 0, scannedCodes: ["001"] }), unaffected],
+  }), undefined));
+});
+
+it("keeps both recovered identifiers when correcting an unrelated invoice rejection", async () => {
+  localStorage.setItem("pos.locale", "en");
+  const receive = vi.mocked(api.purchaseOrders.receive);
+  receive.mockRejectedValueOnce(new ApiError(422, "validation_failed", "Duplicate", { supplierInvoiceNumber: ["Duplicate"] }))
+    .mockResolvedValueOnce(order);
+  const initial = { key: "saved-key", body: { expectedRevision: 1, supplierInvoiceNumber: "A", createBill: true, billTotal: 4, items: [{
+    itemId: "li", acceptedQuantity: 2, unitCost: 2, damagedQuantity: 0, rejectedQuantity: 0, backorderedQuantity: 0,
+    scannedCodes: ["wtr", water.barcode!],
+  }] } };
+  renderPage(<ReceivePurchase {...props} order={order} initial={initial} />);
+  fireEvent.click(button("Try again"));
+  await waitFor(() => expect(button("Confirm delivery")).toBeEnabled());
+  fill(field(/Invoice number/), "B");
+  fireEvent.click(button("Confirm delivery"));
+  await waitFor(() => expect(receive).toHaveBeenCalledTimes(2));
+  expect(receive).toHaveBeenLastCalledWith("po", expect.objectContaining({ supplierInvoiceNumber: "B", items: initial.body.items }), undefined);
 });

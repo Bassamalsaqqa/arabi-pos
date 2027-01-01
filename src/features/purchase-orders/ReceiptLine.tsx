@@ -1,11 +1,12 @@
 import { memo, type Dispatch, type SetStateAction } from "react";
+import { Button } from "@/components/ui/button";
 import { DisclosureIndicator } from "@/components/DisclosureIndicator";
 import { AmountInput } from "@/components/AmountInput";
 import { QuantityInput } from "@/components/QuantityInput";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Product } from "@/types";
 import { stockCodes, stockLabel } from "@/utils/catalog";
-import { formatQuantity, measuredUnit, metricLabel, readMoney } from "@/utils/numbers";
+import { formatQuantity, measuredUnit, metricLabel, quantityDraft, readMoney } from "@/utils/numbers";
 import { countOf, productName } from "./purchase";
 import { differences, editRow, piecesPerScan, quantities, type ReceiptDraft, type ReceiptRow } from "./receiptDraft";
 import { SupplierCostHint } from "./SupplierCostHint";
@@ -18,6 +19,7 @@ type Props = {
   quantityId: string;
   cost: string;
   invalid: boolean;
+  onClearScan?: () => void;
   changed: boolean;
   needsQuote: boolean;
   each: boolean;
@@ -26,7 +28,7 @@ type Props = {
 };
 
 // Keep unchanged lines out of the render path during rapid scans on long orders.
-export const ReceiptLine = memo(function ReceiptLine({ direct, row, product, quantityId, cost, invalid, changed, needsQuote, each, replay, setDraft }: Props) {
+export const ReceiptLine = memo(function ReceiptLine({ direct, row, product, quantityId, cost, invalid, onClearScan, changed, needsQuote, each, replay, setDraft }: Props) {
   const { t, locale } = useI18n();
   const { item } = row;
   const update = (patch: Partial<ReceiptRow>) => setDraft(current => editRow(current, item.id, patch));
@@ -54,6 +56,14 @@ export const ReceiptLine = memo(function ReceiptLine({ direct, row, product, qua
           aria-describedby={review ? "basis-" + item.id : undefined} aria-label={costLabel + " " + stockLabel(name, item)}
           onValueChange={unitCost => update({ unitCost })} /></label>
     </div>
+    {onClearScan && <div className="col-span-full flex flex-wrap items-center gap-2">
+      <span className="text-sm font-medium text-destructive">{locale === "ar" ? "راجع الرمز الممسوح" : "Check scanned code"} · <bdi>{row.scannedCodes?.join(" · ")}</bdi></span>
+      <Button type="button" variant="outline" className="min-h-11 whitespace-normal" onClick={() => {
+        const empty = quantityDraft(item.unit);
+        update({ accepted: empty, damaged: empty, rejected: empty, backordered: empty, scannedCodes: undefined });
+        onClearScan();
+      }}>{locale === "ar" ? "مسح كميات الصنف" : "Clear item quantities"}<span className="sr-only"> {name}</span></Button>
+    </div>}
     {each && !replay && item.unit === "piece" && <label className="col-span-full flex flex-wrap items-center gap-2 text-sm font-medium">
       {locale === "ar" ? "عدد القطع لكل مسحة" : "Pieces per scan"}
       <AmountInput quantity onKeyDown={returnToScanner} wrapperClassName="w-24" value={row.piecesPerScan ?? ""} placeholder="1"
