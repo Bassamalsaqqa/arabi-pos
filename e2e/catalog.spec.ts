@@ -925,11 +925,12 @@ test("duplicating a product starts a new draft with no copied code or stock", as
   await page.setViewportSize({ width: 360, height: 740 });
   await open("/products");
   const dialog = page.getByRole("dialog");
+  const barcode = dialog.getByRole("textbox", { name: "الباركود", exact: true });
   const copy = async () => {
     await page.getByRole("button", { name: /إجراءات قهوة/ }).first().click();
     await page.getByRole("menuitem", { name: "تكرار" }).click();
     await expect(dialog.locator("#product-price")).toHaveValue("8.00");
-    await expect(dialog.getByLabel("الباركود")).toBeEmpty();
+    await expect(barcode).toBeEmpty();
     await expect(dialog.locator("#product-opening")).toBeEmpty();
     await expect(dialog.getByRole("button", { name: "حفظ", exact: true })).toBeDisabled();
   };
@@ -937,7 +938,7 @@ test("duplicating a product starts a new draft with no copied code or stock", as
   await dialog.getByRole("button", { name: "إلغاء", exact: true }).click();
   await copy();
   await dialog.getByRole("textbox", { name: "الاسم", exact: true }).fill("قهوة بالهيل");
-  await dialog.getByLabel("الباركود").fill("000128");
+  await barcode.fill("000128");
   await dialog.locator("#product-opening").fill("4");
   if (process.env.POS_EVIDENCE_DIR) await page.screenshot({ path: process.env.POS_EVIDENCE_DIR + "/copy-review-ar.png" });
   await dialog.getByRole("button", { name: "حفظ", exact: true }).click();

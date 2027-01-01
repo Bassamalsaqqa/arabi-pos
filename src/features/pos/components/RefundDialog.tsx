@@ -133,7 +133,7 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
     <Dialog open onOpenChange={open => { if (!open && !submitting) onClose(); }}>
       <DialogContent className="max-w-2xl scroll-py-3 [container-type:inline-size] grid-rows-[auto_1fr_auto] gap-2 [overflow-wrap:anywhere] sm:gap-3 sm:p-5 [@media(max-height:30rem)]:grid-rows-none">
         <DialogHeader className="pe-9">
-          <DialogTitle>{t("orders.refundDialog.title")} · <bdi dir="ltr" className="num inline-block max-w-full">{order.receiptNumber}</bdi></DialogTitle>
+          <DialogTitle className="max-sm:text-xl">{t("orders.refundDialog.title")} · <bdi dir="ltr" className="num inline-block max-w-full">{order.receiptNumber}</bdi></DialogTitle>
           <DialogDescription>{t("orders.refundDialog.selectItems")}</DialogDescription>
         </DialogHeader>
         <fieldset disabled={submitting} className="scroll-soft min-h-24 min-w-0 space-y-3 overflow-y-auto scroll-py-3 px-1 pb-3 sm:space-y-4 [&_[role=combobox]]:scroll-my-2 [@media(max-height:30rem)]:min-h-max [@media(max-height:30rem)]:overflow-visible [@container(max-width:15rem)]:min-h-max [@container(max-width:15rem)]:overflow-visible [@container(max-width:15rem)]:[&_[role=combobox]]:px-1 [@container(max-width:15rem)]:[&_[role=combobox]]:gap-1">
@@ -160,26 +160,28 @@ function ReturnForm({ order, onClose, sessionId, cashierId, managerRequired, onS
                 const set = (value: QuantityDraft) => setDrafts(old => ({ ...old, [item.id]: value }));
                 return <article key={item.id} id={"return-line-" + item.id} aria-current={located === item && remaining > 0 || undefined}
                   className="space-y-3 py-3 first:pt-1 max-sm:last:pb-1 aria-[current=true]:bg-primary-soft aria-[current=true]:ring-2 aria-[current=true]:ring-primary">
-                  <div className="flex flex-wrap items-start justify-between gap-x-3">
-                    <div className="min-w-0 [overflow-wrap:anywhere]">
-                      <div className="text-lg font-bold"><bdi>{catalogName(item, locale)}</bdi></div>
-                      {(item.sku || item.barcode) && <bdi dir="ltr" className="block text-sm text-muted-foreground [overflow-wrap:anywhere]">{stockCodes(item)}</bdi>}
-                      {modifiers && <div dir="auto" className="text-sm">{modifiers}</div>}
-                      <div className="flex flex-wrap gap-x-2 font-medium">
-                        <span>{soldLabel} <bdi dir="ltr" className="num font-bold">{original}</bdi></span>
-                        <span>{t("common.quantity")} <bdi dir="ltr">{formatQuantity(item.quantity, item.unit, locale)}</bdi></span>
-                        {discountReason && <span>{t("common.discount")} · {discountReason}{note && <> · <bdi>{note}</bdi></>}</span>}
+                  <div>
+                    <div className="flex flex-wrap items-start justify-between gap-x-3">
+                      <div className="min-w-0 [overflow-wrap:anywhere]">
+                        <div className="text-lg font-bold"><bdi>{catalogName(item, locale)}</bdi></div>
+                        {(item.sku || item.barcode) && <bdi dir="ltr" className="block text-sm text-muted-foreground [overflow-wrap:anywhere]">{stockCodes(item)}</bdi>}
+                        {modifiers && <div dir="auto" className="text-sm">{modifiers}</div>}
                       </div>
-                      <div className="text-sm text-muted-foreground">
-                        {t("orders.refundDialog.remaining")} <bdi dir="ltr">{formatQuantity(remaining, item.unit, locale)}</bdi>
-                        {already > 0 && <> · {t("orders.refundDialog.alreadyRefunded")} <bdi dir="ltr">{formatQuantity(already, item.unit, locale)}</bdi></>}
-                        {!!line?.creditedCents && <> · {t("orders.previousCredit")} <bdi dir="ltr">{money(line.creditedCents / 100)}</bdi></>}
-                      </div>
+                      {line && <strong className="rounded-xl bg-[hsl(var(--arabi-tint))] px-3 py-2 text-[hsl(var(--arabi-purple))]">{t("orders.return.mode.refund")}{" "}
+                        {review.length > 1 && measuredUnit(item.unit) && <><bdi dir="ltr">{formatQuantity(line.quantity, item.unit, locale)}</bdi> · </>}
+                        <bdi dir="ltr" className="num">{money(line.amountCents / 100)}</bdi>
+                      </strong>}
                     </div>
-                    {line && <strong className="rounded-xl bg-[hsl(var(--arabi-tint))] px-3 py-2 text-[hsl(var(--arabi-purple))]">{t("orders.return.mode.refund")}{" "}
-                      {review.length > 1 && measuredUnit(item.unit) && <><bdi dir="ltr">{formatQuantity(line.quantity, item.unit, locale)}</bdi> · </>}
-                      <bdi dir="ltr" className="num">{money(line.amountCents / 100)}</bdi>
-                    </strong>}
+                    <div className="flex flex-wrap gap-x-2 font-medium">
+                      <span>{soldLabel} <bdi dir="ltr" className="num font-bold">{original}</bdi></span>
+                      <span>{t("common.quantity")} <bdi dir="ltr">{formatQuantity(item.quantity, item.unit, locale)}</bdi></span>
+                      {discountReason && <span>{t("common.discount")} · {discountReason}{note && <> · <bdi>{note}</bdi></>}</span>}
+                    </div>
+                    <div className="text-sm text-muted-foreground">
+                      {t("orders.refundDialog.remaining")} <bdi dir="ltr">{formatQuantity(remaining, item.unit, locale)}</bdi>
+                      {already > 0 && <> · {t("orders.refundDialog.alreadyRefunded")} <bdi dir="ltr">{formatQuantity(already, item.unit, locale)}</bdi></>}
+                      {!!line?.creditedCents && <> · {t("orders.previousCredit")} <bdi dir="ltr">{money(line.creditedCents / 100)}</bdi></>}
+                    </div>
                   </div>
                   {/* A refetch can exhaust the balance. Keep an invalid edit accessible until cleared. */}
                   {(remaining > 0 || !!draft.text) && <div className="grid grid-cols-[minmax(0,1fr)_fit-content(50%)] items-end gap-2 [@container(max-width:15rem)]:grid-cols-1 sm:grid-cols-[minmax(0,1fr)_fit-content(30%)_minmax(0,1fr)]">
