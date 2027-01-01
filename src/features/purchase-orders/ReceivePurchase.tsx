@@ -37,6 +37,7 @@ function calculate(row: ReceiptRow, costText: string): PurchaseReceiptInput["ite
   if (accepted > 0 && cost == null) return null;
   return { itemId: row.item.id, acceptedQuantity: accepted, unitCost: cost ?? 0,
     ...(accepted && row.unitCost !== undefined && (cost === 0 || cost === row.item.estimatedUnitCost) ? { supplierCostEntered: true } : {}),
+    ...(row.scannedCodes && { scannedCodes: row.scannedCodes }),
     damagedQuantity: damaged,
     rejectedQuantity: rejected, backorderedQuantity: backordered };
 }

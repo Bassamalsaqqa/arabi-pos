@@ -83,7 +83,7 @@ export function ReceiptScanner({ items, products, draft, setDraft, each, setEach
         setEach(false);
         focus(row.item.id);
       }}>{ar ? "أدخل الكمية" : "Enter quantity"}</Button>}
-      {each && !measuredUnit(row.item.unit) && <Button type="button" variant="secondary" size="sm" disabled={disabled}
+      {each && !measuredUnit(row.item.unit) && <Button type="button" variant="secondary" size="sm" className="min-w-11" disabled={disabled}
         onClick={() => scan(last.code, true)}><bdi dir="ltr">+1</bdi></Button>}
       {last.previous && <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => {
         setDraft(undoScan);

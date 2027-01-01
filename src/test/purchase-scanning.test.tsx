@@ -245,7 +245,7 @@ it("reserves backorders, includes rejections in the live balance, and bills only
   fireEvent.click(button("Confirm delivery"));
   await waitFor(() => expect(api.purchaseOrders.receive).toHaveBeenCalledWith("po", expect.objectContaining({
     billTotal: 40, createBill: true, supplierInvoiceNumber: "D-01", expectedRevision: 1,
-    items: [{ itemId: "li", acceptedQuantity: 20, unitCost: 2, damagedQuantity: 0, rejectedQuantity: 2, backorderedQuantity: 2 }],
+    items: [{ itemId: "li", acceptedQuantity: 20, unitCost: 2, scannedCodes: ["wtr"], damagedQuantity: 0, rejectedQuantity: 2, backorderedQuantity: 2 }],
   }), undefined));
 });
 

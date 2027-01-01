@@ -1,7 +1,7 @@
 import type { Product, ProductUnit, PurchaseOrderItem } from "@/types";
 import { measuredUnit, quantityDraft, type QuantityDraft } from "@/utils/numbers";
 import { outstanding, qtyUnits } from "@/utils/purchases";
-import { resolveScan } from "@/utils/resolveScan";
+import { codeKey, resolveScan } from "@/utils/resolveScan";
 import { countOf } from "./purchase";
 
 export const differences = ["damaged", "rejected", "backordered"] as const;
@@ -13,11 +13,12 @@ export type ReceiptRow = {
   backordered: QuantityDraft;
   unitCost?: string;
   piecesPerScan?: string;
+  scannedCodes?: string[];
 };
 type Problem = "unknown" | "ambiguous" | "changed" | "outside" | "full" | "invalid" | "pack";
 export type ReceiptDraft = {
   rows: ReceiptRow[];
-  last?: { id: string; code: string; previous?: QuantityDraft; added?: number };
+  last?: { id: string; code: string; previous?: QuantityDraft; previousCodes?: string[]; added?: number };
   problem?: { code: string; reason: Problem; count: number };
 };
 
@@ -69,22 +70,24 @@ export function applyScan(draft: ReceiptDraft, match: PurchaseOrderItem | Proble
   if (typeof match === "string") return reject(match);
   const row = draft.rows.find(line => line.item.id === match.id);
   if (!row || (mode === "one" && match.id !== draft.last?.id)) return reject("changed");
-  if (mode === "enter" || measuredUnit(match.unit)) return { ...draft, last: { id: match.id, code } };
+  const scannedCodes = [...new Set([...(row.scannedCodes ?? []), codeKey(code)])];
+  if (scannedCodes.length > 2) return reject("changed");
+  if (mode === "enter" || measuredUnit(match.unit)) return { ...editRow(draft, match.id, { scannedCodes }), last: { id: match.id, code } };
   const current = quantities(row);
   const added = mode === "one" ? 1 : piecesPerScan(row);
   if (!added) return reject("pack");
   if (!current) return reject("invalid");
   if (qtyUnits(added) > current.available) return reject("full");
   return {
-    ...editRow(draft, match.id, { accepted: quantityDraft(match.unit, current.accepted + added) }),
-    last: { id: match.id, code, previous: row.accepted, added },
+    ...editRow(draft, match.id, { scannedCodes, accepted: quantityDraft(match.unit, current.accepted + added) }),
+    last: { id: match.id, code, previous: row.accepted, previousCodes: row.scannedCodes, added },
   };
 }
 
 export function undoScan(draft: ReceiptDraft): ReceiptDraft {
   const { last } = draft;
   if (!last?.previous) return draft;
-  return { ...editRow(draft, last.id, { accepted: last.previous }), last: { id: last.id, code: last.code } };
+  return { ...editRow(draft, last.id, { accepted: last.previous, scannedCodes: last.previousCodes }), last: { id: last.id, code: last.code } };
 }
 
 type Total = { ordered: number; accepted: number; rejected: number; damaged: number; left: number; invalid: boolean };

@@ -98,7 +98,7 @@ export function CountScanner({ scanner, focus, search, onSearch, hasResults, pro
         <bdi dir="ltr" className="tabular-nums">{draft.entry?.text || draft.text || "—"} {measuredUnit(row.unit)
           ? metricLabel(row.unit, !!draft.entry?.small, locale) : t(`products.unit.${row.unit}`)}</bdi>
       </div>
-      {each && !last.manual && <Button size="sm" variant="outline" dir="ltr" disabled={!ready || !canCorrect}
+      {each && !last.manual && <Button size="sm" variant="outline" className="min-w-11" dir="ltr" disabled={!ready || !canCorrect}
         onClick={() => { focus(); scan(last.key); }}>+1</Button>}
       <Button size="sm" variant="ghost" disabled={busy || !canCorrect}
         onClick={() => { edits.undo(row); setWarning(""); focus(); }}>{ar ? "تراجع" : "Undo"}</Button>

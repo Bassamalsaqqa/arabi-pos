@@ -23,6 +23,38 @@ class PurchaseOrderApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_draft_rechecks_original_unit_and_scan_ownership_before_replacing_lines(): void
+    {
+        [, $product, $path, $line, $draft] = $this->purchase(12, send: false);
+        $product->update(['unit' => 'box', 'barcode' => '001204']);
+        $draft['items'][0]['expectedSaleUnit'] = 'piece';
+        $draft['items'][0]['scannedCodes'] = ['001204'];
+        $this->withHeader('Idempotency-Key', 'changed-unit')->patchJson($path, $draft)
+            ->assertUnprocessable()->assertJsonValidationErrors('items.0.expectedSaleUnit', 'error.fields');
+        $product->update(['unit' => 'piece', 'barcode' => '1204']);
+        $this->withHeader('Idempotency-Key', 'changed-code')->patchJson($path, $draft)
+            ->assertUnprocessable()->assertJsonValidationErrors('items.0.scannedCodes', 'error.fields');
+        $this->getJson($path)->assertOk()->assertJsonPath('data.revision', 1)->assertJsonPath('data.items.0.id', $line);
+    }
+
+    public function test_recheck_receipt_codes_after_retry_lookup_under_the_store_lock(): void
+    {
+        [, $product, $path, $line] = $this->purchase(12);
+        $product->update(['barcode' => '001204', 'sku' => 'B-001']);
+        $input = ['expectedRevision' => 2, 'items' => [[
+            'itemId' => $line, 'acceptedQuantity' => 4, 'damagedQuantity' => 0, 'rejectedQuantity' => 0, 'backorderedQuantity' => 0,
+            'unitCost' => 3, 'scannedCodes' => ['001204', 'b-001'],
+        ]]];
+        $this->withHeader('Idempotency-Key', 'accepted')->postJson("$path/receipts", $input)->assertCreated();
+        $product->update(['barcode' => '1204']);
+        $this->postJson("$path/receipts", $input)->assertOk();
+        $input['expectedRevision'] = 3;
+        $this->withHeader('Idempotency-Key', 'fresh')->postJson("$path/receipts", $input)
+            ->assertUnprocessable()->assertJsonValidationErrors('items', 'error.fields');
+        $this->assertEquals(4, $product->refresh()->stock_qty);
+        $this->assertDatabaseCount('purchase_receipts', 1);
+    }
+
     public function test_delivery_without_a_prior_order_requires_explicit_complete_review_and_posts_once(): void
     {
         [, $product, $path, $line] = $this->purchase(12, send: false);

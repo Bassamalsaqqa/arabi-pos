@@ -45,7 +45,9 @@ export const deliveries = pendingDocument<PurchaseReceiptInput, Posted>({
     && (body.supplierInvoiceNumber === undefined || text(body.supplierInvoiceNumber, 120))
     && (body.billDueDate === undefined || (!!body.createBill && typeof body.billDueDate === "string" && /^\d{4}-\d\d-\d\d$/.test(body.billDueDate)))
     && (body.discountAmount === undefined || money(body.discountAmount))
-    && body.items.every(row => only(row, ["itemId", "unitCost", "supplierCostEntered", ...quantities]) && money(row.unitCost)
+    && body.items.every(row => only(row, ["itemId", "unitCost", "supplierCostEntered", "scannedCodes", ...quantities]) && money(row.unitCost)
+      && (row.scannedCodes === undefined || (Array.isArray(row.scannedCodes) && row.scannedCodes.length > 0
+        && row.scannedCodes.length <= 2 && row.scannedCodes.every(code => text(code, 80))))
       && (row.supplierCostEntered === undefined || row.supplierCostEntered === true)
       && quantities.every(field => quantity(row[field])) && quantities.some(field => row[field] > 0))
     && validTotal(body),
