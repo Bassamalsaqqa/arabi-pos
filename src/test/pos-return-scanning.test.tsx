@@ -157,12 +157,49 @@ it("offers in-person help in Arabic without catalog permission", async () => {
   expect(quantities()).toBeUndefined();
 });
 
+function typeCode(field: HTMLElement, value: string) {
+  let text = "";
+  for (const key of value) {
+    fireEvent.keyDown(field, { key });
+    fireEvent.change(field, { target: { value: text += key } });
+  }
+}
+
+it("accepts an unprefixed Tab wedge, allows keyboard navigation and undoes only the last scan", async () => {
+  await ready();
+  const field = screen.getByLabelText(dictionaries.en["pos.searchPlaceholder"]);
+  field.focus();
+  expect(fireEvent.keyDown(field, { key: "Tab" })).toBe(true);
+  fireEvent.change(field, { target: { value: "water" } });
+  expect(fireEvent.keyDown(field, { key: "Tab" })).toBe(true);
+  typeCode(field, water.barcode!);
+  expect(fireEvent.keyDown(field, { key: "Tab", shiftKey: true })).toBe(true);
+  typeCode(field, milk.barcode);
+  expect(fireEvent.keyDown(field, { key: "Tab", isComposing: true })).toBe(true);
+  expect(quantities()).toBeUndefined();
+  fireEvent.change(field, { target: { value: "" } });
+  for (const value of [water.barcode!, "٠٠١٢٣٤٥٧", milk.barcode]) {
+    typeCode(field, value);
+    expect(fireEvent.keyDown(field, { key: "Tab" })).toBe(false);
+    expect(field).toHaveValue("");
+  }
+  expect(quantities()).toEqual([["a", 2], ["b", 1]]);
+  fireEvent.click(screen.getByRole("button", { name: "Undo scan" }));
+  expect(quantities()).toEqual([["a", 2]]);
+  expect(screen.queryByRole("button", { name: "Undo scan" })).toBeNull();
+  expect(api.orders.checkout).not.toHaveBeenCalled();
+});
+
 it("keeps a failed lookup available for retry without offering to register it", async () => {
   vi.mocked(api.products.matches).mockRejectedValueOnce(new Error("Offline"));
   await ready();
   const field = screen.getByLabelText(dictionaries.en["pos.searchPlaceholder"]);
+  field.focus();
   act(() => { scan(newCode); });
   await waitFor(() => expect(field).toHaveValue(newCode));
+  expect((field as HTMLInputElement).selectionStart).toBe(0);
+  expect((field as HTMLInputElement).selectionEnd).toBe(newCode.length);
+  expect(fireEvent.keyDown(field, { key: "Tab" })).toBe(true);
   expect(screen.queryByRole("button", { name: "Add product" })).toBeNull();
   expect(quantities()).toBeUndefined();
 });
@@ -277,6 +314,9 @@ it("locates only a unique, returnable receipt line without quoting or submitting
   const field = await screen.findByLabelText("Scan to find a receipt item");
   field.focus();
   for (const key of ["F9", ..."٠٠١٢٣٤٥٧", "Tab"]) fireEvent.keyDown(field, { key });
+  typeCode(field, "٠٠١٢٣٤٥٧");
+  expect(fireEvent.keyDown(field, { key: "Tab" })).toBe(false);
+  expect(field).toHaveValue("");
   const rows = screen.getAllByRole("article");
   expect(rows[0]).toHaveAttribute("aria-current", "true");
   expect(field).toHaveFocus();

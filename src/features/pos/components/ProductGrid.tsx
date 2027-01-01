@@ -1,5 +1,5 @@
 import { useContext, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Barcode, Plus, SlidersHorizontal, Clock3, LayoutGrid, Rows3, Search, Star, X } from "lucide-react";
+import { Barcode, Undo2, Plus, SlidersHorizontal, Clock3, LayoutGrid, Rows3, Search, Star, X } from "lucide-react";
 import { searchKey } from "@/utils/searchKey";
 import { formatQuantity } from "@/utils/numbers";
 import { Input } from "@/components/ui/input";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ProductThumbnail } from "@/components/ProductThumbnail";
 import { useI18n } from "@/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
+import { useScanSuffix } from "../hooks/useBarcodeEntry";
 import { TicketQuantities } from "../ticketQuantities";
 import { CategoryRail } from "./CategoryRail";
 import type { Category, Product } from "@/types";
@@ -28,6 +29,7 @@ interface ProductGridProps {
   onProductClick: (product: Product) => void;
   onScanCode: (code: string) => void;
   onOpenScanner?: () => void;
+  onUndoScan?: () => void;
   onCreate?: (code: string) => void;
   money: (amount: number) => string;
   searchInputRef?: RefObject<HTMLInputElement>;
@@ -150,11 +152,13 @@ const ProductTile = memo(function ProductTile({ product, list, pinned, unavailab
   );
 });
 
-export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products: catalog, categories, onCategory, categoryId, searchIndex, clearSearchRef, onProductClick, onScanCode, onOpenScanner, onCreate, money, searchInputRef }: ProductGridProps) {
+export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable, products: catalog, categories, onCategory, categoryId, searchIndex, clearSearchRef, onProductClick, onScanCode, onOpenScanner, onUndoScan, onCreate, money, searchInputRef }: ProductGridProps) {
   const { t, locale } = useI18n();
   // Only scans and shortcuts need to replace the query from outside the grid.
   const [{ search, limit, unmatched }, setPage] = useState({ search: "", limit: INITIAL_TILES, unmatched: "" });
+  const onSearchKey = useScanSuffix(onScanCode);
   const revision = useRef(0);
+  const restoredAt = useRef<number>();
   const setSearch = useCallback((value: string, unmatched = "") => {
     revision.current++;
     setPage(page => page.search === value && page.unmatched === unmatched ? page : { search: value, limit: INITIAL_TILES, unmatched });
@@ -169,14 +173,20 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
         return false;
       }
       setSearch(code, notFound ? code : "");
+      restoredAt.current = revision.current;
       return true;
     };
   }, [setSearch]);
+  function selectRestoredCode(field: HTMLInputElement) {
+    if (restoredAt.current !== revision.current) return;
+    restoredAt.current = undefined;
+    field.select();
+  }
   useLayoutEffect(() => {
     // A following unprefixed scan must replace the miss, never append to it.
     const field = searchInputRef?.current;
-    if (unmatched && unmatched === search && field && document.activeElement === field) field.select();
-  }, [unmatched, search, searchInputRef]);
+    if (field && document.activeElement === field) selectRestoredCode(field);
+  });
   const term = searchKey(search);
   const firstPage = !!term && limit === INITIAL_TILES;
   // Only an exhaustive search can safely narrow the next query. A first page
@@ -325,19 +335,21 @@ export const ProductGrid = memo(function ProductGrid({ catalogReady, unavailable
         <div className="till-search-field relative min-w-0 flex-1">
           <label className="form-control block cursor-text rounded-xl py-0 focus-within:outline focus-within:outline-2 focus-within:outline-ring focus-within:-outline-offset-1">
             <Input dir="auto" data-barcode="" ref={searchInputRef} value={search} onChange={e => setSearch(e.target.value)}
-              onFocus={() => { if (pane.current?.parentElement) pane.current.parentElement.scrollTop = 0; }}
-              onKeyDown={event => {
-                if (event.key !== "Enter" || event.repeat || event.nativeEvent.isComposing || !onScanCode) return;
-                const code = event.currentTarget.value.trim();
-                event.preventDefault();
-                if (code) onScanCode(code);
+              onFocus={event => {
+                if (pane.current?.parentElement) pane.current.parentElement.scrollTop = 0;
+                selectRestoredCode(event.currentTarget);
               }}
+              onKeyDown={onSearchKey}
               autoComplete="off" spellCheck={false} placeholder={t("pos.searchHint")} aria-label={t("pos.searchPlaceholder")}
               aria-keyshortcuts="F2" className="h-full border-0 p-0 text-base focus-visible:outline-none" />
           </label>
           {search ? <Button type="button" variant="ghost" size="icon" className="absolute start-[2px]"
             aria-label={locale === "ar" ? "مسح البحث" : "Clear search"}
             onClick={() => { setSearch(""); searchInputRef?.current?.focus(); }}><X /></Button>
+            : onUndoScan ? <Button type="button" variant="ghost" size="icon" className="absolute start-[2px] text-primary"
+              title={locale === "ar" ? "تراجع عن المسح" : "Undo scan"} aria-label={locale === "ar" ? "تراجع عن المسح" : "Undo scan"}
+              onClick={() => { onUndoScan(); searchInputRef?.current?.focus({ preventScroll: true }); }}>
+              <Undo2 aria-hidden className="rtl:-scale-x-100" /></Button>
             : <Search className="pointer-events-none absolute start-[13px] size-[22px] text-muted-foreground" />}
           <Button type="button" variant="ghost" size="icon" className="absolute end-[2px]"
             disabled={!onOpenScanner} onClick={onOpenScanner} aria-label={t("pos.scan.open")}><Barcode /></Button>

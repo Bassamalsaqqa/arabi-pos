@@ -392,14 +392,21 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
     scanQueue.current = pending;
   };
   const scan = useRef(handleScanCode);
+  const undoLastScan = !blocked && !scannerOpen && cart.addition?.code ? cart.undoScan : undefined;
+  const undo = useRef(undoLastScan);
   // Keep grid callbacks stable while clicks and queued scans use the latest committed ticket and locks.
   useLayoutEffect(() => {
     committed.current = { catalog, canAdd, canResumeSearch };
     choose.current = onProductClick;
     scan.current = handleScanCode;
+    undo.current = undoLastScan;
   });
   const chooseProduct = useCallback((product: Product) => choose.current(product), []);
   const scanCode = useCallback((code: string) => scan.current(code), []);
+  const undoScan = useCallback(() => {
+    undo.current?.();
+    setScanError(undefined);
+  }, []);
   const lastCode = scannerOpen && cart.addition?.code;
   const repeat = lastCode && resolveScan(catalog.codes.get(codeKey(lastCode)) ?? [], lastCode);
   useLayoutEffect(() => {
@@ -565,6 +572,7 @@ function Till({ scope, storeId, userId, openedId, onOpened }: {
             <ProductGrid catalogReady={productQuery.isSuccess} unavailable={busy || reconcileClaim} products={products}
               categories={categoryQuery.data ?? []} categoryId={activeCategoryId} onCategory={setCategory}
               searchIndex={catalog.search} clearSearchRef={clearSearch} onProductClick={chooseProduct}
+              onUndoScan={undoLastScan && undoScan}
               onScanCode={scanCode} onOpenScanner={canResumeSearch ? openScanner : undefined}
               onCreate={canCreate && canResumeSearch ? setCreateCode : undefined}
               searchInputRef={searchInputRef} money={money} />
