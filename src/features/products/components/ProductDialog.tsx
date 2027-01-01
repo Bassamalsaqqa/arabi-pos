@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Minus, Plus } from "lucide-react";
 import { AmountInput } from "@/components/AmountInput";
@@ -17,6 +17,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { api } from "@/services/api";
 import { ApiError } from "@/services/http";
 import type { Category, Product, ProductType, ProductUnit } from "@/types";
+import { cn } from "@/lib/utils";
 import { catalogImage, catalogName } from "@/utils/catalog";
 import { fitsUnit, formatQuantity, quantityDraft, readQuantityDraft, toWesternDigits } from "@/utils/numbers";
 import { costPreview } from "@/utils/purchases";
@@ -40,6 +41,36 @@ const field = "grid min-w-0 content-start gap-1.5 text-sm font-medium";
 const grid = "grid min-w-0 gap-3 sm:grid-cols-2";
 const toggle = "flex min-h-11 cursor-pointer items-center justify-between gap-3 font-medium";
 const sectionBtn = "flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-2 py-2 text-start text-base font-semibold hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring";
+
+// A phone keyboard can cover the sheet while 100dvh stays unchanged.
+// With little room or a long warning, scroll the entire form as in landscape.
+function useProductSheet(hasNotice: boolean) {
+  const dialog = useRef<HTMLDivElement>(null);
+  const [scrollAll, setScrollAll] = useState(false);
+  useLayoutEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const fit = () => {
+      const sheet = dialog.current;
+      if (!sheet) return;
+      const adjust = window.matchMedia("(max-width: 639px)").matches && view.scale === 1 && view.height < window.innerHeight;
+      sheet.style.bottom = adjust ? Math.max(0, window.innerHeight - view.height - view.offsetTop) + "px" : "";
+      sheet.style.maxHeight = adjust ? `calc(${view.height}px - 1rem)` : "";
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      setScrollAll(adjust && (hasNotice || view.height < 20 * rem));
+      const field = document.activeElement;
+      if (adjust && field instanceof HTMLInputElement && sheet.contains(field)) field.scrollIntoView({ block: "nearest" });
+    };
+    fit();
+    view.addEventListener("resize", fit);
+    view.addEventListener("scroll", fit);
+    return () => {
+      view.removeEventListener("resize", fit);
+      view.removeEventListener("scroll", fit);
+    };
+  }, [hasNotice, scrollAll]);
+  return { dialog, scrollAll };
+}
 
 export function ProductDialog(props: Props) {
   // An explicit reload replaces the whole editing session, including its original unit and retry state.
@@ -130,6 +161,7 @@ function ProductEditor({ product, copyFrom, products, canAdjust = true, categori
     }
   }, onChanged);
   const stale = errorKey === "catalog.costChanged";
+  const { dialog, scrollAll } = useProductSheet(!!(conflict || error || unitConflict || refresh.data || copyFrom));
   const change = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) => {
     if (error && !stale) resetError();
     setDraft(old => ({ ...old, [key]: value }));
@@ -190,13 +222,14 @@ function ProductEditor({ product, copyFrom, products, canAdjust = true, categori
     </div>;
   };
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <DialogContent className="max-w-2xl gap-3 rounded-3xl [@media(min-height:32rem)]:grid-rows-[auto_minmax(0,1fr)_auto] [@media(min-height:32rem)]:overflow-hidden" aria-busy={pending}>
+    <DialogContent ref={dialog} aria-busy={pending} className={cn("max-w-2xl gap-3 rounded-3xl",
+      !scrollAll && "[@media(min-height:32rem)]:grid-rows-[auto_minmax(0,1fr)_auto] [@media(min-height:32rem)]:overflow-hidden")}>
       <DialogHeader>
         <DialogTitle>{copyFrom ? <>{t("products.duplicate")} · <bdi>{catalogName(copyFrom, locale)}</bdi></>
           : t(product ? "common.edit" : "products.add")}</DialogTitle>
         {copyFrom && <p className="text-sm text-muted-foreground">{t("catalog.copyDraft")}</p>}
       </DialogHeader>
-      <div className="scroll-soft min-w-0 p-1 [&_input]:scroll-my-10 [@media(min-height:32rem)]:overflow-y-auto"
+      <div className={cn("scroll-soft min-w-0 p-1 [&_input]:scroll-my-10", !scrollAll && "[@media(min-height:32rem)]:overflow-y-auto")}
         onFocusCapture={event => {
           // Leave the focused field and its conversion above the fixed action row.
           if (event.target instanceof HTMLInputElement) event.target.scrollIntoView?.({ block: "nearest" });
