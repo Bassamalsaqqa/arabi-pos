@@ -4,7 +4,7 @@
 
 This draft builds on [5976a169](https://github.com/Bassamalsaqqa/arabi-pos/commit/5976a169a90247eb19338ec3573d3df9445dda72). No accounts, company records, menus, subscriptions or balances were changed on the hosted installation. All new posting evidence uses disposable fixtures. Results for the installed release are recorded separately in the [production checklist](../PRODUCTION_CHECKLIST.md).
 
-The last application change is [94c3d8fc](https://github.com/Bassamalsaqqa/arabi-pos/commit/94c3d8fc7f6f30afb0b72593f02d990556a4fa21). The last scanner safeguard is `ffddeb63` and the controlled browser timing tests are `92c759db`. Check the PR head for CI status.
+The last application change is [06c75ae7](https://github.com/Bassamalsaqqa/arabi-pos/commit/06c75ae790422e5ff2b3417b00d71babe8b1236a). The last scanner safeguard is `ffddeb63` and the controlled browser timing tests are `92c759db`. Check the PR head for CI status.
 
 [Workflow matrix](coverage.md) · [Control index](surfaces.md) · [Measured actions](actions.md) · [Delivery and scanning](store-workflows.md) · [Physical worksheet](../studio/field-trial.md)
 
@@ -44,6 +44,12 @@ The [default palette measurements](contrast.md) cover 27 pairs in both themes. N
 
 The gallery uses the branch workflow at `0a54c28f`, camera and count at `44108d5c`, receipt review at `474d7dbf` and checkout at `a63a29eb`. The zoom check used the browser zoom control through a test extension at `5db32f62`. A 1366 px window became 683 CSS pixels at device pixel ratio 2. It exposed a hidden conversion when the whole dialog scrolled. Both languages passed after the correction. The [rotation test](../../e2e/field-audit.spec.ts) separately changes root text size at eight viewport sizes. Browser recordings and synthetic camera frames do not verify phones or peripherals.
 
+### One swipe to review a refund · مراجعة المرتجع
+
+After adding receipt scanning, a single swipe on a 320 × 568 screen left the English refund method [behind the action bar](screens/refund-en-320-before.png) at `e9d42bef`. At `06c75ae7` the amount shares the product heading when space permits. The [Arabic](screens/refund-ar-320.png) and [English](screens/refund-en-320.png) captures show the disposition, reason, method, amount and both actions after the same swipe.
+
+The [Chromium test](../../e2e/catalog.spec.ts) sold 150 g from 3 kg, returned 25 g for ₪0.50 and checked the receipt and stock of 2.875 kg. It still requires the reason and method to fit together. This was a simulated touch gesture.
+
 ### Android keyboard check
 
 In Chrome on an Android API 35 emulator, selecting litres and tapping 1 then 2 on the numeric keyboard showed 12000 ml. A second trial showed that the keyboard could hide both actions under a focused 3 L alert. The [before](screens/android-before.png) and [after](screens/android-after.png) images show that 3000 ml, Cancel and Save now fit together. Save is correctly disabled on this incomplete form. These are raw 720 × 1520 emulator captures using the Arabic mock catalog. No product was posted from this device.
@@ -66,7 +72,8 @@ The after image shows the normal-height fix before adding the fallback for espec
 |---|---|
 | Laravel on SQLite | 613 passed, 17,423 assertions. The 75 skipped cases require MySQL. The later scanner and keyboard work changed no Laravel code. |
 | Payment and inventory | 372 tests in six focused suites. The later product editor check passed 36 tests in three suites. Do not sum these as a full run. |
-| Browser with retries disabled | 39 checks for receiving, scanning, counting and transfers at `a63a29eb`. 31 checks at `92c759db` covering key timing, merchant and platform updates, rotation and menu handoff. Eight final AR/EN product cases on Chromium and WebKit at `94c3d8fc`. |
+| Browser with retries disabled | 39 checks for receiving, scanning, counting and transfers at `a63a29eb`. 31 checks at `92c759db` covering key timing, merchant and platform updates, rotation and menu handoff. Eight AR/EN product cases on Chromium and WebKit at `94c3d8fc`. |
+| Refund and duplication follow-up | 78 focused unit tests and 11 Chromium cases passed. After removing diagnostic measurements, the Arabic copy test and both measured return cases each passed twice with retries disabled. The copy test targets the barcode textbox separately from the camera button and still requires a blank code and opening stock. |
 | Independent review | Review found that a steady unprefixed EAN-8 could settle as cash and that very short keyboard views could lose form controls. The corrected cases check reload, saved tender, unchanged order count, focus, conflicts and cancellation. |
 | Test timing | Two requested 70 ms keyboard pauses arrived at 81 and 84.9 ms in an earlier run. A third missed its 120 ms interval by over 30 ms. One ticket retained a prior line during setup. The browser clock now drives the requested pauses and actual idle timers together. The fixture waits for the catalog and verifies removal before adding the sale item. Untimed bursts still use normal browser timing. |
 

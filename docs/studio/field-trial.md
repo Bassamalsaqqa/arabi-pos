@@ -1,7 +1,7 @@
 # تجربة ميدانية · Studio field trial
 
 **بانتظار التجربة · All results pending**
-Reference `94c3d8fc7f6f30afb0b72593f02d990556a4fa21` · Actual build ______  الجهاز / Device ______  التاريخ / Date ______  اللغة / Language ______
+Reference `06c75ae790422e5ff2b3417b00d71babe8b1236a` · Actual build ______  الجهاز / Device ______  التاريخ / Date ______  اللغة / Language ______
 
 بيانات وهمية فقط. جرّب بالعربي ثم الإنجليزي بلا تلميح. سجّل المساعدة حتى لو نجحت المهمة.
 Use synthetic records, test terminals and anonymous role IDs only. Repeat in both languages without coaching. Copy the sheet per participant and device.
