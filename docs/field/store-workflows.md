@@ -19,6 +19,16 @@ Use isolated shops and test money. The installed practice release is `5976a169`.
 
 The [paired journeys](actions.md) measure whole scripts. The new controls above are interaction counts from the tests, not estimates for tasks absent on the baseline. The [branch study](branches.md) describes extra safety steps.
 
+## Reviewing a delivery · مراجعة الاستلام
+
+**لم تُحسب** تعني أن المسحة لم تضف قطعة. أكمل مسح الأصناف السليمة ثم راجع كل رمز. صحّح الرمز أو أعد المحاولة لمسحة واحدة. في الاستلام بلا طلب، يمكن لمن لديه الصلاحية إضافة صنف جديد. استبعد المسحات المتبقية فقط بعد مطابقة العدد مع البضاعة.
+
+**Not counted** groups missed scans by code, reason and entry method. Keep scanning known goods. Retry one observation or correct its code. A failed retry keeps the original count. For direct delivery, authorized staff can register an unknown product. Check the remaining count before choosing **Leave out** for that group. Neither another successful scan nor filling outstanding quantities clears an exception. Review is blocked until the list is empty.
+
+After the first exception, the same tab saves a working copy for this operator, branch and register. A purchase receipt also requires the same order revision. After a reload, reopen the same workflow and check the supplier, quantities, costs and remaining exceptions. If the browser reports that it could not save, keep the page open. A closed tab, a new device or a changed order can require a recount. Once submitted, use the original document recovery workflow for an uncertain response. The local list never posts stock.
+
+When enabled and supported, one short pulse means an addition and two pulses mean rejection. Reading a code, locating a line and asking for a weight do not confirm a quantity. Check the displayed count before posting. A UPC-A label has the same bars as the corresponding EAN-13 beginning with zero. The bundled decoder can return 12 digits for both. Code 128 can encode all 13 literally. Compare readers during setup and keep one owner for a physical label.
+
 ## Evidence by task
 
 | Task | Observed live, supplied review | Automated fixture | Real hardware | Blocked or pending | Unsupported |

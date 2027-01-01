@@ -19,6 +19,9 @@ Use synthetic records, test terminals and anonymous role IDs only. Repeat in bot
 | مالك ٢ · Owner 2 — سدّد للمورّد وحصّل دَين وطابق الصندوق · Pay supplier, collect debt and reconcile shortage | | | |
 | كاشير ١ · Cashier 1 — امسح مرتين وصحّح الوزن · Windows scanner, duplicate, weight, hold and resume | | | |
 | الاستلام · سجّل منتجًا جديدًا ثم استلم ١٢ قطعة · New barcode, confirm zero stock. Compare 12 scans, bulk entry and one case of 12 in separate runs. Verify invoice and supplier balance | | | |
+| مراجعة الاستلام · امسح رمزًا مجهولًا مرتين ثم صنفًا صحيحًا. حدّث الصفحة وصحّح واحدًا واستبعد الآخر · Scan two unknowns, then a good item. Reload, correct one and leave one out. Check that confirmation stays blocked until both are resolved | | | |
+| التنبيه · قارن اهتزاز القبول والرفض من دون النظر للشاشة · With vibration enabled, distinguish addition from rejection without looking. Try a carton over the limit and a weighed item. Record any missed signals and confirm the totals visually | | | |
+| الباركود · قارن رمز المنتج على الهاتف والقارئ · Compare UPC-A and zero-prefixed EAN-13 on camera and handheld. Record exact digits. Stop if they identify different items | | | |
 | الجرد · شامل وجزئي وصنف واحد · Full, category and spot. Two clerks, blank vs zero, sale before approval, recount and compare balances | | | |
 | القارئ · امسح ١٠٠ قطعة بينها ٣٠ متطابقة · USB, Bluetooth and wireless receiver, F9 + Enter or Tab, AR/EN layouts, 30 repeats then 70 alternating. Check 65/35, undo, disconnect, focus loss and reload | | | |
 | الكاميرا · جرّب الهاتف بيد واحدة · Android Chrome and iPhone Safari. EAN-8/13, UPC-A and Code 128. Keep a label still, remove and repeat, test glare, dim light, curves, damaged and adjacent labels | | | |
